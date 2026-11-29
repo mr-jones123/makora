@@ -96,7 +96,8 @@ describe("subagents after a crash", () => {
 		const meta = latestSession(join(home, "sessions"), repo)!;
 		const reviewDir = join(review, readdirSync(review)[0]!, meta.id);
 		const worktrees = readdirSync(reviewDir).map((name) => join(reviewDir, name));
-		assert.equal(worktrees.length, 3);
+		// The slow children are inside their cells; the talker may have settled already, which deletes its checkout.
+		assert.ok(worktrees.length === 2 || worktrees.length === 3, `${worktrees.length} review checkouts`);
 		for (const worktree of worktrees) rmSync(worktree, { recursive: true, force: true });
 
 		const second = await exited(makora(home, repo, ["--continue", "-p", ""]));
@@ -140,10 +141,11 @@ describe("subagents after a crash", () => {
 				"the cell after the restart ran in its checkout",
 			);
 
+			// The cell above read README.md in the recreated checkout, which went again once the run settled.
 			const worktree = agents["slow-a"]!.worktree;
 			assert.ok(worktree.kind === "worktree");
-			assert.ok(existsSync(join(worktree.root, "README.md")), "the deleted review worktree was recreated");
-			assert.equal(git(worktree.root, ["rev-parse", "HEAD"]), worktree.baseCommit, "at the same commit");
+			assert.equal(existsSync(worktree.root), false, "the settled child's checkout is deleted");
+			assert.equal(git(repo, ["worktree", "list"]).split("\n").length, 1, "only the main worktree is left");
 
 			// Spawning a name again reattaches to that child.
 			const again = await session.root.submit(

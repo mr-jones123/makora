@@ -19,7 +19,7 @@
 | `AGENTS.md` | You | Markdown instructions added to every conversation's prompt, before project AGENTS.md files |
 | `skills/<name>/SKILL.md` | You | User skills; see [features/skills.md](../features/skills.md) |
 | `sessions/<id>/` | makora | See [features/sessions.md](../features/sessions.md) |
-| `worktrees/<repo>-<hash>/<session>/<conversation>/` | `/fork` and write subagents, removed by `x` in the agents dashboard or `remove(name)` | Git worktrees of forks ([architecture/forks.md](../architecture/forks.md#the-worktree)) and of write subagents unless `worktrees.write` moves them ([features/subagents.md](../features/subagents.md#where-worktrees-live-and-why)) |
+| `worktrees/<repo>-<hash>/<session>/<conversation>/` | `/fork` and write subagents; a subagent's folder is deleted when its run settles (its branch stays), a fork's by `x` in the agents dashboard | Git worktrees of forks ([architecture/forks.md](../architecture/forks.md#the-worktree)) and of write subagents unless `worktrees.write` moves them ([features/subagents.md](../features/subagents.md#where-worktrees-live-and-why)) |
 | `quizzes/<repo>-<hash>/<YYYY-MM-DD>-<n>.html` | `quiz.publish`, from `/quiz` | Self-contained quiz pages, one folder per repository; makora never deletes them ([features/quiz.md](../features/quiz.md#where-pages-go)) |
 | `memory/memory.sqlite` | dreams, `memory.search` | Memory: episodes, claims with versions and evidence, dreams; see [features/memory.md](../features/memory.md) |
 | `memory/dreams/<id>.log` | a dream's worker | What the dream did, step by step |

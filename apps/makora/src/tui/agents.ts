@@ -2,6 +2,7 @@
 // and the subagents with their children) and draws the list, scrolled to keep the selected agent in view, and the
 // selected agent's inspector. What each row and inspector line says is decided in `dashboard.ts`; which list lines fit
 // is decided in `list-window.ts`.
+import { existsSync } from "node:fs";
 import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
@@ -59,7 +60,10 @@ export async function loadAgents(harness: Harness, rootId: ConversationId, conte
 	};
 }
 
-/** The worktrees the session keeps: forks' and subagents' that are not removed (a queued subagent has none yet). */
+/**
+ * The worktrees the session keeps: forks' that are not removed, and subagents' whose folder is there (a queued one has
+ * none yet, a settled one none any more).
+ */
 export async function countWorktrees(harness: Harness, context: Context): Promise<number> {
 	let count = 0;
 	for (const conversation of await scanConversations(harness, context)) {
@@ -69,8 +73,7 @@ export async function countWorktrees(harness: Harness, context: Context): Promis
 		]);
 		if (fork !== undefined && fork.removed !== true && fork.files.kind !== "shared") count++;
 		for (const record of Object.values(children?.agents ?? {})) {
-			const live = record.state.kind !== "removed" && record.state.kind !== "queued";
-			if (live && record.worktree.kind === "worktree") count++;
+			if (record.worktree.kind === "worktree" && existsSync(record.worktree.root)) count++;
 		}
 	}
 	return count;

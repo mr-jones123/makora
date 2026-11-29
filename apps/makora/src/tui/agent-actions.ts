@@ -51,8 +51,10 @@ export function diffTarget(row: DashboardRow): DiffTarget {
 			const { worktree, state } = who.record;
 			if (worktree.kind === "shared") return { kind: "open", cwd: worktree.cwd, since: undefined };
 			if (state.kind === "queued") return { kind: "refused", note: `${name} is queued and has no worktree yet.` };
-			if (!existsSync(worktree.root))
-				return { kind: "refused", note: `${name}'s worktree ${tildify(worktree.root)} is gone.` };
+			if (!existsSync(worktree.root)) {
+				const kept = worktree.branch === undefined ? "" : `; its work is on branch ${worktree.branch}`;
+				return { kind: "refused", note: `${name}'s worktree folder was deleted when its run ended${kept}.` };
+			}
 			const since: SinceTab = {
 				kind: "since",
 				commit: worktree.baseCommit,
@@ -87,14 +89,20 @@ export async function mergeRow(host: ActionHost, row: DashboardRow): Promise<Act
 	);
 }
 
-/** `s`: stop a running or queued agent, after a confirmation; it keeps its transcript and worktree. */
+/** `s`: stop a running or queued agent, after a confirmation; it keeps its transcript and branch, not its folder. */
 export async function stopRow(host: ActionHost, row: DashboardRow): Promise<ActionOutcome> {
 	const record = await current(host, row);
 	if (record === undefined) return noted("Only subagents stop here; Ctrl+C in a conversation stops its run.");
 	if (record.state.kind !== "running" && record.state.kind !== "queued") {
 		return noted(`${record.name} is ${record.state.kind}; only a running or queued agent stops.`);
 	}
-	if (!(await host.confirm(`Stop ${record.name}? It keeps its transcript and worktree.`, `Stop ${record.name}`))) {
+	const { worktree } = record;
+	const kept =
+		worktree.kind === "worktree" && worktree.branch !== undefined
+			? "its transcript, and its work on its branch"
+			: "its transcript";
+	const folder = worktree.kind === "worktree" ? "; its worktree folder is deleted" : "";
+	if (!(await host.confirm(`Stop ${record.name}? It keeps ${kept}${folder}.`, `Stop ${record.name}`))) {
 		return CANCELLED;
 	}
 	const cause = { reason: "user", detail: "stopped from the dashboard" } as const;

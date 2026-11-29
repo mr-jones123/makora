@@ -284,3 +284,7 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   report. Anthropic's article found dreaming corrects notes only because transcripts are ground truth.
 - **Embeddings come from a local Ollama (owner, 2026-11-17).** `embeddinggemma`, through sqlite-vec. memorantado's
   default hashed words into 64 slots, which is word matching, and its SQLite search scanned only the newest 5000 rows.
+- **A subagent's worktree folder is deleted when its run settles (owner, 2026-11-29).** Done, stopped or out of budget,
+  write and review alike, after a write child's work is committed to its branch. The branch and the record stay until
+  `remove` or `makora rm`; a message to the child adds the folder again. Parents rarely called `remove` after `merge`,
+  and finished children's folders kept gigabytes of checkouts and build output.

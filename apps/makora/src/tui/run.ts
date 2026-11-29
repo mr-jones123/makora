@@ -744,8 +744,15 @@ class MakoraTui implements CommandHost {
 		if (row === undefined || who?.kind !== "agent" || who.record.worktree.kind !== "worktree") return;
 		const { root, baseCommit } = who.record.worktree;
 		const repo = await openRepo(root);
-		// A queued agent has no worktree yet, and a removed one none any more.
-		if (repo === undefined) return;
+		if (repo === undefined) {
+			// A queued agent has no folder yet; a settled one none any more, and a finished one's result has its diff stat.
+			const { state } = who.record;
+			if ((state.kind === "done" || state.kind === "merged") && state.result.mode === "write") {
+				this.#changes.set(row.facts.conversationId, state.result.diffStat);
+				this.#tui.requestRender();
+			}
+			return;
+		}
 		const files = await filesSince(repo, baseCommit);
 		this.#changes.set(row.facts.conversationId, {
 			files: files.length,

@@ -24,7 +24,8 @@ Subagents work in parallel, each in its own git worktree with its own REPL, unde
 - \`await collect(names, timeout=None)\` waits inside a cell and returns their records. Or end the cell and call the \`wait_agents\` tool: it holds no process while it waits, and also returns when a message for you arrives.
 - A child you are not waiting for reports back as \`<agent_result>\`; messages arrive as \`<agent_message>\`. \`await send(name, text)\` messages a child, a sibling, "parent" or "all".
 - A write child's work reaches your tree only through \`await merge(name)\`, which returns the merge commit, or the conflicting paths with your tree left clean.
-- \`await agents.list()\`, \`agents.get(name)\`, \`agents.recent(name)\`; \`await stop(name)\` ends a child's work and keeps it; \`await remove(name)\` deletes it, its worktree and its children.`;
+- When a child's run ends, its worktree folder is deleted; a write child's work stays on its branch (read it with \`git diff <base>..<branch>\` or \`git show <branch>:<path>\`). A message to the child brings the folder back.
+- \`await agents.list()\`, \`agents.get(name)\`, \`agents.recent(name)\`; \`await stop(name)\` ends a child's work and keeps its branch; \`await remove(name)\` deletes it and its children, and a merged branch.`;
 
 // The skill pstack's other skills route through; when it is found, pstack's skills are.
 const PSTACK_ENTRY = "poteto-mode";
