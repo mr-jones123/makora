@@ -2,6 +2,14 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs` in the release PR; do not edit by hand.
 
+## [0.5.2](https://github.com/mr-jones123/makora/releases/tag/makora-v0.5.2) - 2026-11-29
+
+### Fixes
+
+- **ai:** expect low reasoning effort for DeepSeek V4 0731/0813 on Qwen Token Plan ([25e286c](https://github.com/mr-jones123/makora/commit/25e286c09f767affdaf82f30f45650488e94be7e))
+- **makora:** delete a subagent's worktree folder when its run settles ([884ee45](https://github.com/mr-jones123/makora/commit/884ee4571a395da196e83cbdea872e8526717ee8))
+- **ai:** drop GLM-5.2-Fast from Baseten test, retired upstream ([2f87c50](https://github.com/mr-jones123/makora/commit/2f87c504a104751fe253395e4c0a5a93b0c9331c))
+
 ## [0.5.1](https://github.com/mr-jones123/makora/releases/tag/makora-v0.5.1) - 2026-11-27
 
 ### Fixes
