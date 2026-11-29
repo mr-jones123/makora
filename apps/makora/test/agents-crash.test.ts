@@ -96,7 +96,8 @@ describe("subagents after a crash", () => {
 		const meta = latestSession(join(home, "sessions"), repo)!;
 		const reviewDir = join(review, readdirSync(review)[0]!, meta.id);
 		const worktrees = readdirSync(reviewDir).map((name) => join(reviewDir, name));
-		assert.equal(worktrees.length, 3);
+		// The slow children are inside their cells; the talker may have settled already, which deletes its checkout.
+		assert.ok(worktrees.length === 2 || worktrees.length === 3, `${worktrees.length} review checkouts`);
 		for (const worktree of worktrees) rmSync(worktree, { recursive: true, force: true });
 
 		const second = await exited(makora(home, repo, ["--continue", "-p", ""]));
