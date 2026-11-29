@@ -52,6 +52,14 @@ jobs:
       - name: Validate model catalog JSON
         run: npm run check:model-catalog
 
+      # The compatibility check reads the latest npm release's source from its tag, which only upstream has. Fetched
+      # into this checkout only: a release tag on this repository would make CI's released-changelog check compare
+      # against upstream's changelogs.
+      - name: Fetch the latest release tag from upstream
+        run: |
+          tag="v$(npm view @earendil-works/pi-ai version)"
+          git fetch --no-tags https://github.com/earendil-works/pi "refs/tags/$tag:refs/tags/$tag"
+
       # pi.dev serves the catalog to released pi >= MINIMUM_PI_VERSION; the latest release's code must handle it.
       - name: Check the model catalog against the latest release
         run: npm run check:model-catalog-compat
