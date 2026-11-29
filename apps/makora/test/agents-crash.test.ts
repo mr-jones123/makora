@@ -140,10 +140,11 @@ describe("subagents after a crash", () => {
 				"the cell after the restart ran in its checkout",
 			);
 
+			// The cell above read README.md in the recreated checkout, which went again once the run settled.
 			const worktree = agents["slow-a"]!.worktree;
 			assert.ok(worktree.kind === "worktree");
-			assert.ok(existsSync(join(worktree.root, "README.md")), "the deleted review worktree was recreated");
-			assert.equal(git(worktree.root, ["rev-parse", "HEAD"]), worktree.baseCommit, "at the same commit");
+			assert.equal(existsSync(worktree.root), false, "the settled child's checkout is deleted");
+			assert.equal(git(repo, ["worktree", "list"]).split("\n").length, 1, "only the main worktree is left");
 
 			// Spawning a name again reattaches to that child.
 			const again = await session.root.submit(

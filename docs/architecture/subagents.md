@@ -88,7 +88,7 @@ The anchor is a state machine. Each phase commits its effect together with the n
 | `tell` | For a setup command that is not approved, writes the same notice, prefixed with the child's name, into the parent's transcript |
 | `start` | Submits the brief, or for a woken run the input it holds, under the next round, and sleeps on `settled-<round>` and `control-<round>`, with a deadline when the budget has `minutes`. Every run gets the whole of `minutes` |
 | `woke` | Reads which key woke it: the run settled, a stop arrived, or the deadline passed; aborts the child when it stopped. Woken at rest by an input, it moves the child to the next round and back to `queue` |
-| `settle` | Stops the child's kernel, commits a write child's work (also when it stopped), and records `done` or `stopped`; a git failure here records `stopped` with `error` |
+| `settle` | Stops the child's kernel, commits a write child's work (also when it stopped), deletes the worktree folder and keeps the branch, and records `done` or `stopped`; a git failure before the deletion records `stopped` with `error`. A folder that cannot be deleted is left with a session notice and does not change the state: the work is on the branch already |
 | `notify` | Signals the parent's waits that include this child, one per commit. When the parent is a child and the finish ends its wait, the same commit puts the parent's run in line for a slot in `resuming` |
 | `report` | When no wait was told, gives the parent the result as an `agent_result` input |
 | `release` | Drops the anchor's claims and gives back its slot to the first claim, `resuming` before `queued`, then sleeps on the control key until an input wakes the child, or ends once it is removed |
@@ -156,9 +156,18 @@ and its anchor's `release` drops it.
 - **The child's cwd** is the worktree plus the parent's folder relative to its top level, created when git does not
   track it.
 - **Outside git** the child shares the parent's folder (`{ kind: "shared" }`), and its changes land there directly.
-- **Re-adding.** A worktree whose folder is gone (a cleaned temp folder, a manual delete) is added again before the
-  child's first run and, through a `beforeTool` hook on `python`, before its next cell: at the same commit for a review
-  checkout, on its branch for a write worktree.
+- **Deleted when a run settles.** The anchor's `settle` deletes a child's worktree folder (`git worktree remove
+  --force`, run from the worktree itself, since a grandchild's repository is its parent's worktree, which may be gone)
+  once the result is computed and a write child's work committed, all in one queued git write. The branch and the
+  record stay; `merge` runs in the parent's folder and needs only the branch, and the result's head and diff stat are
+  read from the branch. Finished children's folders were never deleted unless the parent called `remove`, and three
+  merged children of an Android repository kept 7.8 GB, review checkouts 3.3 GB more. A child taken out of its run by
+  `remove` leaves its folder to the removal; one woken again before `settle` ran runs in the folder it has.
+- **Re-adding.** A worktree whose folder is gone (deleted when its last run settled, a cleaned temp folder, a manual
+  delete) is added again before the child's first run and, through a `beforeTool` hook on `python`, before its next
+  cell: at the same commit for a review checkout, on its branch for a write worktree. A re-added worktree runs the
+  setup command when the user approved it already (`SetupPolicy.approved`); it never asks, since nobody may be there
+  to answer while the cell waits. A failed setup blocks that cell with its output, and the next cell runs.
 - **Setup command.** `worktreeSetup` in the repository's `.makora/settings.json` runs with `sh -c` in the new worktree
   before the child starts, for example `npm ci --ignore-scripts`. A fresh worktree has no `node_modules` and no
   untracked files such as `.env`.
@@ -193,7 +202,8 @@ and its anchor's `release` drops it.
 | Pending inputs per receiver | 20 | `send` refuses when the receiver's inbox has 20 items |
 | Message rate | 3 per sender, one more each second | `send` refuses past the bucket |
 
-A stopped child keeps its transcript and worktree until it is removed, so you can see why it stopped.
+A stopped child keeps its transcript and its branch, with its unfinished work committed, so you can see why it stopped;
+its worktree folder is deleted as for a finished one.
 
 ## Finishing
 
@@ -299,6 +309,7 @@ left alone. Each step converges, so running it again after a crash or a cleaned 
 - Kernels a crashed process left running are killed by their pid files on the next open, as for every conversation
   ([repl.md](repl.md#when-makora-itself-dies)); a child's next cell restores its variables.
 - A review checkout deleted while makora was down comes back before the child's next cell.
+- A `settle` rerun after the folder was deleted reads the result's head and diff stat from the branch.
 
 `test/agents-crash.test.ts` kills a session with children mid-run, reopens it, and checks that nothing ran twice and
 that a deleted review checkout came back. A second case kills it while a child waits on its grandchild with
@@ -317,7 +328,8 @@ The `makora-agents` extension (`src/agents/extension.ts`) registers:
 | `agents` | cells (`agents.list()`, `agents.get(name)`, `agents.recent(name, limit=6)`) | Read the caller's children's records and recent messages |
 | `wait_agents` | the model | Park until one or all named children finish, or a message arrives |
 
-It also registers the anchor and `CostStop` tasks, the `beforeTool` hook that re-adds a missing worktree, and the
+It also registers the anchor and `CostStop` tasks, the `beforeTool` hook that re-adds a missing worktree with its
+approved setup command, and the
 `afterTools` hook that checks spend. Cells reach the tools through the `agents` host method
 ([repl.md](repl.md#host-calls)).
 
@@ -332,7 +344,8 @@ stop and remove, and Enter opens the agent in the main screen. What the user see
 
 | Item | Today |
 | --- | --- |
-| Re-adding a missing worktree before a later cell | Does not rerun the setup command |
+| A grandchild re-added after its parent's folder was deleted | Fails that cell: its repository is the parent's worktree; it comes back when the parent runs again |
+| The dashboard inspector of a settled agent | Shows a finished write agent's diff stat from its result; a stopped or review agent's stays `reading…` |
 | Cost limit | Checked after each tool round, so a run's final answer is never cut off and one long response can pass the budget |
 | `agents.list()` | Lists only the caller's children; a child learns its siblings' names from its brief |
 | `interrogate` and `swarm` running real subagents | Not tried end to end |

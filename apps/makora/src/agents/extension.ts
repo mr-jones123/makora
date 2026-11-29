@@ -1,5 +1,5 @@
 // The `makora-agents` extension: the subagent tools cells call, the anchor task that drives each child, and the hooks
-// that keep a child's worktree in place and its spend under its budget.
+// that give a child its worktree back before a cell and keep its spend under its budget.
 import {
 	defineExtension,
 	type Extension,
@@ -23,7 +23,7 @@ import { sendTool } from "./messaging.ts";
 import { agentsTool } from "./read.ts";
 import { createSpawnTool } from "./spawn.ts";
 import { createWaitTools } from "./wait.ts";
-import { ensureAgentWorktree, type SetupPolicy, type WorktreeRoots } from "./worktree.ts";
+import { restoreAgentWorktree, type SetupPolicy, type WorktreeRoots } from "./worktree.ts";
 
 /** What the subagents of one session run on. */
 export type AgentsOptions = {
@@ -56,6 +56,7 @@ export function createAgents(options: AgentsOptions): Agents {
 		maxRunning: options.maxRunning,
 		setup: options.setup,
 		settingsFile: options.settingsFile,
+		notify: options.notify,
 	});
 	const spawn = createSpawnTool({
 		sessionId: options.sessionId,
@@ -79,14 +80,20 @@ export function createAgents(options: AgentsOptions): Agents {
 		tasks: [anchor, CostStop],
 		hooks: [
 			hook(ToolTask, {
-				// A review checkout in a cleaned temp folder, or a worktree deleted by hand, comes back before the child's
-				// next cell runs in it.
+				// A worktree deleted when the child's last run settled, a review checkout in a cleaned temp folder, or one
+				// deleted by hand comes back before the child's next cell runs in it, with the approved setup command run.
 				beforeTool: async (call, api, context) => {
 					if (call.name !== "python") return undefined;
 					const self = await identityOf(api, api.conversationId, context);
 					if (self === undefined) return undefined;
 					const record = (await api.snapshot(AgentsDoc, self.parentConversationId, context))?.agents[self.name];
-					if (record !== undefined) await ensureAgentWorktree(record.worktree, options.git);
+					if (record === undefined) return undefined;
+					const signal = context.abortSignal ?? new AbortController().signal;
+					const restored = await restoreAgentWorktree(record.worktree, options.setup, options.git, signal);
+					// A throw blocks the cell with the error, which the child reads; the folder is there for its next cell.
+					if (restored.kind === "failed") {
+						throw new Error(`${restored.detail}; this cell did not run, the next one will\n${restored.output}`);
+					}
 					return undefined;
 				},
 			}),

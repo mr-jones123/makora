@@ -368,6 +368,7 @@ function setupPolicy(app: MakoraApp, options: OpenOptions): SetupPolicy {
 			app.settings.approveSetup(approval);
 			return true;
 		},
+		approved: (request) => app.settings.setupApproved({ repository: request.repository, sha256: request.sha256 }),
 		timeoutMinutes: () => app.settings.setupTimeoutMinutes,
 	};
 }

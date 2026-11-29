@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -131,8 +131,8 @@ describe("deleting a session", () => {
 		} finally {
 			await session.close();
 		}
-		// A cleaned temp folder took the review checkout before the session was deleted.
-		rmSync(made.reviewer, { recursive: true, force: true });
+		// The children's folders went when their runs settled; deleting the session converges on what is left.
+		for (const path of [made.reviewer, made.writer.root, made.idle.root]) assert.equal(existsSync(path), false, path);
 
 		const cli = (input: string) =>
 			execFileSync(
@@ -146,7 +146,7 @@ describe("deleting a session", () => {
 				},
 			);
 		assert.throws(() => cli("n\n"), "a no deletes nothing and exits 1");
-		assert.ok(existsSync(made.writer.root) && existsSync(sessionDir(app.paths.sessions, meta.id)));
+		assert.ok(existsSync(made.fork) && existsSync(sessionDir(app.paths.sessions, meta.id)));
 		const output = cli("y\n");
 		assert.match(
 			output,
@@ -169,7 +169,8 @@ describe("deleting a session", () => {
 		let made: Made;
 		try {
 			made = await makeEverything(session, app);
-			assert.ok(existsSync(made.fork) && existsSync(made.writer.root) && existsSync(made.idle.root));
+			assert.ok(existsSync(made.fork), "a fork keeps its worktree");
+			assert.ok(!existsSync(made.writer.root) && !existsSync(made.idle.root), "settled children's folders are gone");
 		} finally {
 			await session.close();
 		}

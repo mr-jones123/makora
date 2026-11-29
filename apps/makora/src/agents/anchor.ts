@@ -37,7 +37,14 @@ import { AGENT_RESULT_ENTRY, type AgentResultData, agentBrief, agentResultText, 
 import { claimSlot, freeSlot } from "./slots.ts";
 import type { AgentRecord, AgentState, StopReason } from "./types.ts";
 import { isOver, lineUpWake } from "./wait.ts";
-import { commitWork, finishedResult, type Preparation, prepareAgent, type SetupPolicy } from "./worktree.ts";
+import {
+	type FolderRelease,
+	finishedResult,
+	type Preparation,
+	prepareAgent,
+	releaseAgentWorktree,
+	type SetupPolicy,
+} from "./worktree.ts";
 
 /** What the anchor needs from the session. */
 export type AnchorOptions = {
@@ -49,6 +56,8 @@ export type AnchorOptions = {
 	readonly setup: SetupPolicy;
 	/** The user's settings file, where a notice says setup approvals go. */
 	readonly settingsFile: string;
+	/** Tell the user something about the session. */
+	readonly notify: (message: string) => void;
 };
 
 /** The anchor's input: the child's name among its parent's children. */
@@ -365,9 +374,10 @@ async function settle(
 }
 
 /**
- * The state `final` records, or undefined when a tool recorded it already, once the child's kernel is stopped and a
- * write child's work is committed to its branch (a stopped one's too, so removing it later loses nothing). A failure
- * there stops the child with the error instead.
+ * The state `final` records, or undefined when a tool recorded it already, once the child's kernel is stopped, a write
+ * child's work is committed to its branch (a stopped one's too, so removing it later loses nothing), and its worktree
+ * folder is deleted, the branch kept: finished children's checkouts held gigabytes nobody went back to, and an input
+ * that wakes the child adds the folder again. A failure before the deletion stops the child with the error instead.
  */
 async function settledState(
 	record: AgentRecord,
@@ -381,16 +391,25 @@ async function settledState(
 		await options.kernels.stop(record.conversationId);
 		switch (final.kind) {
 			case "taken":
+				// A removed child's folder goes with its removal; a stopped one is settled here. One woken since runs again
+				// in its folder.
 				if (record.state.kind === "stopped") {
 					const title = `${record.name}: unfinished work (stopped: ${record.state.reason})`;
-					await commitWork(record, title, "", options.git);
+					keptNotice(record.name, await releaseAgentWorktree(record, title, "", options.git), options);
 				}
 				return undefined;
-			case "done":
-				return { kind: "done", result: await finishedResult(record, summary, options.git), at: now };
+			case "done": {
+				const { result, folder } = await finishedResult(record, summary, options.git);
+				keptNotice(record.name, folder, options);
+				return { kind: "done", result, at: now };
+			}
 			case "stopped": {
 				const title = `${record.name}: unfinished work (stopped: ${final.reason})`;
-				await commitWork(record, title, final.detail ?? "", options.git);
+				keptNotice(
+					record.name,
+					await releaseAgentWorktree(record, title, final.detail ?? "", options.git),
+					options,
+				);
 				return {
 					kind: "stopped",
 					reason: final.reason,
@@ -403,6 +422,14 @@ async function settledState(
 		const message = error instanceof Error ? error.message : String(error);
 		return { kind: "stopped", reason: "error", detail: `could not record its result: ${message}`, at: now };
 	}
+}
+
+// A folder that could not be deleted leaves the result as it is: the work is on the branch already, and turning a done
+// child into a stopped one would hide a finished result over disk space. The user hears about it; `remove` or
+// `makora rm` deletes the folder later.
+function keptNotice(name: string, folder: FolderRelease, options: AnchorOptions): void {
+	if (folder.kind === "kept")
+		options.notify(`${name}: could not delete its worktree ${folder.folder}: ${folder.error}`);
 }
 
 // The answer entry belongs to the child, which the anchor's own entry reads cannot see; a commit can read any entry.

@@ -35,8 +35,8 @@ export function agentBrief(
 				: `You work in your own worktree ${worktree.cwd} on branch ${worktree.branch}, from ${worktree.baseRef} (${worktree.baseCommit.slice(0, 7)}).`;
 	const handBack =
 		record.mode === "review"
-			? "Hand back your findings as your final answer. Change nothing that matters: this checkout and anything you change in it are discarded with you."
-			: "Hand back commit-ready work in your worktree and a short summary of what you changed as your final answer. makora commits what you leave uncommitted; your work reaches your parent only when it merges your branch.";
+			? "Hand back your findings as your final answer. Change nothing that matters: this checkout and anything you change in it are deleted when you finish."
+			: "Hand back commit-ready work in your worktree and a short summary of what you changed as your final answer. makora commits what you leave uncommitted and deletes the folder when you finish; your work reaches your parent only when it merges your branch.";
 	const limits = [
 		...(budget.usd === undefined ? [] : [`$${budget.usd}`]),
 		...(budget.minutes === undefined ? [] : [`${budget.minutes} minutes`]),

@@ -13,8 +13,8 @@ await spawn(name, task, mode="write", ref=None, base=None, model=None, budget=No
 await collect(names, timeout=None)       # wait inside the cell; records by name
 await send(to, message)                  # a child, a sibling, "parent", or "all"
 await merge(name)                        # a write child's branch into this tree
-await stop(name)                         # end its work, keep everything
-await remove(name)                       # delete it, its worktree and its children
+await stop(name)                         # end its work, keep its transcript and branch
+await remove(name)                       # delete it and its children, and a merged branch
 await agents.list(); await agents.get(name); await agents.recent(name, limit=6)
 ```
 
@@ -169,9 +169,9 @@ once more before the hint row shows the outcome, so `Removed reviewer-a.` never 
 | --- | --- |
 | ↑ ↓ | Select |
 | Enter | Open the agent in the main screen. The top bar shows `viewing <name> · <mode> · <branch> · esc back to main`, and what you type goes to that agent: a running one gets it during its run, a finished one queues for a slot and runs again |
-| `d` | The diff view on the agent's worktree, starting on a `vs base <commit>` tab of everything it changed since it started; Esc returns to the dashboard |
+| `d` | The diff view on the agent's worktree, starting on a `vs base <commit>` tab of everything it changed since it started; Esc returns to the dashboard. A settled agent has no folder to show: the hint row names its branch |
 | `m` | Merge a finished write agent into its parent's folder, after a confirmation; the hint row shows the merge commit or the conflicting paths |
-| `s` | Stop a running or queued agent, after a confirmation; it keeps its transcript and worktree |
+| `s` | Stop a running or queued agent, after a confirmation; it keeps its transcript, and a write agent its work on its branch; its worktree folder is deleted |
 | `x` | Remove an agent and its children, after a confirmation that says what is kept and what is lost. A review checkout goes with anything changed in it. An unmerged write branch is kept with all its work, because makora commits what is uncommitted first; only the worktree folder and the files git ignores there go. A merged branch goes with its worktree. On a fork, removes the fork as before |
 | Esc | Back to the main screen |
 
@@ -186,6 +186,19 @@ In an opened agent, Esc returns to the main conversation and Ctrl+C stops the ag
 
 Both roots can be changed in `settings.json` (`worktrees.review`, `worktrees.write`). Worktrees live outside the
 repository, so tools that walk the project (tsc, biome, test globs, `rg`) never wander into a child's checkout.
+
+### A finished child's folder is deleted
+
+When a child's run ends (done, stopped, or out of budget), makora commits what a write child left uncommitted to its
+branch and then deletes the worktree folder, build output and `node_modules` included. The branch and the record stay:
+`merge(name)` runs in the parent's folder and needs only the branch, and the work can be read with
+`git diff <base>..<branch>` or `git show <branch>:<path>`. A review checkout is thrown away. Without this, finished
+children's folders piled up: three merged children of an Android repository kept 7.8 GB.
+
+A message to a finished child, or anything you type into it, brings the folder back before its next cell: a write
+worktree on its branch, a review checkout at its commit, with the approved setup command run in it again. A setup
+command that is not approved yet is not asked about then; a failing one fails that cell, and the next cell runs.
+A folder that cannot be deleted stays, with a notice; `remove(name)` or `makora rm` deletes it later.
 
 A fresh worktree has no `node_modules` or untracked files such as `.env`. Set a setup command in the repository's
 `.makora/settings.json`, for example `{ "worktreeSetup": "npm ci --ignore-scripts" }`. It runs with `sh -c` in each new

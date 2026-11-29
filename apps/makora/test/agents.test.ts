@@ -178,8 +178,7 @@ describe("subagents", () => {
 				assert.ok(worktree.kind === "worktree");
 				assert.ok(worktree.root.startsWith(`${where.review}/repo-`), worktree.root);
 				assert.equal(worktree.baseCommit, base);
-				assert.equal(git(worktree.root, ["rev-parse", "HEAD"]), base, "detached at the ref");
-				assert.throws(() => git(worktree.root, ["symbolic-ref", "-q", "HEAD"]), "no branch checked out");
+				assert.equal(existsSync(worktree.root), false, "a settled review checkout is deleted");
 				assert.ok(record.state.kind === "done");
 				assert.equal(record.state.result.mode, "review");
 				assert.match(record.state.result.summary, /README: # demo/);
@@ -188,13 +187,14 @@ describe("subagents", () => {
 			const writer = done.writer!;
 			assert.ok(writer.worktree.kind === "worktree" && writer.worktree.branch !== undefined);
 			assert.ok(writer.worktree.root.startsWith(`${where.write}/repo-`), writer.worktree.root);
-			assert.equal(git(writer.worktree.root, ["branch", "--show-current"]), writer.worktree.branch);
+			assert.equal(existsSync(writer.worktree.root), false, "a settled write worktree's folder is deleted");
 			assert.ok(writer.state.kind === "done" && writer.state.result.mode === "write");
 			const { result } = writer.state;
 			assert.equal(git(where.repo, ["rev-parse", writer.worktree.branch]), result.headCommit);
 			assert.equal(git(where.repo, ["show", `${result.headCommit}:CHANGES.md`]), "writer was here");
 			assert.deepEqual(result.diffStat, { files: 1, added: 1, removed: 0 });
 			assert.equal(git(where.repo, ["log", "-1", "--format=%an", result.headCommit]), "makora");
+			assert.equal(git(where.repo, ["worktree", "list"]).split("\n").length, 1, "only the main worktree is left");
 
 			// The parent was not waiting, so each result came back as a follow-up input.
 			await session.root.waitForIdle(context);
@@ -219,12 +219,17 @@ describe("subagents", () => {
 		try {
 			await cell(session.root, 'await spawn("writer", "write-change", mode="write")');
 			const before = userTree(where.repo);
-			await settled(session, session.root, ["writer"]);
+			const { writer } = await settled(session, session.root, ["writer"]);
 			assert.deepEqual(userTree(where.repo), before, "nothing reaches the user's tree before the merge");
+			assert.ok(writer?.worktree.kind === "worktree" && writer.state.kind === "done");
+			assert.equal(existsSync(writer.worktree.root), false, "the merge needs only the branch, not the folder");
+			assert.ok(writer.state.result.mode === "write");
+			assert.deepEqual(writer.state.result.diffStat, { files: 1, added: 1, removed: 0 });
 
 			const merged = await cell(session.root, 'print(await merge("writer"))');
 			const head = git(where.repo, ["rev-parse", "HEAD"]);
 			assert.match(merged, new RegExp(`'merged': True, 'commit': '${head}'`));
+			assert.equal(git(where.repo, ["rev-parse", "HEAD^2"]), writer.state.result.headCommit, "the branch landed");
 			assert.equal(git(where.repo, ["show", "HEAD:CHANGES.md"]), "writer was here");
 			assert.equal(git(where.repo, ["rev-parse", "HEAD^1"]), before.head, "a merge commit on the user's branch");
 			assert.equal(git(where.repo, ["status", "--porcelain"]), "");
@@ -244,6 +249,39 @@ describe("subagents", () => {
 			assert.equal(git(where.repo, ["rev-parse", "HEAD"]), userHead);
 			assert.throws(() => git(where.repo, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]));
 			assert.equal((await records(session, session.root.id)).rival?.state.kind, "done", "a conflict keeps it done");
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("delete a settled write child's folder, keep its branch, and add the folder back on its branch for a follow-up", async () => {
+		const where = workspace();
+		const session = await open(where);
+		try {
+			await cell(session.root, 'await spawn("writer", "write-change", mode="write")');
+			const writer = (await settled(session, session.root, ["writer"])).writer!;
+			assert.ok(writer.worktree.kind === "worktree" && writer.worktree.branch !== undefined);
+			assert.ok(writer.state.kind === "done" && writer.state.result.mode === "write");
+			const { root, branch } = writer.worktree;
+			const first = writer.state.result.headCommit;
+			const firstAt = writer.state.at;
+			assert.equal(existsSync(root), false, "the folder went when the run settled");
+			assert.equal(git(where.repo, ["rev-parse", branch]), first, "the branch keeps the work");
+
+			const child = (await session.harness.conversation(writer.conversationId, context))!;
+			const followUp =
+				'```python\nprint((await bash("git branch --show-current; cat CHANGES.md")).output.strip())\nawait write("MORE.md", "more\\n")\n```';
+			await session.submit(child, followUp, context);
+			const second = await until("the follow-up's result", async () => {
+				const state = (await records(session, session.root.id)).writer?.state;
+				return state?.kind === "done" && state.at > firstAt ? state : undefined;
+			});
+			assert.ok(second.result.mode === "write");
+			assert.ok(second.result.summary.includes(`${branch}\nwriter was here`), second.result.summary);
+			assert.equal(git(where.repo, ["rev-parse", `${second.result.headCommit}^`]), first, "committed on the branch");
+			assert.equal(git(where.repo, ["rev-parse", branch]), second.result.headCommit);
+			assert.equal(git(where.repo, ["show", `${branch}:MORE.md`]), "more");
+			assert.equal(existsSync(root), false, "deleted again once the follow-up settled");
 		} finally {
 			await session.close();
 		}
@@ -372,7 +410,8 @@ describe("subagents", () => {
 			const reviewer = done.reviewer!;
 			const writer = done.writer!;
 			assert.ok(reviewer.worktree.kind === "worktree" && writer.worktree.kind === "worktree");
-			assert.ok(existsSync(reviewer.worktree.root) && existsSync(writer.worktree.root));
+			// Deleted when their runs settled: removing them converges on folders that are gone.
+			assert.ok(!existsSync(reviewer.worktree.root) && !existsSync(writer.worktree.root));
 			const branch = writer.worktree.branch!;
 
 			assert.match(await cell(session.root, 'print(await remove("reviewer"))'), /'removed': \['reviewer'\]/);
@@ -616,19 +655,34 @@ describe("subagents", () => {
 				return true;
 			};
 			session = await open(where, { askSetup });
-			await cell(session.root, 'await spawn("prepared", "review", mode="review")');
+			const readSetup = (label: string) =>
+				`\`\`\`python\nprint("${label}", open("SETUP.txt").read().strip())\n\`\`\``;
+			await cell(session.root, `await spawn("prepared", ${JSON.stringify(readSetup("first:"))}, mode="review")`);
 			const prepared = (await settled(session, session.root, ["prepared"])).prepared!;
-			assert.equal(prepared.state.kind, "done");
+			assert.ok(prepared.state.kind === "done");
+			assert.match(prepared.state.result.summary, /first: prepared/, "the command ran in the child's worktree");
 			assert.deepEqual(asked, [command]);
 			assert.ok(prepared.worktree.kind === "worktree");
-			assert.equal(git(prepared.worktree.root, ["status", "--porcelain"]), "?? SETUP.txt");
+			assert.equal(existsSync(prepared.worktree.root), false, "the checkout went when the run settled");
+			const firstAt = prepared.state.at;
 			assert.deepEqual(await notices(session, prepared.conversationId), [`$ ${command}\nno key\nsetup ok`]);
 			const settings = JSON.parse(readFileSync(join(where.home, "settings.json"), "utf8"));
 			assert.deepEqual(settings.agents.approvedSetups, [approval(where, command)], "the approval is kept");
-			await cell(session.root, 'await spawn("again", "review", mode="review")');
+			await cell(session.root, `await spawn("again", ${JSON.stringify(readSetup("again:"))}, mode="review")`);
 			const again = (await settled(session, session.root, ["again"])).again!;
-			assert.ok(again.worktree.kind === "worktree" && existsSync(join(again.worktree.root, "SETUP.txt")));
+			assert.ok(again.state.kind === "done" && /again: prepared/.test(again.state.result.summary));
 			assert.deepEqual(asked, [command], "an approved command is not asked about again");
+
+			// A follow-up adds the checkout again before the child's next cell, and runs the approved command in it.
+			const child = (await session.harness.conversation(prepared.conversationId, context))!;
+			await session.submit(child, readSetup("follow-up:"), context);
+			const second = await until("the follow-up's result", async () => {
+				const state = (await records(session, session.root.id)).prepared?.state;
+				return state?.kind === "done" && state.at > firstAt ? state : undefined;
+			});
+			assert.match(second.result.summary, /follow-up: prepared/);
+			assert.equal(existsSync(prepared.worktree.root), false, "deleted again once the follow-up settled");
+			assert.deepEqual(asked, [command], "re-adding the checkout asks nothing");
 
 			setupCommand(where, "echo broken >&2; exit 3");
 			await cell(session.root, 'await spawn("broken", "review", mode="review")');
@@ -1001,7 +1055,8 @@ describe("subagents when something goes wrong", () => {
 				return current === baseCommit ? undefined : current;
 			});
 			assert.equal(git(where.repo, ["show", `${head}:DRAFT.md`]), "half done");
-			assert.equal(git(root, ["status", "--porcelain"]), "", "nothing is left uncommitted");
+			await until("the folder to be deleted", async () => (existsSync(root) ? undefined : true));
+			assert.equal(git(where.repo, ["worktree", "list"]).split("\n").length, 1, "git forgot the worktree");
 
 			const snapshot = await loadAgents(session.harness, session.root.id, context);
 			const row = dashboardRows(snapshot.facts, Date.now()).find((each) => each.facts.name === "drafter")!;
@@ -1016,6 +1071,56 @@ describe("subagents when something goes wrong", () => {
 			assert.equal(outcome.note, "Removed drafter.");
 			assert.equal(existsSync(root), false);
 			assert.equal(git(where.repo, ["show", `${branch}:DRAFT.md`]), "half done", "the branch keeps the work");
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("block a follow-up's cell with the output of a setup command that fails in the re-added worktree", async () => {
+		const where = workspace();
+		const flag = join(where.home, "fail-setup");
+		const command = `test -f '${flag}' && { echo broken >&2; exit 4; }; echo ok`;
+		setupCommand(where, command);
+		writeSettings(where, { approvedSetups: [approval(where, command)] });
+		const session = await open(where);
+		try {
+			await cell(session.root, 'await spawn("again", "review", mode="review")');
+			const first = (await settled(session, session.root, ["again"])).again!;
+			assert.ok(first.state.kind === "done");
+			const firstAt = first.state.at;
+			writeFileSync(flag, "");
+			const child = (await session.harness.conversation(first.conversationId, context))!;
+			await session.submit(child, '```python\nprint("ran")\n```', context);
+			await until("the follow-up's result", async () => {
+				const state = (await records(session, session.root.id)).again?.state;
+				return state?.kind === "done" && state.at > firstAt ? true : undefined;
+			});
+			const blocked = await lastResult(child, "python");
+			assert.match(
+				blocked,
+				/worktree setup failed; this cell did not run, the next one will\n\$ test -f [\s\S]*broken/,
+			);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("record a finished child as done and say so when its worktree folder cannot be deleted", async () => {
+		const where = workspace();
+		const session = await open(where);
+		try {
+			// A locked worktree needs a second --force to go, which makora never gives.
+			const task =
+				'```python\nawait write("WORK.md", "kept\\n")\nprint((await bash("git worktree lock .")).exit_code)\n```';
+			await cell(session.root, `await spawn("locked", ${JSON.stringify(task)}, mode="write")`);
+			const locked = (await settled(session, session.root, ["locked"])).locked!;
+			assert.ok(locked.worktree.kind === "worktree" && locked.worktree.branch !== undefined);
+			assert.ok(locked.state.kind === "done" && locked.state.result.mode === "write", JSON.stringify(locked.state));
+			assert.equal(git(where.repo, ["show", `${locked.worktree.branch}:WORK.md`]), "kept", "the work is committed");
+			assert.ok(existsSync(locked.worktree.root), "the folder stays");
+			const told = session.notices.map((notice) => notice.message).find((text) => text.startsWith("locked: "));
+			assert.match(told ?? "", /^locked: could not delete its worktree .*: /);
+			git(where.repo, ["worktree", "unlock", locked.worktree.root]);
 		} finally {
 			await session.close();
 		}

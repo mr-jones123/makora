@@ -1,6 +1,7 @@
 // How a child is changed from outside it: `merge` brings a finished write child's branch into its parent's tree, `stop`
-// ends a child's work and keeps everything, `remove` stops a child and its children and deletes their worktrees. The
-// parent calls them as tools from cells; the dashboard calls them for the user. Each converges when it runs again.
+// ends a child's work and keeps its transcript and branch, `remove` stops a child and its children and deletes their
+// worktrees. The parent calls them as tools from cells; the dashboard calls them for the user. Each converges when it
+// runs again.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
@@ -65,7 +66,7 @@ export function createControlTools(options: ControlOptions): ToolRegistration<ty
 		}),
 		defineTool({
 			name: "stop",
-			description: "Stop a child's work; it keeps its transcript and worktree until removed.",
+			description: "Stop a child's work; its work is committed to its branch and its worktree folder deleted.",
 			parameters: NameParameters,
 			structuredOutputSchema: unknown(),
 			callers: ["tools"],
@@ -77,7 +78,8 @@ export function createControlTools(options: ControlOptions): ToolRegistration<ty
 		}),
 		defineTool({
 			name: "remove",
-			description: "Stop a child and its children, and delete their worktrees; an unmerged write branch is kept.",
+			description:
+				"Stop a child and its children, and delete what is left of their worktrees; an unmerged write branch is kept.",
 			parameters: NameParameters,
 			structuredOutputSchema: unknown(),
 			callers: ["tools"],
