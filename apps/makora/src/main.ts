@@ -62,7 +62,8 @@ async function main(): Promise<number> {
 			return updateCommand();
 		case "dream":
 			return memoryCommand(async (app) => {
-				if (command.action === "start") return dreamCommand(app, process.cwd());
+				if (command.action === "start") return dreamCommand(app, process.cwd(), "consolidate");
+				if (command.action === "sweep") return dreamCommand(app, process.cwd(), "sweep");
 				return command.action === "status"
 					? dreamStatusCommand(app, command.id)
 					: dreamCancelCommand(app, command.id);

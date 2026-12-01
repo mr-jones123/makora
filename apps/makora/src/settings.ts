@@ -1,11 +1,12 @@
 // User settings in `<home>/settings.json`: the default model, thinking level, REPL snapshots, subagent worktrees and
-// limits, the worktree setup commands the user approved, the pstack model roles, and memory's vault, embeddings and dream
-// budget. Read through getters at each use, so an edit by `/model`, `/thinking`, `/pstack`, `/wiki-setup`, or another
+// limits, the worktree setup commands the user approved, the pstack model roles, and memory's vault, embeddings, dream
+// budget, dreamer and automatic dreams. Read through getters at each use, so an edit by `/model`, `/thinking`, `/pstack`, `/wiki-setup`, or another
 // process applies without a restart.
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 import type { HarnessSettings, ModelRef } from "@earendil-works/pi-durable";
+import { DEFAULT_DREAM_MODEL, type DreamerModel, parseDreamModel } from "./memory/dreamer.ts";
 import { DEFAULT_EMBED, type EmbedConfig } from "./memory/embed.ts";
 import { DEFAULT_WIKI_FOLDER, folderProblem } from "./memory/wiki-setup.ts";
 import { type PstackConfig, type PstackSettings, parsePstack, pstackConfig, pstackSettings } from "./pstack.ts";
@@ -46,6 +47,10 @@ export interface MemorySettings {
 	readonly embedModel?: string;
 	/** What one dream may spend, in US dollars; default 2. */
 	readonly dreamBudgetUsd?: number;
+	/** The consolidation dream's labeler: `ollama/<name>` or `<provider>/<modelId>`; default makora's local dreamer. */
+	readonly dreamModel?: string;
+	/** Start a consolidation dream in the background when a session closes with unconsolidated claims; default false. */
+	readonly autoDream?: boolean;
 }
 
 /** The memory choices in effect, defaults filled in. */
@@ -54,6 +59,8 @@ export interface MemoryConfig {
 	readonly folder: string;
 	readonly embed: EmbedConfig;
 	readonly dreamBudgetUsd: number;
+	readonly dreamer: DreamerModel;
+	readonly autoDream: boolean;
 }
 
 /** A repository's worktree setup command the user approved: the repository's top level and the command's SHA-256. */
@@ -150,11 +157,15 @@ export function openSettings(file: string): SettingsFile {
 		},
 		get memory() {
 			const memory = current().memory ?? {};
+			const url = memory.ollamaUrl ?? DEFAULT_EMBED.url;
 			return {
 				vault: memory.vault,
 				folder: memory.folder ?? DEFAULT_WIKI_FOLDER,
-				embed: { url: memory.ollamaUrl ?? DEFAULT_EMBED.url, model: memory.embedModel ?? DEFAULT_EMBED.model },
+				embed: { url, model: memory.embedModel ?? DEFAULT_EMBED.model },
 				dreamBudgetUsd: memory.dreamBudgetUsd ?? DEFAULT_DREAM_BUDGET_USD,
+				// parseMemory keeps only a dreamModel that parses.
+				dreamer: parseDreamModel(memory.dreamModel ?? DEFAULT_DREAM_MODEL, url)!,
+				autoDream: memory.autoDream ?? false,
 			};
 		},
 		get warnings() {
@@ -226,7 +237,7 @@ function parseSettings(raw: unknown): ParsedSettings {
 }
 
 function parseMemory(raw: Record<string, unknown>): MemorySettings {
-	const { vault, folder, ollamaUrl, embedModel, dreamBudgetUsd } = raw;
+	const { vault, folder, ollamaUrl, embedModel, dreamBudgetUsd, dreamModel, autoDream } = raw;
 	const text = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 	return {
 		...(text(vault) === undefined ? {} : { vault: text(vault) }),
@@ -236,6 +247,10 @@ function parseMemory(raw: Record<string, unknown>): MemorySettings {
 		...(text(ollamaUrl) === undefined ? {} : { ollamaUrl: text(ollamaUrl) }),
 		...(text(embedModel) === undefined ? {} : { embedModel: text(embedModel) }),
 		...(typeof dreamBudgetUsd === "number" && dreamBudgetUsd > 0 ? { dreamBudgetUsd } : {}),
+		...(text(dreamModel) === undefined || parseDreamModel(dreamModel as string, "") === undefined
+			? {}
+			: { dreamModel: dreamModel as string }),
+		...(typeof autoDream === "boolean" ? { autoDream } : {}),
 	};
 }
 

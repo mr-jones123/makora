@@ -62,35 +62,85 @@ export async function embedPending(
 	config: EmbedConfig,
 	limit: number,
 ): Promise<{ readonly embedded: number; readonly note?: string }> {
-	if (!store.vec) return { embedded: 0, note: "sqlite-vec is not available on this platform" };
+	const episodes = await embedMissing(store, config, EPISODE_VECTORS, limit);
+	if (episodes.note !== undefined) return episodes;
+	const claims = await embedMissing(store, config, CLAIM_VECTORS, limit);
+	return { ...claims, embedded: episodes.embedded + claims.embedded };
+}
+
+/** Embed every claim that has no vector for the current model; the consolidation dream compares claims by them. */
+export async function embedPendingClaims(
+	store: MemoryStore,
+	config: EmbedConfig,
+): Promise<{ readonly embedded: number; readonly note?: string }> {
 	let embedded = 0;
-	for (const [table, column, source, text] of [
-		["episodes_vec", "episode", "episodes", "text"],
-		["claims_vec", "claim", "claims", "statement"],
-	] as const) {
-		const current = vectorModel(store)?.startsWith(`${config.model}:`) === true;
-		const missing = store.db
-			.prepare(
-				current
-					? `SELECT id, ${text} AS text FROM ${source} WHERE id NOT IN (SELECT ${column} FROM ${table}) ORDER BY id LIMIT ?`
-					: `SELECT id, ${text} AS text FROM ${source} ORDER BY id LIMIT ?`,
-			)
-			.all(limit) as { id: number; text: string }[];
-		if (missing.length === 0) continue;
-		const result = await embed(
-			missing.map((row) => row.text),
-			config,
-			store,
-		);
-		if (result.kind === "unavailable") return { embedded, note: result.reason };
-		const insert = store.db.prepare(`INSERT OR REPLACE INTO ${table} (${column}, embedding) VALUES (?, ?)`);
-		missing.forEach((row, index) => {
-			// vec0 refuses a primary key bound as a float, which is how node:sqlite binds a JS number.
-			insert.run(BigInt(row.id), vectorBytes(result.vectors[index]!));
-		});
-		embedded += missing.length;
+	for (;;) {
+		const result = await embedMissing(store, config, CLAIM_VECTORS, 200);
+		embedded += result.embedded;
+		if (result.note !== undefined) return { embedded, note: result.note };
+		if (result.embedded === 0) return { embedded };
 	}
-	return { embedded };
+}
+
+/** The text a claim is embedded from: its subject's title and its statement, which the dreamer's candidates compare. */
+export const CLAIM_EMBED_TEXT = "s.title || ': ' || c.statement";
+
+/** A vector table and the rows and text it holds vectors of. */
+interface VectorSource {
+	readonly table: string;
+	readonly column: string;
+	/** The row id as `from` names it. */
+	readonly id: string;
+	/** The rows, as SQL after SELECT's columns. */
+	readonly from: string;
+	readonly text: string;
+}
+
+const EPISODE_VECTORS: VectorSource = {
+	table: "episodes_vec",
+	column: "episode",
+	id: "id",
+	from: "episodes",
+	text: "text",
+};
+
+const CLAIM_VECTORS: VectorSource = {
+	table: "claims_vec",
+	column: "claim",
+	id: "c.id",
+	from: "claims c JOIN subjects s ON s.id = c.subject",
+	text: CLAIM_EMBED_TEXT,
+};
+
+// Up to `limit` rows of `source` with no vector for the current model, embedded; a model change embeds every row again.
+async function embedMissing(
+	store: MemoryStore,
+	config: EmbedConfig,
+	source: VectorSource,
+	limit: number,
+): Promise<{ readonly embedded: number; readonly note?: string }> {
+	if (!store.vec) return { embedded: 0, note: "sqlite-vec is not available on this platform" };
+	const current = vectorModel(store)?.startsWith(`${config.model}:`) === true;
+	const { table, column, id, from, text } = source;
+	const missing = store.db
+		.prepare(
+			`SELECT ${id} AS id, ${text} AS text FROM ${from}
+			WHERE ${current ? `${id} NOT IN (SELECT ${column} FROM ${table})` : "1"} ORDER BY ${id} LIMIT ?`,
+		)
+		.all(limit) as { id: number; text: string }[];
+	if (missing.length === 0) return { embedded: 0 };
+	const result = await embed(
+		missing.map((row) => row.text),
+		config,
+		store,
+	);
+	if (result.kind === "unavailable") return { embedded: 0, note: result.reason };
+	const insert = store.db.prepare(`INSERT OR REPLACE INTO ${table} (${column}, embedding) VALUES (?, ?)`);
+	missing.forEach((row, index) => {
+		// vec0 refuses a primary key bound as a float, which is how node:sqlite binds a JS number.
+		insert.run(BigInt(row.id), vectorBytes(result.vectors[index]!));
+	});
+	return { embedded: missing.length };
 }
 
 type QueryVector =
@@ -109,9 +159,11 @@ async function queryVector(store: MemoryStore, query: string, config: EmbedConfi
 	return { kind: "vector", bytes: vectorBytes(result.vectors[0]!) };
 }
 
-// FTS5 reads its own query language; the user's words become quoted terms joined by OR, so `don't` or `a:b` search
-// as words instead of failing as syntax.
-function ftsQuery(query: string): string | undefined {
+/**
+ * `query` in FTS5's query language: its words become quoted terms joined by OR, so `don't` or `a:b` search as words
+ * instead of failing as syntax. Undefined when it has no word.
+ */
+export function ftsQuery(query: string): string | undefined {
 	const terms = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
 	return terms.length === 0 ? undefined : terms.map((term) => `"${term}"`).join(" OR ");
 }
@@ -158,7 +210,7 @@ function rankedClaims(store: MemoryStore, scores: Map<number, number>, project: 
 	const ids = [...scores.keys()];
 	const claims = selectClaims(
 		store.db,
-		`c.id IN (${ids.map(() => "?").join(",")}) AND c.status != 'superseded' AND (c.project IS NULL OR c.project = ?)`,
+		`c.id IN (${ids.map(() => "?").join(",")}) AND c.status NOT IN ('superseded', 'merged') AND (c.project IS NULL OR c.project = ?)`,
 		...ids,
 		project ?? null,
 	);

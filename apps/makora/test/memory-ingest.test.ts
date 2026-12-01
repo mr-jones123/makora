@@ -66,7 +66,7 @@ describe("a project's id", () => {
 });
 
 describe("memory's command line", () => {
-	it("parses dream, its status and cancel, wiki and wiki-setup", () => {
+	it("parses dream, a sweep, its status and cancel, wiki and wiki-setup", () => {
 		assert.deepEqual(parseCli(["dream"], undefined), { kind: "dream", action: "start", fake: false });
 		assert.deepEqual(parseCli(["dream", "status", "3"], undefined), {
 			kind: "dream",
@@ -79,6 +79,7 @@ describe("memory's command line", () => {
 			action: "cancel",
 			fake: true,
 		});
+		assert.deepEqual(parseCli(["dream", "--sweep"], undefined), { kind: "dream", action: "sweep", fake: false });
 		assert.deepEqual(parseCli(["dream-worker", "7", "--fake"], undefined), {
 			kind: "dreamWorker",
 			id: 7,
@@ -97,6 +98,7 @@ describe("memory's command line", () => {
 			["dream", "sleep"],
 			["dream", "status", "x"],
 			["dream", "5"],
+			["dream", "status", "--sweep"],
 			["wiki", "now"],
 			["wiki-setup"],
 		])
