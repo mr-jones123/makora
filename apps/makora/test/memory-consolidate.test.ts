@@ -8,6 +8,7 @@ import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { openApp } from "../src/app.ts";
 import { dreamWorkerCommand } from "../src/memory/commands.ts";
 import { type DreamDeps, dreamRow, runDream, startDream } from "../src/memory/dream.ts";
+import { dreamWaiting } from "../src/memory/dream-consolidate.ts";
 import { DREAMER_PROMPT, pairMessage, parseLabel } from "../src/memory/dreamer.ts";
 import type { EmbedConfig } from "../src/memory/embed.ts";
 import { type SaveRequest, saveClaim } from "../src/memory/save.ts";
@@ -279,7 +280,9 @@ describe("a consolidation dream", () => {
 
 	it("has nothing to do when every claim is consolidated", async () => {
 		save("The cache lives in /tmp.", DAY);
+		assert.equal(dreamWaiting(store, "p"), true);
 		await consolidate(() => reply("distinct"));
+		assert.equal(dreamWaiting(store, "p"), false);
 		const { report, asked } = await consolidate(() => reply("distinct"));
 		assert.equal(asked.length, 0);
 		assert.match(report, /No saved claim waits/);

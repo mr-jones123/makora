@@ -12,6 +12,7 @@ import { ensurePythonEnv } from "./kernel/python-env.ts";
 import {
 	dreamCancelCommand,
 	dreamCommand,
+	dreamSetupCommand,
 	dreamStatusCommand,
 	dreamWorkerCommand,
 	wikiCommand,
@@ -64,6 +65,7 @@ async function main(): Promise<number> {
 			return memoryCommand(async (app) => {
 				if (command.action === "start") return dreamCommand(app, process.cwd(), "consolidate");
 				if (command.action === "sweep") return dreamCommand(app, process.cwd(), "sweep");
+				if (command.action === "setup") return dreamSetupCommand(app);
 				return command.action === "status"
 					? dreamStatusCommand(app, command.id)
 					: dreamCancelCommand(app, command.id);

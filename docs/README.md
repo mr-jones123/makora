@@ -13,7 +13,7 @@ fix one of them in the same change.
 | 2 | Persistent Python REPL as the model's one tool: file and shell helpers, `llm`, `ctx`, per-cell snapshots, `--ephemeral`; plus the `/diff` view | **Built**, with `/fork`; open: pruning |
 | 3 | Subagents, each with its own worktree and REPL; `wait_agents`; the agents dashboard | **Built**, with pstack model tiers (`/pstack`) |
 | Quiz | `/quiz`: a self-scoring HTML quiz on what a session built and decided | **Built** |
-| Memory | `/dream` into `memory.sqlite`, hybrid search from cells, the Obsidian wiki | **Built**; open: the notes vault as a source, pruning, a prompt index |
+| Memory | `memory.save` from cells, `/dream` consolidating with a local dreamer model, hybrid search, the Obsidian wiki | **Built**; open: the notes vault as a source, pruning, a prompt index |
 | Releases | `install.sh`, `makora update`, versioning from conventional commits through a release PR | **Built**; first release 0.1.0 when its release PR merges |
 | 4+ | Background service, autonomous mode, evals against Prime Agent, self-evolution, sandboxes | Planned |
 

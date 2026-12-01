@@ -1,49 +1,129 @@
 # Memory
 
-Makora forgets a session when it ends, unless you dream. A dream reads the sessions a project has had since its last
-dream and turns them into claims: facts about the code, decisions and why, the user's preferences. Each claim keeps
-the quotes from the transcripts it rests on, every earlier wording, and its disputes. Later sessions search them from
-cells, and `/wiki-setup` renders them into an Obsidian vault you can read.
+Makora forgets a session when it ends, unless something is saved. The agent saves claims as it works: facts about the
+code it verified, decisions and why, your preferences. Each claim keeps the quote from the conversation it rests on and
+the files it is about. A dream then relates new claims to older ones with a small local model, the dreamer: a claim
+said again is merged, a reworded one becomes the newest wording, a changed decision marks the old one possibly
+outdated, a real disagreement opens a conflict. Later sessions search memory from cells, and `/wiki-setup` renders it
+into an Obsidian vault you can read.
 
 Design and reasons: [apps/makora/docs/memory.md](../../apps/makora/docs/memory.md).
+
+## Getting started
+
+```sh
+makora dream setup
+```
+
+It checks that [Ollama](https://ollama.com) 0.40 or newer answers at `memory.ollamaUrl`, pulls the dreamer and the
+embedding model when they are missing (a few GB, once), labels one test pair, and says what it found. `/dream setup`
+does the same in the TUI.
+
+Then work as usual. To consolidate what sessions saved, run `/dream`, or set `memory.autoDream` to `true` and every
+session close starts a consolidation in the background when saved claims wait for one.
+
+## Saving
+
+The agent saves from a cell:
+
+```python
+await memory.save(
+    "Dreams run in a detached worker so /dream returns at once.",
+    kind="decision",                # "fact", "decision" or "preference"
+    subject="Dreams",               # the wiki page it goes on; without one, its kind's page until a dream groups it
+    scope="project",                # or "global": about you, in every project
+    quote="run it as a background job, the TUI must not wait",   # exact text from this conversation
+    files=["apps/makora/src/memory/dream.ts"],                     # repository-relative
+    said_by_user=True,              # you stated it
+    user_asked=False,               # you asked to remember it
+)
+```
+
+| Field | Effect |
+| --- | --- |
+| `user_asked=True` | The claim is yours and `confirmed`; otherwise it is the agent's and `proposed` |
+| `said_by_user=True` | The claim is marked "user said": a later claim the agent only observed can never replace it, only conflict with it |
+| `quote` | Looked up in this session's turns, which are copied into memory first; found, it is the claim's evidence; not found, the claim is saved anyway with the quote marked missing |
+| `files` | Anchored at the commit HEAD is at; a later dream checks whether that code changed |
+
+The agent is told to save sparingly: your preferences, decisions with their reasons, non-obvious facts it verified;
+never file contents or step-by-step progress. Ask it to remember something and it saves with `user_asked=True`.
+
+A session's turns are copied into memory when it saves and when it closes, so quotes still resolve after `makora rm`.
 
 ## Dreaming
 
 | Command | What it does |
 | --- | --- |
-| `/dream` | Starts a dream for the project of the session's directory and returns at once; a background process runs it |
-| `/dream status [id]` | The newest dream, or dream `id`: its state, sessions read, spend, and its report |
-| `/dream cancel [id]` | Stops the newest dream, or dream `id`; nothing it staged is applied |
+| `/dream` | Consolidates the claims saved since the last dream, for the project of the session's directory, in the background |
+| `/dream sweep` | Reads the project's recent sessions with two models and turns them into claims (the older dream) |
+| `/dream setup` | Checks Ollama, pulls the dreamer and the embedding model, and tests the dreamer |
+| `/dream status [id]` | The newest dream, or dream `id`: its state, its dreamer or sessions, spend, and its report |
+| `/dream cancel [id]` | Stops the newest dream, or dream `id` |
 
-The command line has the same: `makora dream`, `makora dream status [id]`, `makora dream cancel [id]`.
+The command line has the same: `makora dream`, `makora dream --sweep`, `makora dream setup`, `makora dream status
+[id]`, `makora dream cancel [id]`.
 
-A dream goes `pending`, `running`, then `completed`, `failed` or `canceled`, as Anthropic's Dreams API does. Only one
-runs at a time; `/dream` while one runs says which. Its steps:
+A dream goes `pending`, `running`, then `completed`, `failed` or `canceled`. Only one runs at a time; `/dream` while one
+runs says which. Its log is `~/.makora/memory/dreams/<id>.log`.
 
-1. **Finds the sessions due**: those of this project (the same git remote, so every clone and worktree counts) that
-   changed since the dream that last read them, at most 20 a dream, oldest first.
-2. **Copies their turns** into memory as episodes, so evidence still resolves after `makora rm` deletes a session. A
-   session open in another makora is read as it stands.
-3. **Checks the budget**: an estimate over `memory.dreamBudgetUsd` fails the dream before any model call.
-4. **Analyzes** each slice of each session's new turns on the pstack `code` tier, then **organizes** the notes into
-   operations on memory on the `judge` tier (create, confirm, revise, supersede, dispute, link, retitle).
-5. **Checks every operation**: a quote must appear in a turn the dream read, and a claim with no quote left is
-   dropped. The report lists what was dropped and why.
-6. **Applies** the operations, marks the sessions read and records the dream completed, in one transaction: memory
-   never holds half a dream.
-7. Then embeds the new turns and claims for search, and renders the wiki if one is set up.
+### A consolidation
 
-The report ends with lines the dream suggests for `AGENTS.md`, which you write: standards and procedures belong there,
-and a dream never makes claims of them or edits the file.
+For each claim not consolidated yet, oldest first:
 
-A dream's log is `~/.makora/memory/dreams/<id>.log`.
+1. **Candidates**: the four most similar older claims of the same project (or global ones) that are confirmed or
+   proposed, compared by the embeddings of "subject: statement", at least 0.45 alike. Without Ollama embeddings, the
+   ranking is by words and the report says so.
+2. **Labels**: the dreamer reads each pair (the older claim, the new one, their kinds, dates and quotes) and answers
+   one of `same`, `refines`, `updates`, `contradicts` or `distinct`. An answer that does not parse counts as
+   `distinct` and is listed in the report.
+3. **Decision**: the strongest label wins, `same` over `refines` over `updates` over `contradicts`:
+
+   | Label | What changes |
+   | --- | --- |
+   | `same` | The new claim is merged into the old one; the wiki shows the old one "confirmed N times", with both quotes |
+   | `refines` | The new claim is merged into the old one; the wiki shows the new wording, earlier ones folded |
+   | `updates` | The old claim becomes `possibly-outdated`, pointing at the new one; both stay |
+   | `contradicts` | A conflict is opened between them; both stay |
+   | all `distinct` | Nothing, except that a claim very close to another (0.75) moves to that claim's subject page |
+
+   An observed claim never refines or updates a claim you said: that becomes a conflict.
+
+Claims are never rewritten: a dream only sets how rows relate. Each claim's decision is saved as it is made, so a
+canceled dream keeps what it finished and the next one continues.
+
+The dream then checks code anchors: for each claim with files, `git log <commit>..HEAD -G<names>` over its files, with
+the names the claim mentions (backticked spans, quoted phrases, `--flags`, camelCase, PascalCase and snake_case names).
+A match flags the claim in the report and on its wiki page as "code changed since it was saved; check it". Its status
+does not change: about one flag in eight is a false alarm.
+
+### Choosing the dreamer
+
+`memory.dreamModel` in `~/.makora/settings.json`:
+
+| Value | Runs on |
+| --- | --- |
+| `"ollama/hf.co/the-Xy/makora-dreamer-1.7b-GGUF:Q8_0"` (default, recommended) | makora's dreamer, fine-tuned on this exact task, locally through Ollama: free, private, about 2 GB |
+| `"ollama/<name>"` | Any Ollama model; it gets the same prompt, without thinking, at temperature 0 |
+| `"<provider>/<modelId>"` | A model `/model` lists, such as `"anthropic/claude-haiku-4-5"`; its cost counts against `memory.dreamBudgetUsd` |
+
+A general model was not trained on the labels, so it may judge pairs differently; `/dream setup` checks that it at
+least answers in the asked form.
+
+### A sweep
+
+`/dream sweep` reads the sessions of this project that changed since the last sweep (at most 20, oldest first), cuts
+their new turns into slices, notes each slice on the pstack `code` tier, and organizes the notes into operations on
+memory on the `judge` tier. Every quote must appear in a turn it read, and a claim with no quote left is dropped. A
+budget estimate over `memory.dreamBudgetUsd` fails it before any model call. Its report ends with lines suggested for
+`AGENTS.md`, which you write.
 
 ## Searching from cells
 
 | Helper | What it returns |
 | --- | --- |
-| `await memory.search(query, limit=8, episodes=False)` | `{hits, note?}`, best first: the project's live claims and global ones that match by words and meaning; with `episodes=True` raw turns too. `note` says why vectors did not take part when they did not |
-| `await memory.get(id)` | One claim: its statement, every earlier version, its quotes with their sessions, and its disputes |
+| `await memory.search(query, limit=8, episodes=False)` | `{hits, note?}`, best first: the project's live claims and global ones that match by words and meaning; merged claims are left out (their claim is found); with `episodes=True` raw turns too. `note` says why vectors did not take part when they did not |
+| `await memory.get(id)` | One claim: its statement, origin and source, every earlier version, its quotes with their sessions (missing ones marked), the claims merged into it, its anchors, and its disputes |
 
 Every claim a search returns is logged, so a dream can tell which claims are read.
 
@@ -68,9 +148,9 @@ changed and deletes pages whose claims are gone, so Obsidian re-indexes only tho
 
 ```text
 <vault>/<folder>/
-  index.md                every project, and claims that need a look (disputed or proposed)
+  index.md                every project, and claims that need a look (disputed, proposed, possibly outdated, code changed)
   <project>/index.md      the project's subjects
-  <project>/<subject>.md  a subject's claims with their quotes, links and disputes, then their History
+  <project>/<subject>.md  a subject's claims with their quotes, merges, links and disputes, then their History
   global/                 claims about you that hold in every project
   sessions/<id>.md        one session: when, and the claims it is evidence for; never the transcript
   bases/Subjects.base     subject pages by project, needing a look, recently changed
@@ -78,16 +158,16 @@ changed and deletes pages whose claims are gone, so Obsidian re-indexes only tho
 ```
 
 A subject page keeps its file name when its title changes (the title is in `aliases`), so links from your own notes
-keep working. Pages are generated: edit memory through dreams, not the pages; keep your own notes in another folder.
+keep working. Pages are generated: edit memory through the agent and dreams, not the pages; keep your own notes in
+another folder.
 
 ## Embeddings
 
-Search ranks by words (SQLite FTS5) and by meaning (sqlite-vec), fused by rank. Meaning needs a local
-[Ollama](https://ollama.com) with an embedding model:
+Search ranks by words (SQLite FTS5) and by meaning (sqlite-vec), fused by rank; the consolidation dream finds its
+candidates by meaning. Meaning needs Ollama with an embedding model, which `makora dream setup` pulls:
 
 ```sh
-ollama pull embeddinggemma
-ollama serve
+ollama pull embeddinggemma-2
 ```
 
 Without Ollama, search ranks by words alone and says so; a dream embeds what it could not the next time Ollama is up.
@@ -96,9 +176,9 @@ Changing `memory.embedModel` embeds everything again, since vectors of two model
 ## Where memory lives
 
 `~/.makora/memory/memory.sqlite` holds everything; the wiki is rendered from it and never read back. It is made the
-first time you run `/dream` or a cell searches memory; nothing turns it on. Every table, column and what a row is:
-[the schema](../../apps/makora/docs/memory.md#schema). Settings are in
-[configuration.md](../reference/configuration.md#settingsjson-fields).
+first time a session saves, closes, searches memory, or `/dream` runs. A store written by an older version of makora is
+emptied and recreated. Every table, column and what a row is: [the schema](../../apps/makora/docs/memory.md#schema).
+Settings are in [configuration.md](../reference/configuration.md#settingsjson-fields).
 
-Not built yet: reading your own notes vault as a source, pruning claims nothing reads, and loading a short index of
-memory into every session's prompt.
+Not built yet: reading your own notes vault as a source, pruning claims nothing reads, dropping proposed claims whose
+quote was never found, and loading a short index of memory into every session's prompt.

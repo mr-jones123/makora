@@ -26,6 +26,7 @@ import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.t
 import { makoraExtension } from "./extension.ts";
 import { GitWrites } from "./git/writes.ts";
 import { KernelManager } from "./kernel/manager.ts";
+import { autoDreamCommand } from "./memory/commands.ts";
 import { ingestClosedSession } from "./memory/ingest.ts";
 import { createMemoryTool } from "./memory/tool.ts";
 import { openInBrowser } from "./open.ts";
@@ -357,10 +358,13 @@ async function open(
 			if (worktrees !== undefined) {
 				await applyCleanup(await planCleanup(worktrees, meta.cwd, meta.id, worktreeRoots(app)), gitWrites);
 			}
-			// The session's turns go into memory now, so the quotes of what it saved resolve after `makora rm`. A failure
-			// costs only that; the next save or close copies what is missing.
-			if (store.kind === "persistent")
+			// The session's turns go into memory now, so the quotes of what it saved resolve after `makora rm`, and with
+			// memory.autoDream on a consolidation starts for what it saved. A failure costs only that; the next save or
+			// close copies what is missing, and the next close or /dream consolidates.
+			if (store.kind === "persistent") {
 				await ingestClosedSession(app.paths.home, store.sessionsDir, current).catch(() => {});
+				await autoDreamCommand(app, meta.cwd).catch(() => undefined);
+			}
 		},
 	};
 }

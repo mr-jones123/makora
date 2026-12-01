@@ -288,3 +288,16 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   write and review alike, after a write child's work is committed to its branch. The branch and the record stay until
   `remove` or `makora rm`; a message to the child adds the folder again. Parents rarely called `remove` after `merge`,
   and finished children's folders kept gigabytes of checkouts and build output.
+- **Memory v2: the agent saves claims, a dreamer model relates them (owner, 2026-12-01).** Claims are never rewritten:
+  `memory.save` in a cell owns a claim's text, with its quote (looked up in the session's turns; kept as missing when
+  not found) and the files it is about, anchored at HEAD. The default `/dream` is a consolidation: for each claim not
+  yet consolidated, the four most similar older claims (cosine of `<subject>: <statement>` embeddings, at least 0.45)
+  go to a dreamer that labels each pair `same`, `refines`, `updates`, `contradicts` or `distinct`; the strongest label
+  merges the new claim into the old one, marks the old one possibly outdated, or opens a conflict, and an observed
+  claim never refines or updates one the user said. The dreamer is a setting, `memory.dreamModel`: makora's fine-tuned
+  1.7B model through Ollama by default (no cost, local), or any registry model. The transcript-reading dream stays as
+  `/dream sweep`. Episodes are now unique per session (each session numbers its turns from 1, so later sessions lost
+  theirs), the store carries a schema version and is recreated when it differs, and the embedding model is
+  `embeddinggemma-2`, which Ollama 0.40 loads where `embeddinggemma` fails. A dream flags a claim whose anchored file
+  changed a line naming it as stale, without retiring it: a pilot measured 12% false alarms.
+  See [apps/makora/docs/memory.md](../apps/makora/docs/memory.md).

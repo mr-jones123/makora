@@ -16,6 +16,8 @@ import {
 	spawnDreamWorker,
 	startDream,
 } from "./dream.ts";
+import { dreamWaiting } from "./dream-consolidate.ts";
+import { setupDreamer } from "./dream-setup.ts";
 import type { DreamModel } from "./dream-sweep.ts";
 import {
 	type DreamerModel,
@@ -71,6 +73,40 @@ export function labelerOf(app: MakoraApp, dreamer: DreamerModel): Labeler | stri
 	return model === undefined
 		? `makora knows no model ${dreamModelName(dreamer)}; set memory.dreamModel to one /model lists`
 		: registryLabeler(app.models, model);
+}
+
+/** `/dream setup`: get Ollama, the dreamer and the embedding model ready, and check the dreamer answers. */
+export async function dreamSetupCommand(app: MakoraApp): Promise<string> {
+	const dreamer = dreamerOf(app);
+	const labeler = labelerOf(app, dreamer);
+	if (typeof labeler === "string") return `The dreamer is not ready: ${labeler}.`;
+	const setup = await setupDreamer(dreamer, app.settings.memory.embed, labeler);
+	return setup.lines.join("\n");
+}
+
+/**
+ * With `memory.autoDream` on, start a consolidation in the background for the project of `cwd` when claims wait for
+ * one and no dream is running. Returns what it did, or undefined when it did nothing.
+ */
+export async function autoDreamCommand(app: MakoraApp, cwd: string): Promise<string | undefined> {
+	if (!app.settings.memory.autoDream) return undefined;
+	const project = await projectOf(cwd);
+	const store = openMemory(memoryPath(app.paths.home));
+	try {
+		if (!dreamWaiting(store, project.id)) return undefined;
+		const start = startDream(store, app.paths.home, {
+			project,
+			cwd,
+			budgetUsd: app.settings.memory.dreamBudgetUsd,
+			kind: "consolidate",
+			model: dreamModelName(dreamerOf(app)),
+		});
+		if (start.kind === "busy") return undefined;
+		spawnDreamWorker(app.paths.home, start.id, app.fake);
+		return `Dream ${start.id} started to consolidate ${project.name}'s saved claims.`;
+	} finally {
+		store.close();
+	}
 }
 
 /** `/dream status [id]`: dream `id`, or the newest. */

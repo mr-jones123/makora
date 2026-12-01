@@ -1,6 +1,7 @@
 // The consolidation dream: each claim saved since the last one is compared with the most similar older claims, the
 // dreamer labels each pair, and the strongest label decides what changes. Claims are never rewritten: a claim is merged
 // into another, marks another possibly outdated, opens a conflict, or moves next to a close claim's subject.
+import { checkAnchors } from "./anchors.ts";
 import type { DreamRun, DreamStatus } from "./dream.ts";
 import { type Label, type Labeler, type PairClaim, pairMessage, parseLabel, type Relation } from "./dreamer.ts";
 import type { EmbedConfig } from "./embed.ts";
@@ -33,24 +34,22 @@ export type Decision =
 	| { readonly kind: "group"; readonly like: number; readonly subject: number; readonly title: string }
 	| { readonly kind: "distinct" };
 
+// The claims a consolidation of a project takes: its own and global ones, live, not consolidated yet.
+const WAITING =
+	"c.consolidated_at IS NULL AND c.status IN ('confirmed', 'proposed') AND (c.project IS NULL OR c.project = ?)";
+
 /**
- * Consolidate every claim of the dream's project (and every global one) not consolidated yet, oldest first. Each
- * claim's decision lands in its own transaction, so a dream that stops keeps what it finished and the next one
- * continues with the rest.
+ * Consolidate every claim of the dream's project (and every global one) not consolidated yet, oldest first, then check
+ * the project's code anchors. Each claim's decision lands in its own transaction, so a dream that stops keeps what it
+ * finished and the next one continues with the rest.
  */
 export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Promise<DreamStatus> {
 	const { store, dream } = run;
 	run.step("embedding claims");
 	const ranking = await rankingFor(store, run.deps.embed);
-	const pending = selectClaims(
-		store.db,
-		"c.consolidated_at IS NULL AND c.status IN ('confirmed', 'proposed') AND (c.project IS NULL OR c.project = ?)",
-		dream.project,
-	).sort((a, b) => a.createdAt - b.createdAt || a.id - b.id);
-	if (pending.length === 0) {
-		run.finish("completed", { report: "No saved claim waits to be consolidated." });
-		return "completed";
-	}
+	const pending = selectClaims(store.db, WAITING, dream.project).sort(
+		(a, b) => a.createdAt - b.createdAt || a.id - b.id,
+	);
 	const counts = new Map<string, number>();
 	const lines: string[] = [];
 	const unparsed: string[] = [];
@@ -78,22 +77,34 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 		counts.set(name, (counts.get(name) ?? 0) + 1);
 		lines.push(`#${claim.id} "${clip(claim.statement, 60)}": ${describeDecision(decision)}`);
 	}
+	run.step("checking code anchors");
+	const stale = await checkAnchors(store, dream.project, dream.cwd);
 	const tally = ["same", "refines", "update", "conflict", "group", "distinct"]
 		.map((name) => `${counts.get(name) ?? 0} ${TALLY_NAMES[name]}`)
 		.join(", ");
 	const report = [
-		`Consolidated ${pending.length} claim(s) with ${dream.model ?? "the dreamer"}: ${tally}.`,
-		...(ranking.kind === "words" ? [`Candidates were ranked by words, not meaning: ${ranking.reason}.`] : []),
+		pending.length === 0
+			? "No saved claim waits to be consolidated."
+			: `Consolidated ${pending.length} claim(s) with ${dream.model ?? "the dreamer"}: ${tally}.`,
+		...(ranking.kind === "words" && pending.length > 0
+			? [`Candidates were ranked by words, not meaning: ${ranking.reason}.`]
+			: []),
 		...lines.map((line) => `- ${line}`),
-		...(unparsed.length === 0
-			? []
-			: [
-					`Labels that did not parse, counted as distinct (${unparsed.length}):`,
-					...unparsed.map((line) => `- ${line}`),
-				]),
+		...listed(`Labels that did not parse, counted as distinct (${unparsed.length}):`, unparsed),
+		...listed(
+			`Code changed since these claims were saved; check them (${stale.length}):`,
+			stale.map(
+				(each) =>
+					`#${each.claim} "${clip(each.statement, 60)}": ${each.path} changed in ${each.changedBy.slice(0, 7)}`,
+			),
+		),
 	];
 	run.finish("completed", { report: report.join("\n") });
 	return "completed";
+}
+
+function listed(title: string, items: readonly string[]): string[] {
+	return items.length === 0 ? [] : [title, ...items.map((item) => `- ${item}`)];
 }
 
 const TALLY_NAMES: Readonly<Record<string, string>> = {
@@ -104,6 +115,11 @@ const TALLY_NAMES: Readonly<Record<string, string>> = {
 	group: "regrouped",
 	distinct: "distinct",
 };
+
+/** Whether a claim of `project`, or a global one, waits to be consolidated. */
+export function dreamWaiting(store: MemoryStore, project: string): boolean {
+	return store.db.prepare(`SELECT 1 FROM claims c WHERE ${WAITING} LIMIT 1`).get(project) !== undefined;
+}
 
 /** How candidates are ranked: by embeddings, or by words when there are none. */
 type Ranking = { readonly kind: "vectors" } | { readonly kind: "words"; readonly reason: string };
