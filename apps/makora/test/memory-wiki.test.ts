@@ -81,14 +81,19 @@ describe("rendering the wiki", () => {
 });
 
 describe("rendering consolidated claims", () => {
-	/** The claim of memory() (id 1), two later claims merged into it, and a claim it was updated by. */
+	/**
+	 * The claim of memory() (id 1), later claims merged into it (one the same, three refining, the last repeating its
+	 * wording), and a claim updated by another.
+	 */
 	function consolidated(): MemoryStore {
 		const store = memory();
 		store.db.exec(`INSERT INTO claims (id, project, subject, kind, statement, status, merged_into, merge_kind, created_at, updated_at) VALUES
 				(2, 'github.com/me/demo', 1, 'decision', 'Titles come from the first line.', 'merged', 1, 'same', 2, 2),
 				(3, 'github.com/me/demo', 1, 'decision', 'A title is the first line of the first message.', 'merged', 1, 'refines', 3, 3),
 				(4, 'github.com/me/demo', 1, 'fact', 'Old sessions keep hand-picked titles.', 'possibly-outdated', NULL, NULL, 1, 4),
-				(5, 'github.com/me/demo', 1, 'fact', 'Every session is renamed by the model.', 'confirmed', NULL, NULL, 4, 4);
+				(5, 'github.com/me/demo', 1, 'fact', 'Every session is renamed by the model.', 'confirmed', NULL, NULL, 4, 4),
+				(6, 'github.com/me/demo', 1, 'decision', 'A title is the first line of the first message, cut at 60.', 'merged', 1, 'refines', 5, 5),
+				(7, 'github.com/me/demo', 1, 'decision', 'A session''s title comes from its first line.', 'merged', 1, 'refines', 6, 6);
 			UPDATE claims SET superseded_by = 5 WHERE id = 4;
 			INSERT INTO claim_versions (id, claim, statement, status, recorded_at, prompt_version) VALUES (10, 2, 'x', 'proposed', 2, 's');
 			INSERT INTO evidence (version, episode, quote, polarity) VALUES (10, NULL, 'a quote nobody said', 'supports');
@@ -96,13 +101,21 @@ describe("rendering consolidated claims", () => {
 		return store;
 	}
 
-	it("shows a claim once with its merges: confirmed count, newest wording, earlier ones folded, and every quote", () => {
+	it("shows a claim once under its own wording, with the newest wording, the ones in between folded, and every quote", () => {
 		const page = renderWiki(wikiData(consolidated()), "makora").get("demo/session-titles.md")!;
 		assert.match(
 			page,
-			/- \*\*decision\*\* · confirmed · confirmed once — A title is the first line of the first message\.\n/,
+			/- \*\*decision\*\* · confirmed · confirmed once — A session's title comes from its first line\.\n {2}- newest wording: A title is the first line of the first message, cut at 60\.\n/,
 		);
-		assert.match(page, /> \[!quote\]- Earlier wordings \(1\)\n {2}> - A session's title comes from its first line\./);
+		assert.match(
+			page,
+			/ {2}> \[!quote\]- Wordings in between \(1\)\n {2}> - A title is the first line of the first message\.\n {2}- /,
+		);
+		assert.equal(
+			page.split("A session's title comes from its first line.").length - 1,
+			1,
+			"a repeat of the headline is dropped",
+		);
 		assert.match(page, /"a quote nobody said" — not found in its session/);
 		assert.doesNotMatch(page, /- \*\*decision\*\* · merged/);
 		assert.match(page, /^claims: 3$/m);

@@ -223,16 +223,22 @@ function subjectPage(
 	return lines.join("\n");
 }
 
-// One claim on its subject's page: its newest wording, how often later claims said it again, its quotes and those of
-// the claims merged into it, earlier wordings folded, and what may make it stale: links, disputes, a newer claim, code
-// that changed.
+// One claim on its subject's page: its own wording, the newest wording a refining claim gave it, how often later claims
+// said it again, its quotes and those of the claims merged into it, the wordings in between folded, and what may make
+// it stale: links, disputes, a newer claim, code that changed. The claim's own wording stays the headline: a refining
+// claim may drop part of what the original said.
 function claimItem(data: WikiData, links: WikiLinks, claim: WikiClaim): string[] {
 	const merged = links.mergedInto(claim.id);
 	const same = merged.filter((each) => each.mergeKind === "same").length;
-	const wordings = [claim, ...merged.filter((each) => each.mergeKind === "refines")].map((each) => each.statement);
+	const refined = [
+		...new Set(merged.filter((each) => each.mergeKind === "refines").map((each) => each.statement)),
+	].filter((statement) => statement !== claim.statement);
+	const newest = refined.at(-1);
+	const between = refined.slice(0, -1);
 	const status = claim.status === "possibly-outdated" ? "possibly outdated" : claim.status;
 	const confirmed = same === 0 ? "" : same === 1 ? " · confirmed once" : ` · confirmed ${same} times`;
-	const lines = [`- **${claim.kind}** · ${status}${confirmed} — ${wordings.at(-1)}`];
+	const lines = [`- **${claim.kind}** · ${status}${confirmed} — ${claim.statement}`];
+	if (newest !== undefined) lines.push(`  - newest wording: ${oneLine(newest)}`);
 	if (claim.status === "possibly-outdated" && claim.supersededBy !== null)
 		lines.push(`  - newer: ${links.claimLink(claim.supersededBy)}`);
 	for (const each of [claim, ...merged].flatMap((row) => row.evidence)) {
@@ -243,9 +249,9 @@ function claimItem(data: WikiData, links: WikiLinks, claim: WikiClaim): string[]
 				: links.link(`sessions/${each.session}`, links.sessionTitle(each.session));
 		lines.push(`  - "${oneLine(each.quote)}"${mark} — ${where}`);
 	}
-	if (wordings.length > 1) {
-		lines.push(`  > [!quote]- Earlier wordings (${wordings.length - 1})`);
-		for (const wording of wordings.slice(0, -1)) lines.push(`  > - ${oneLine(wording)}`);
+	if (between.length > 0) {
+		lines.push(`  > [!quote]- Wordings in between (${between.length})`);
+		for (const wording of between) lines.push(`  > - ${oneLine(wording)}`);
 	}
 	for (const each of [claim, ...merged].flatMap((row) => row.stale))
 		lines.push(`  - code changed since it was saved: \`${each.path}\` in ${each.changedBy.slice(0, 7)}; check it`);

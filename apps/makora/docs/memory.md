@@ -374,8 +374,9 @@ Rendering:
   are gone. The folder is not swapped whole, because Obsidian would re-index all of it and drop open tabs.
 - One page per subject: current claims first, each with its evidence quotes and links to the session pages they
   came from, then a History section of superseded versions with their dates. A claim shows the claims merged into
-  it: `same` ones as "confirmed N times" with their quotes, `refines` ones as its newest wording with earlier wordings
-  in a folded callout. A `possibly-outdated` claim stays, marked, with a link to the newer claim; a claim whose anchor
+  it: `same` ones as "confirmed N times" with their quotes, `refines` ones as a "newest wording" line under the claim's own
+  wording, which stays the headline (a refinement may drop part of the original), with the wordings in between in a
+  folded callout. A `possibly-outdated` claim stays, marked, with a link to the newer claim; a claim whose anchor
   changed says "code changed since it was saved". A missing quote reads "not found in its session".
 - One page per session: title, date, and the claims it produced. No transcript.
 - Filenames come from stable keys, never from titles, so a link from the user's own notes survives a retitle. The

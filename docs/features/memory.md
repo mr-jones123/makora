@@ -82,7 +82,7 @@ For each claim not consolidated yet, oldest first:
    | Label | What changes |
    | --- | --- |
    | `same` | The new claim is merged into the old one; the wiki shows the old one "confirmed N times", with both quotes |
-   | `refines` | The new claim is merged into the old one; the wiki shows the new wording, earlier ones folded |
+   | `refines` | The new claim is merged into the old one; the wiki keeps the old claim's wording as the headline, adds a "newest wording" line, and folds the wordings in between |
    | `updates` | The old claim becomes `possibly-outdated`, pointing at the new one; both stay |
    | `contradicts` | A conflict is opened between them; both stay |
    | all `distinct` | Nothing, except that a claim very close to another (0.75) moves to that claim's subject page |
