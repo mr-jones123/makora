@@ -42,7 +42,7 @@ export interface MemorySettings {
 	readonly folder?: string;
 	/** Ollama's base URL; default `http://127.0.0.1:11434`. */
 	readonly ollamaUrl?: string;
-	/** The Ollama embedding model; default `embeddinggemma`. */
+	/** The Ollama embedding model; default `embeddinggemma-2`. */
 	readonly embedModel?: string;
 	/** What one dream may spend, in US dollars; default 2. */
 	readonly dreamBudgetUsd?: number;
