@@ -363,7 +363,7 @@ async function open(
 			// close copies what is missing, and the next close or /dream consolidates.
 			if (store.kind === "persistent") {
 				await ingestClosedSession(app.paths.home, store.sessionsDir, current).catch(() => {});
-				await autoDreamCommand(app, meta.cwd).catch(() => undefined);
+				await autoDreamCommand(app, meta.cwd).catch(() => {});
 			}
 		},
 	};

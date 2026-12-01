@@ -82,9 +82,6 @@ export async function embedPendingClaims(
 	}
 }
 
-/** The text a claim is embedded from: its subject's title and its statement, which the dreamer's candidates compare. */
-export const CLAIM_EMBED_TEXT = "s.title || ': ' || c.statement";
-
 /** A vector table and the rows and text it holds vectors of. */
 interface VectorSource {
 	readonly table: string;
@@ -109,7 +106,8 @@ const CLAIM_VECTORS: VectorSource = {
 	column: "claim",
 	id: "c.id",
 	from: "claims c JOIN subjects s ON s.id = c.subject",
-	text: CLAIM_EMBED_TEXT,
+	// The subject's title and the statement: the consolidation dream's candidates are compared by these.
+	text: "s.title || ': ' || c.statement",
 };
 
 // Up to `limit` rows of `source` with no vector for the current model, embedded; a model change embeds every row again.

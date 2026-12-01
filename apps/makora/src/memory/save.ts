@@ -39,7 +39,7 @@ export interface Saved {
 }
 
 /** Recorded on the first version of a saved claim, as a dream records its prompt version. */
-export const SAVE_VERSION = "save-1";
+const SAVE_VERSION = "save-1";
 
 // Without a subject, a claim waits on its kind's page; the consolidation dream moves it next to a close claim.
 const KIND_SUBJECTS: Readonly<Record<ClaimKind, string>> = {

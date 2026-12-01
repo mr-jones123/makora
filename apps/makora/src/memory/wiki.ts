@@ -86,7 +86,7 @@ export function wikiData(store: MemoryStore): WikiData {
 			...claim,
 			evidence: evidence.filter((each) => each.claim === claim.id),
 			history: history.filter((each) => each.claim === claim.id && each.statement !== claim.statement),
-			stale: stale.filter((each) => each.claim === claim.id).map(({ path, changedBy }) => ({ path, changedBy })),
+			stale: stale.filter((each) => each.claim === claim.id),
 		})),
 		sessions: all("SELECT id, project, title, created_at AS createdAt FROM sessions ORDER BY created_at, id"),
 		conflicts: all("SELECT claim, other, reason, status FROM conflicts ORDER BY id"),

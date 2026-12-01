@@ -15,13 +15,13 @@ export interface ConsolidateWork {
 }
 
 /** One older claim a new claim is compared with; `similarity` is undefined when words ranked it. */
-export interface Candidate {
+interface Candidate {
 	readonly claim: ClaimRow;
 	readonly similarity: number | undefined;
 }
 
 /** What consolidating one claim decided. */
-export type Decision =
+type Decision =
 	| { readonly kind: "merge"; readonly into: number; readonly how: "same" | "refines"; readonly reason: string }
 	| { readonly kind: "update"; readonly old: number; readonly reason: string }
 	| {
@@ -206,7 +206,7 @@ const PRIORITY: readonly Relation[] = ["same", "refines", "updates", "contradict
  * contradicts, with the trust rule that an observed claim never refines or updates one the user said (it contradicts
  * it instead); else grouping under the closest candidate's subject when that one is close enough.
  */
-export function decide(claim: ClaimRow, labeled: readonly (Candidate & { readonly label: Label })[]): Decision {
+function decide(claim: ClaimRow, labeled: readonly (Candidate & { readonly label: Label })[]): Decision {
 	for (const relation of PRIORITY) {
 		const chosen = labeled.find((each) => each.label.kind === "label" && each.label.relation === relation);
 		if (chosen === undefined || chosen.label.kind !== "label") continue;

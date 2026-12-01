@@ -10,7 +10,7 @@ export interface DreamSetup {
 }
 
 /** The oldest Ollama the dreamer runs on: older ones cannot load its model architecture (LFM3). */
-export const MIN_OLLAMA = [0, 40, 0] as const;
+const MIN_OLLAMA = [0, 40, 0] as const;
 
 /**
  * Get `dreamer` and the embedding model of `embed` ready on the Ollama at `embed.url`, then label one pair with
@@ -101,7 +101,7 @@ export function atLeast(version: string, minimum: readonly number[]): boolean {
 		.split("-")[0]!
 		.split(".")
 		.map((part) => Number.parseInt(part, 10));
-	if (parts.length === 0 || parts.some((part) => !Number.isFinite(part))) return false;
+	if (parts.some((part) => !Number.isFinite(part))) return false;
 	for (const [index, wanted] of minimum.entries()) {
 		const have = parts[index] ?? 0;
 		if (have !== wanted) return have > wanted;

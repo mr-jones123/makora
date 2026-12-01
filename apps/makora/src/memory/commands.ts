@@ -60,14 +60,14 @@ export async function dreamCommand(app: MakoraApp, cwd: string, kind: DreamKind)
 }
 
 /** The dreamer in effect: the settings' choice, or the fake model in fake mode, which runs no Ollama. */
-export function dreamerOf(app: MakoraApp): DreamerModel {
+function dreamerOf(app: MakoraApp): DreamerModel {
 	return app.fake
 		? { kind: "registry", provider: FAKE_MODEL.provider, modelId: FAKE_MODEL.modelId }
 		: app.settings.memory.dreamer;
 }
 
 /** A labeler for `dreamer`, or why there is none: a registry model makora does not know. */
-export function labelerOf(app: MakoraApp, dreamer: DreamerModel): Labeler | string {
+function labelerOf(app: MakoraApp, dreamer: DreamerModel): Labeler | string {
 	if (dreamer.kind === "ollama") return ollamaLabeler(dreamer);
 	const model = app.models.getModel(dreamer.provider, dreamer.modelId);
 	return model === undefined
