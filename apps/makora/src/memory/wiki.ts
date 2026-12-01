@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ClaimKind, ClaimStatus, MemoryStore, Polarity } from "./store.ts";
+import type { ClaimKind, ClaimStatus, MemoryStore, MergeKind, Polarity } from "./store.ts";
 
 /** The version of the page layout and frontmatter; a render with a newer one rewrites the Bases. */
 export const WIKI_LAYOUT = 1;
@@ -44,25 +44,40 @@ export interface WikiClaim {
 	readonly statement: string;
 	readonly status: ClaimStatus;
 	readonly supersededBy: number | null;
+	/** The claim this one was merged into, and how; its page shows this one under that claim. */
+	readonly mergedInto: number | null;
+	readonly mergeKind: MergeKind | null;
+	readonly createdAt: number;
 	readonly updatedAt: number;
-	readonly evidence: readonly { readonly session: string; readonly quote: string; readonly polarity: Polarity }[];
+	/** Its quotes; `session` is null for a quote a save could not find. */
+	readonly evidence: readonly {
+		readonly session: string | null;
+		readonly quote: string;
+		readonly polarity: Polarity;
+	}[];
 	/** Earlier wordings, oldest first, with when each was let go. */
 	readonly history: readonly { readonly statement: string; readonly until: number }[];
+	/** Anchored files a later commit changed where they name what the claim names. */
+	readonly stale: readonly { readonly path: string; readonly changedBy: string }[];
 }
 
 /** The rows a render needs. */
 export function wikiData(store: MemoryStore): WikiData {
 	const { db } = store;
 	const all = <T>(sql: string): T[] => db.prepare(sql).all() as T[];
-	const evidence = all<{ claim: number; session: string; quote: string; polarity: Polarity }>(
+	const evidence = all<{ claim: number; session: string | null; quote: string; polarity: Polarity }>(
 		`SELECT v.claim, e.session, ev.quote, ev.polarity FROM evidence ev
-		JOIN claim_versions v ON v.id = ev.version JOIN episodes e ON e.id = ev.episode ORDER BY ev.id`,
+		JOIN claim_versions v ON v.id = ev.version LEFT JOIN episodes e ON e.id = ev.episode ORDER BY ev.id`,
+	);
+	const stale = all<{ claim: number; path: string; changedBy: string }>(
+		"SELECT claim, path, changed_by AS changedBy FROM anchors WHERE changed_by IS NOT NULL ORDER BY claim, path",
 	);
 	const history = all<{ claim: number; statement: string; until: number }>(
 		"SELECT claim, statement, retracted_at AS until FROM claim_versions WHERE retracted_at IS NOT NULL ORDER BY id",
 	);
-	const claims = all<Omit<WikiClaim, "evidence" | "history">>(
-		"SELECT id, subject, kind, statement, status, superseded_by AS supersededBy, updated_at AS updatedAt FROM claims ORDER BY id",
+	const claims = all<Omit<WikiClaim, "evidence" | "history" | "stale">>(
+		`SELECT id, subject, kind, statement, status, superseded_by AS supersededBy, merged_into AS mergedInto,
+		merge_kind AS mergeKind, created_at AS createdAt, updated_at AS updatedAt FROM claims ORDER BY id`,
 	);
 	return {
 		projects: all("SELECT id, name FROM projects ORDER BY id"),
@@ -71,6 +86,7 @@ export function wikiData(store: MemoryStore): WikiData {
 			...claim,
 			evidence: evidence.filter((each) => each.claim === claim.id),
 			history: history.filter((each) => each.claim === claim.id && each.statement !== claim.statement),
+			stale: stale.filter((each) => each.claim === claim.id),
 		})),
 		sessions: all("SELECT id, project, title, created_at AS createdAt FROM sessions ORDER BY created_at, id"),
 		conflicts: all("SELECT claim, other, reason, status FROM conflicts ORDER BY id"),
@@ -89,7 +105,7 @@ export function renderWiki(data: WikiData, folder: string): Map<string, string> 
 	pages.set("bases/Subjects.base", SUBJECTS_BASE(folder));
 	pages.set("bases/Sessions.base", SESSIONS_BASE(folder));
 	for (const subject of data.subjects) {
-		const claims = data.claims.filter((claim) => claim.subject === subject.id);
+		const claims = data.claims.filter((claim) => claim.subject === subject.id && claim.status !== "merged");
 		if (claims.length > 0)
 			pages.set(`${links.subjectPath.get(subject.id)}.md`, subjectPage(data, links, subject, claims));
 	}
@@ -110,8 +126,12 @@ interface WikiLinks {
 	readonly subjectPath: ReadonlyMap<number, string>;
 	/** A wikilink to `path` (relative to the wiki folder, without `.md`) reading `text`. */
 	link(path: string, text: string): string;
-	/** A wikilink to claim `id`'s subject page, reading its statement. */
+	/** A wikilink to claim `id`'s subject page, reading its statement; a merged claim links to the claim it is in. */
 	claimLink(id: number): string;
+	/** The claim `id` shows under: itself, or the claim it was merged into. */
+	shownAs(id: number): number;
+	/** The claims merged into claim `id`, directly or through another merged claim, oldest first. */
+	mergedInto(id: number): readonly WikiClaim[];
 	sessionTitle(id: string): string;
 	projectName(id: string): string;
 }
@@ -123,6 +143,17 @@ function wikiLinks(data: WikiData, folder: string): WikiLinks {
 		data.subjects.map((subject) => [subject.id, `${dirOf(subject.project)}/${subject.key}`]),
 	);
 	const claims = new Map(data.claims.map((claim) => [claim.id, claim]));
+	const shownAs = (id: number): number => {
+		let current = claims.get(id);
+		while (current?.mergedInto != null) current = claims.get(current.mergedInto);
+		return current?.id ?? id;
+	};
+	const merged = new Map<number, WikiClaim[]>();
+	for (const claim of data.claims) {
+		if (claim.mergedInto === null) continue;
+		const root = shownAs(claim.id);
+		merged.set(root, [...(merged.get(root) ?? []), claim]);
+	}
 	const titles = new Map(data.sessions.map((session) => [session.id, session.title ?? session.id]));
 	// Links name the page by its path in the vault, so they resolve whatever else the vault holds.
 	const link = (path: string, text: string): string => `[[${folder}/${path}|${text.replace(/[[\]|]/g, " ")}]]`;
@@ -131,9 +162,11 @@ function wikiLinks(data: WikiData, folder: string): WikiLinks {
 		subjectPath,
 		link,
 		claimLink: (id) => {
-			const claim = claims.get(id);
+			const claim = claims.get(shownAs(id));
 			return claim === undefined ? `claim ${id}` : link(subjectPath.get(claim.subject)!, clip(claim.statement, 60));
 		},
+		shownAs,
+		mergedInto: (id) => merged.get(id) ?? [],
 		sessionTitle: (id) => titles.get(id) ?? id,
 		projectName: (id) => data.projects.find((project) => project.id === id)?.name ?? id,
 	};
@@ -166,25 +199,7 @@ function subjectPage(
 		links.link(`${links.dirOf(subject.project)}/index`, project),
 		"",
 	];
-	for (const claim of live) {
-		lines.push(`- **${claim.kind}** · ${claim.status} — ${claim.statement}`);
-		for (const each of claim.evidence) {
-			const mark = each.polarity === "supports" ? "" : ` (${each.polarity})`;
-			lines.push(
-				`  - "${oneLine(each.quote)}"${mark} — ${links.link(`sessions/${each.session}`, links.sessionTitle(each.session))}`,
-			);
-		}
-		for (const each of data.links.filter((one) => one.from === claim.id))
-			lines.push(`  - ${each.relation}: ${links.claimLink(each.to)}`);
-		for (const each of data.links.filter((one) => one.to === claim.id))
-			lines.push(`  - ${links.claimLink(each.from)} ${each.relation} this`);
-		for (const each of data.conflicts.filter(
-			(one) => one.status === "open" && (one.claim === claim.id || one.other === claim.id),
-		))
-			lines.push(
-				`  - disputed with ${links.claimLink(each.claim === claim.id ? each.other : each.claim)}: ${oneLine(each.reason)}`,
-			);
-	}
+	for (const claim of live) lines.push(...claimItem(data, links, claim));
 	const history = [
 		...claims.flatMap((claim) =>
 			claim.history.map((each) => ({ ...each, replacedBy: undefined as number | undefined })),
@@ -208,9 +223,61 @@ function subjectPage(
 	return lines.join("\n");
 }
 
+// One claim on its subject's page: its own wording, the newest wording a refining claim gave it, how often later claims
+// said it again, its quotes and those of the claims merged into it, the wordings in between folded, and what may make
+// it stale: links, disputes, a newer claim, code that changed. The claim's own wording stays the headline: a refining
+// claim may drop part of what the original said.
+function claimItem(data: WikiData, links: WikiLinks, claim: WikiClaim): string[] {
+	const merged = links.mergedInto(claim.id);
+	const same = merged.filter((each) => each.mergeKind === "same").length;
+	const refined = [
+		...new Set(merged.filter((each) => each.mergeKind === "refines").map((each) => each.statement)),
+	].filter((statement) => statement !== claim.statement);
+	const newest = refined.at(-1);
+	const between = refined.slice(0, -1);
+	const status = claim.status === "possibly-outdated" ? "possibly outdated" : claim.status;
+	const confirmed = same === 0 ? "" : same === 1 ? " · confirmed once" : ` · confirmed ${same} times`;
+	const lines = [`- **${claim.kind}** · ${status}${confirmed} — ${claim.statement}`];
+	if (newest !== undefined) lines.push(`  - newest wording: ${oneLine(newest)}`);
+	if (claim.status === "possibly-outdated" && claim.supersededBy !== null)
+		lines.push(`  - newer: ${links.claimLink(claim.supersededBy)}`);
+	for (const each of [claim, ...merged].flatMap((row) => row.evidence)) {
+		const mark = each.polarity === "supports" ? "" : ` (${each.polarity})`;
+		const where =
+			each.session === null
+				? "not found in its session"
+				: links.link(`sessions/${each.session}`, links.sessionTitle(each.session));
+		lines.push(`  - "${oneLine(each.quote)}"${mark} — ${where}`);
+	}
+	if (between.length > 0) {
+		lines.push(`  > [!quote]- Wordings in between (${between.length})`);
+		for (const wording of between) lines.push(`  > - ${oneLine(wording)}`);
+	}
+	for (const each of [claim, ...merged].flatMap((row) => row.stale))
+		lines.push(`  - code changed since it was saved: \`${each.path}\` in ${each.changedBy.slice(0, 7)}; check it`);
+	for (const each of data.links.filter((one) => one.from === claim.id))
+		lines.push(`  - ${each.relation}: ${links.claimLink(each.to)}`);
+	for (const each of data.links.filter((one) => one.to === claim.id))
+		lines.push(`  - ${links.claimLink(each.from)} ${each.relation} this`);
+	for (const each of data.conflicts.filter(
+		(one) => one.status === "open" && (one.claim === claim.id || one.other === claim.id),
+	))
+		lines.push(
+			`  - disputed with ${links.claimLink(each.claim === claim.id ? each.other : each.claim)}: ${oneLine(each.reason)}`,
+		);
+	return lines;
+}
+
 // A session's page: when it was, and the claims its turns are evidence for. Never the transcript itself.
 function sessionPage(data: WikiData, links: WikiLinks, session: WikiData["sessions"][number]): string {
-	const produced = data.claims.filter((claim) => claim.evidence.some((each) => each.session === session.id));
+	// A merged claim is shown under the claim it is in, so the page lists that one, once.
+	const produced = [
+		...new Set(
+			data.claims
+				.filter((claim) => claim.evidence.some((each) => each.session === session.id))
+				.map((claim) => links.shownAs(claim.id)),
+		),
+	];
 	const project = session.project === null ? "global" : links.projectName(session.project);
 	const title = session.title ?? session.id;
 	const where = session.project === null ? project : links.link(`${links.dirOf(session.project)}/index`, project);
@@ -230,7 +297,7 @@ function sessionPage(data: WikiData, links: WikiLinks, session: WikiData["sessio
 		"",
 		...(produced.length === 0
 			? ["No claims came from this session."]
-			: produced.map((claim) => `- ${links.claimLink(claim.id)}`)),
+			: produced.map((id) => `- ${links.claimLink(id)}`)),
 		"",
 	].join("\n");
 }
@@ -240,7 +307,9 @@ function scopeIndex(data: WikiData, links: WikiLinks, scope: string | null): str
 	const subjects = data.subjects.filter(
 		(subject) =>
 			subject.project === scope &&
-			data.claims.some((claim) => claim.subject === subject.id && claim.status !== "superseded"),
+			data.claims.some(
+				(claim) => claim.subject === subject.id && claim.status !== "superseded" && claim.status !== "merged",
+			),
 	);
 	if (subjects.length === 0 && scope === null) return undefined;
 	const lines = [
@@ -265,11 +334,15 @@ function topIndex(data: WikiData, links: WikiLinks, global: boolean): string {
 	if (data.projects.length === 0) lines.push("No memories yet. Run /dream in a project to make some.", "");
 	for (const project of data.projects) lines.push(`- ${links.link(`${links.dirOf(project.id)}/index`, project.name)}`);
 	if (global) lines.push(`- ${links.link("global/index", "Global")}`);
-	const needsLook = data.claims.filter((claim) => claim.status === "disputed" || claim.status === "proposed");
-	if (needsLook.length > 0) {
-		lines.push("", "## Needs a look", "");
-		for (const claim of needsLook) lines.push(`- ${links.claimLink(claim.id)} (${claim.status})`);
-	}
+	const needsLook = data.claims.flatMap((claim) => {
+		const live = claim.status !== "superseded" && claim.status !== "merged";
+		const why = [
+			...(["disputed", "proposed", "possibly-outdated"].includes(claim.status) ? [claim.status] : []),
+			...(live && claim.stale.length > 0 ? ["code changed"] : []),
+		];
+		return why.length === 0 ? [] : [`- ${links.claimLink(claim.id)} (${why.join(", ")})`];
+	});
+	if (needsLook.length > 0) lines.push("", "## Needs a look", "", ...needsLook);
 	lines.push("");
 	return lines.join("\n");
 }

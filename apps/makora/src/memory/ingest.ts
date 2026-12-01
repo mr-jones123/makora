@@ -11,8 +11,8 @@ import type { ConversationRecord, Cursor, EntryRecord } from "@earendil-works/pi
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { type SessionMeta, sessionDatabase } from "../sessions.ts";
 import { messageText } from "../transcript-rows.ts";
-import type { Project } from "./project.ts";
-import type { MemoryStore } from "./store.ts";
+import { type Project, projectOf } from "./project.ts";
+import { type MemoryStore, memoryPath, openMemory } from "./store.ts";
 
 /** One message of a session, as an episode holds it. */
 export interface EpisodeDraft {
@@ -61,6 +61,17 @@ export async function ingestSession(
 		throw error;
 	}
 	return added;
+}
+
+/** Copy the turns of the closed session `meta` into the memory of `home`, so its quotes outlive the session. */
+export async function ingestClosedSession(home: string, sessionsDir: string, meta: SessionMeta): Promise<void> {
+	const project = await projectOf(meta.cwd);
+	const store = openMemory(memoryPath(home));
+	try {
+		await ingestSession(store, sessionsDir, meta, project);
+	} finally {
+		store.close();
+	}
 }
 
 /** The episodes of the session database at `file`, every conversation, oldest message first. */

@@ -22,6 +22,7 @@ import { INSTALL } from "../install.ts";
 import {
 	dreamCancelCommand,
 	dreamCommand,
+	dreamSetupCommand,
 	dreamStatusCommand,
 	wikiCommand,
 	wikiSetupCommand,
@@ -107,7 +108,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 		},
 	},
 	dream: {
-		description: "Turn this project's recent sessions into memory in the background: [status | cancel] [id]",
+		description: "Consolidate the claims sessions saved, in the background: [sweep | status [id] | cancel [id]]",
 		run: dream,
 	},
 	"wiki-setup": { description: "Render memory into an Obsidian vault: <vault> [folder]", run: wikiSetup },
@@ -267,7 +268,7 @@ async function review(host: CommandHost, args: string, skills: readonly Skill[])
 	await host.submit(request.text);
 }
 
-/** `/dream`, `/dream status [id]`, `/dream cancel [id]`. */
+/** `/dream`, `/dream sweep`, `/dream setup`, `/dream status [id]`, `/dream cancel [id]`. */
 async function dream(host: CommandHost, args: string): Promise<void> {
 	const [action = "", which] = args.split(/\s+/).filter(Boolean);
 	const id = which === undefined ? undefined : Number.parseInt(which, 10);
@@ -275,13 +276,18 @@ async function dream(host: CommandHost, args: string): Promise<void> {
 		return host.notice(`/dream ${action}: ${which} is not a dream id.`);
 	switch (action) {
 		case "":
-			return host.info(await dreamCommand(host.app, host.feed().state.cwd));
+			return host.info(await dreamCommand(host.app, host.feed().state.cwd, "consolidate"));
+		case "sweep":
+			return host.info(await dreamCommand(host.app, host.feed().state.cwd, "sweep"));
+		case "setup":
+			host.info("Setting up the dreamer; pulling a model can take minutes.");
+			return host.info(await dreamSetupCommand(host.app));
 		case "status":
 			return host.info(dreamStatusCommand(host.app, id));
 		case "cancel":
 			return host.info(dreamCancelCommand(host.app, id));
 		default:
-			return host.notice(`/dream takes nothing, status [id] or cancel [id], not ${action}.`);
+			return host.notice(`/dream takes nothing, sweep, setup, status [id] or cancel [id], not ${action}.`);
 	}
 }
 

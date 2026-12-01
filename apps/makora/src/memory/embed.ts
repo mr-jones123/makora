@@ -6,12 +6,15 @@ import { ensureVectorTables } from "./store.ts";
 export interface EmbedConfig {
 	/** Ollama's base URL, such as `http://127.0.0.1:11434`. */
 	readonly url: string;
-	/** The embedding model's Ollama name, such as `embeddinggemma`. */
+	/** The embedding model's Ollama name, such as `embeddinggemma-2`. */
 	readonly model: string;
 }
 
-/** The default: Ollama on this machine with Google's EmbeddingGemma. */
-export const DEFAULT_EMBED: EmbedConfig = { url: "http://127.0.0.1:11434", model: "embeddinggemma" };
+/**
+ * The default: Ollama on this machine with Google's EmbeddingGemma (768 dimensions). Ollama 0.40 cannot load the
+ * `embeddinggemma` build (wrong tensor count); `embeddinggemma-2` loads.
+ */
+export const DEFAULT_EMBED: EmbedConfig = { url: "http://127.0.0.1:11434", model: "embeddinggemma-2" };
 
 /** What an embedding call came to: one vector per text, or why there are none. */
 export type Embedded =

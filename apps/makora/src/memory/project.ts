@@ -15,13 +15,7 @@ const run = promisify(execFile);
 
 /** The project of the folder `cwd`. */
 export async function projectOf(cwd: string): Promise<Project> {
-	const git = async (...args: string[]): Promise<string | undefined> => {
-		try {
-			return (await run("git", ["-C", cwd, ...args], { encoding: "utf8" })).stdout.trim() || undefined;
-		} catch {
-			return undefined;
-		}
-	};
+	const git = (...args: string[]) => gitOutput(cwd, args);
 	const remote = await git("remote", "get-url", "origin");
 	if (remote !== undefined) {
 		const id = remoteId(remote);
@@ -32,6 +26,20 @@ export async function projectOf(cwd: string): Promise<Project> {
 	const name = basename(top ?? cwd);
 	if (roots !== undefined) return { id: `commit:${roots.split("\n").sort()[0]}`, name };
 	return { id: `dir:${top ?? cwd}`, name };
+}
+
+/** The commit HEAD is at in the repository of `cwd`; empty outside git or before the first commit. */
+export async function headCommit(cwd: string): Promise<string> {
+	return (await gitOutput(cwd, ["rev-parse", "HEAD"])) ?? "";
+}
+
+// git's trimmed output in `cwd`, or undefined when it fails or prints nothing.
+async function gitOutput(cwd: string, args: readonly string[]): Promise<string | undefined> {
+	try {
+		return (await run("git", ["-C", cwd, ...args], { encoding: "utf8" })).stdout.trim() || undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** A remote URL as `host/owner/repo`: the same repository over ssh, https or with a user gives one id. */

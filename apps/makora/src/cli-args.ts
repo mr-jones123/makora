@@ -20,10 +20,10 @@ export type CliCommand =
 	| { readonly kind: "setup" }
 	/** Install the latest release over this one. */
 	| { readonly kind: "update" }
-	/** Start a dream for this directory's project, show one, or cancel one. */
+	/** Start a consolidation or a sweep for this directory's project, show a dream, or cancel one. */
 	| {
 			readonly kind: "dream";
-			readonly action: "start" | "status" | "cancel";
+			readonly action: "start" | "sweep" | "setup" | "status" | "cancel";
 			readonly id?: number;
 			readonly fake: boolean;
 	  }
@@ -55,7 +55,9 @@ export const USAGE = `Usage:
   makora -p "<prompt>"         print mode: answer one prompt and exit
   makora update                update to the latest release
   makora setup                 build the Python environment REPL cells run in
-  makora dream                 turn this project's recent sessions into memory, in the background
+  makora dream                 consolidate the claims sessions saved, in the background
+  makora dream --sweep         read this project's recent sessions into memory, in the background
+  makora dream setup           check Ollama, pull the dreamer and embedding models, and test the dreamer
   makora dream status [id]     show the newest dream, or dream <id>
   makora dream cancel [id]     stop the newest dream, or dream <id>
   makora wiki-setup <vault> [folder]
@@ -161,16 +163,29 @@ function parseMemoryCommand(argv: readonly string[], fakeEnv: boolean): CliComma
 		text === undefined ? undefined : /^\d+$/.test(text) ? Number(text) : "bad";
 	switch (name) {
 		case "dream": {
-			const [action = "start", which, ...extra] = args;
-			if (action !== "start" && action !== "status" && action !== "cancel")
+			const sweep = args.includes("--sweep");
+			const [action = "start", which, ...extra] = args.filter((arg) => arg !== "--sweep");
+			if (
+				(action !== "start" && action !== "setup" && action !== "status" && action !== "cancel") ||
+				(sweep && action !== "start")
+			)
 				return {
 					kind: "error",
-					message: `\`dream ${action}\`: use \`dream\`, \`dream status [id]\` or \`dream cancel [id]\``,
+					message: `\`dream ${action}\`: use \`dream\`, \`dream --sweep\`, \`dream setup\`, \`dream status [id]\` or \`dream cancel [id]\``,
 				};
 			const parsed = id(which);
-			if (parsed === "bad" || extra.length > 0 || (action === "start" && which !== undefined))
+			if (
+				parsed === "bad" ||
+				extra.length > 0 ||
+				((action === "start" || action === "setup") && which !== undefined)
+			)
 				return { kind: "error", message: `\`dream ${action}\` takes at most one dream id` };
-			return { kind: "dream", action, fake, ...(parsed === undefined ? {} : { id: parsed }) };
+			return {
+				kind: "dream",
+				action: sweep ? "sweep" : action,
+				fake,
+				...(parsed === undefined ? {} : { id: parsed }),
+			};
 		}
 		case "dream-worker": {
 			const parsed = id(args[0]);

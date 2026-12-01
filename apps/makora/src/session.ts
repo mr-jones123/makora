@@ -26,6 +26,8 @@ import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.t
 import { makoraExtension } from "./extension.ts";
 import { GitWrites } from "./git/writes.ts";
 import { KernelManager } from "./kernel/manager.ts";
+import { autoDreamCommand } from "./memory/commands.ts";
+import { ingestClosedSession } from "./memory/ingest.ts";
 import { createMemoryTool } from "./memory/tool.ts";
 import { openInBrowser } from "./open.ts";
 import { createQuizTool } from "./quiz/publish.ts";
@@ -86,7 +88,7 @@ export interface MakoraSession {
 	setModel(conversation: Conversation, model: ModelRef, context: Context): Promise<void>;
 	/**
 	 * Close the harness, stop the kernels, and release the lock. An ephemeral session then removes its worktrees, refs and
-	 * the write branches without work, as `makora rm` does for a stored one.
+	 * the write branches without work, as `makora rm` does for a stored one; a stored one copies its turns into memory.
 	 */
 	close(): Promise<void>;
 }
@@ -196,6 +198,7 @@ async function open(
 			home: app.paths.home,
 			defaultCwd: meta.cwd,
 			embed: () => app.settings.memory.embed,
+			session: () => (store.kind === "persistent" ? { sessionsDir: store.sessionsDir, meta: current } : undefined),
 		});
 		registry.install(defineExtension({ name: "makora-memory", tools: [memory] }));
 		const storage: Storage =
@@ -354,6 +357,13 @@ async function open(
 			}
 			if (worktrees !== undefined) {
 				await applyCleanup(await planCleanup(worktrees, meta.cwd, meta.id, worktreeRoots(app)), gitWrites);
+			}
+			// The session's turns go into memory now, so the quotes of what it saved resolve after `makora rm`, and with
+			// memory.autoDream on a consolidation starts for what it saved. A failure costs only that; the next save or
+			// close copies what is missing, and the next close or /dream consolidates.
+			if (store.kind === "persistent") {
+				await ingestClosedSession(app.paths.home, store.sessionsDir, current).catch(() => {});
+				await autoDreamCommand(app, meta.cwd).catch(() => {});
 			}
 		},
 	};

@@ -1,6 +1,6 @@
 # Memory
 
-Design for makora's memory: what it stores, how a dream turns sessions into knowledge, and how that knowledge
+Design for makora's memory: what it stores, how sessions save claims and a dream relates them, and how that knowledge
 becomes an Obsidian wiki. What is built is described as built, with its code in `apps/makora/src/memory/`; what is
 not is listed under "Not built yet". Using it: [docs/features/memory.md](../../../docs/features/memory.md).
 
@@ -28,11 +28,18 @@ person and a model can navigate. Two findings from that article shape every choi
 
 Two kinds of memory:
 
-- **Episodic**: the text of each turn, copied out of each session's `session.sqlite` when a dream reads it.
-  Append-only and never edited. It is copied rather than referenced, so evidence still resolves after `makora rm`
-  deletes the session, and so the vector index has text to embed.
+- **Episodic**: the text of each turn, copied out of each session's `session.sqlite` when the session saves a claim,
+  when it closes, and when a sweep reads it. Append-only and never edited. It is copied rather than referenced, so
+  evidence still resolves after `makora rm` deletes the session, and so the vector index has text to embed.
 - **Semantic**: claims about projects and the user (facts, decisions, preferences), each with its version
-  history and the evidence behind it.
+  history, the evidence behind it, and the files it is about.
+
+Saving owns a claim's text; a dream only sets relations between rows. The agent saves a claim with `memory.save` in a
+cell, with a quote from the conversation and the files it is about. The consolidation dream then relates it to older
+claims (merged into one, marking one possibly outdated, a conflict), and never rewrites a statement. Example: the agent
+saved "The cache lives in ~/.cache/demo." in one session and "The cache is kept in ~/.cache/demo." in the next; the
+dreamer labels the pair `same`, the second row gets `merged_into` the first and keeps its own quote, and the wiki
+shows one claim, "confirmed once", with both quotes.
 
 No procedural memory: standards and procedures stay in `AGENTS.md`, which every session already loads and the
 user already writes. A dream may suggest an `AGENTS.md` line in its report; it never edits the file.
@@ -47,8 +54,12 @@ names a row of another table. Each example is from a fake dream over one message
 ~/.cache/demo and never in the repo."
 
 How the tables connect: an episode backs a version's evidence, a version belongs to a claim, and a claim sits under a
-subject, which is a wiki page. A dream never edits an episode; it adds versions and evidence, so every claim traces
-back to the turn it came from.
+subject, which is a wiki page; an anchor ties a claim to a file at a commit. Nothing edits an episode; saves and sweeps
+add claims, versions and evidence, and a consolidation sets relations between claims, so every claim traces back to
+the turn it came from.
+
+`meta`'s `schema` key holds the schema version (`SCHEMA_VERSION` in `store.ts`). Opening a store with another one drops
+every table and creates them again, empty: memory keeps no migrations.
 
 #### `projects`: one row per repository
 
@@ -67,8 +78,8 @@ Example: `github.com/me/demo`, `demo`.
 | `project` | → `projects` |
 | `title`, `cwd` | From the session's `meta.json` |
 | `created_at`, `updated_at` | From the session |
-| `dreamed_through` | The session's `updated_at` when a dream last read it; a later update makes it due again |
-| `dreamed_episode` | The last episode a dream read; the next dream reads only those after it |
+| `dreamed_through` | The session's `updated_at` when a sweep last read it; a later update makes it due again |
+| `dreamed_episode` | The last episode a sweep read; the next sweep reads only those after it |
 
 Example: `01a1ecc2…`, `github.com/me/demo`, its title, `/…/repo`, `dreamed_episode` 2.
 
@@ -78,7 +89,7 @@ Example: `01a1ecc2…`, `github.com/me/demo`, its title, `/…/repo`, `dreamed_e
 | --- | --- |
 | `id` | Primary key |
 | `session` | → `sessions` |
-| `conversation`, `entry` | Where the message is in the session; unique together |
+| `conversation`, `entry` | Where the message is in the session; unique together with `session`, since every session numbers both from 1 |
 | `role` | `user`, `assistant` or `tool` |
 | `text` | The message; a tool call reads `→ python` and its code, and a long tool result is cut in the middle |
 | `hash` | sha256 of `text` |
@@ -104,12 +115,29 @@ Example: `1`, `github.com/me/demo`, `what-the-user-asked`, "What the user asked"
 | `project` | → `projects`; empty for a claim about the user in every project |
 | `subject` | → `subjects` |
 | `kind` | `fact`, `decision` or `preference` |
-| `statement` | Its current wording |
-| `status` | `proposed`, `confirmed`, `disputed` or `superseded` |
-| `superseded_by` | → `claims`: the claim that replaced it |
+| `statement` | Its current wording; a save's wording is never changed |
+| `status` | `proposed`, `confirmed`, `disputed`, `superseded`, `merged` or `possibly-outdated` |
+| `origin` | `user` (the user asked to remember it), `agent` (the agent saved it) or `dream` (a sweep wrote it) |
+| `source` | `user` (the user said it) or `observed`; an observed claim never refines or updates a user one |
+| `session` | The session that saved it; empty for a sweep's claim |
+| `superseded_by` | → `claims`: the claim that replaced it, or for a `possibly-outdated` one the claim that updated it |
+| `merged_into`, `merge_kind` | → `claims` and `same` or `refines`: the older claim this one was merged into, and how |
+| `consolidated_at` | When a consolidation decided about it; empty until then |
 | `created_at`, `updated_at`, `checked_at` | When it was made, last changed, and last checked against a transcript |
 
-Example: `1`, `github.com/me/demo`, subject `1`, `fact`, "The user asked: We keep the cache…", `confirmed`.
+Example: `2`, `github.com/me/demo`, subject `1`, `decision`, "The cache is kept in ~/.cache/demo.", `merged`, `agent`,
+`user`, its session, merged into `1` as `same`.
+
+#### `anchors`: one row per file a claim is about
+
+| Column | Meaning |
+| --- | --- |
+| `claim` | → `claims` |
+| `path` | Repository-relative, as saved; with `claim` the key |
+| `commit` | HEAD of the repository when the claim was saved; empty outside git, and then never checked |
+| `changed_by` | The commit a dream found changing a line that names what the claim names; empty while none |
+
+Example: claim `2`, `apps/makora/src/memory/dream.ts`, `6a118010…`, empty.
 
 #### `claim_versions`: one row per wording a claim has had
 
@@ -131,7 +159,7 @@ Example: `1`, claim `1`, its wording, `confirmed`, dream `1`, `memory-1`.
 | --- | --- |
 | `id` | Primary key |
 | `version` | → `claim_versions` |
-| `episode` | → `episodes` |
+| `episode` | → `episodes`; empty when a save could not find the quote in its session (the quote is missing) |
 | `quote` | The exact text, checked to appear in that episode |
 | `polarity` | `supports`, `contradicts` or `mentions` |
 
@@ -164,6 +192,8 @@ Example: `3`, `5`, "part of".
 | --- | --- |
 | `id` | Primary key |
 | `status` | `pending`, `running`, `completed`, `failed` or `canceled` |
+| `kind` | `consolidate` or `sweep` |
+| `model` | A consolidation's dreamer, as `memory.dreamModel` names it |
 | `project`, `cwd` | What it dreams about, and where it was started |
 | `sessions` | JSON list of the session ids it read |
 | `budget_usd`, `cost_usd`, `input_tokens`, `output_tokens` | Its budget and what it spent |
@@ -195,16 +225,17 @@ Example: `/…/vault/makora`, `.makora-wiki`, `fdb147e4…`; one row per page.
 
 | Column | Meaning |
 | --- | --- |
-| `key`, `value` | Today only `vectors`: the model and size of the stored vectors, such as `embeddinggemma:768` |
+| `key`, `value` | `schema`: the schema version; `vectors`: the model and size of the stored vectors, such as `embeddinggemma-2:768` |
 
 #### Search indexes
 
 | Table | Columns |
 | --- | --- |
 | `episodes_fts`, `claims_fts` | FTS5 over `text` and `statement`; the row id is the episode's or the claim's, kept by triggers |
-| `episodes_vec`, `claims_vec` | sqlite-vec: `episode` or `claim` (the id) and `embedding float[<size>]`, compared by cosine distance; made at the first embedding and emptied when the model changes |
+| `episodes_vec`, `claims_vec` | sqlite-vec: `episode` or `claim` (the id) and `embedding float[<size>]`, compared by cosine distance; made at the first embedding and emptied when the model changes. A claim's vector is of "<subject title>: <statement>" |
 
-Kinds: `fact`, `decision`, `preference`. Statuses: `proposed`, `confirmed`, `disputed`, `superseded`.
+Kinds: `fact`, `decision`, `preference`. Statuses: `proposed`, `confirmed`, `disputed`, `superseded`, `merged`,
+`possibly-outdated`.
 
 Trust order, highest first: the user's own notes, code at a commit, a transcript, the model's inference. A dream
 never overwrites a higher-trust claim with a lower-trust one; it opens a conflict instead.
@@ -218,25 +249,88 @@ Embeddings come from Ollama, locally. memorantado's default embedding hashes wor
 matching in vector form, and its SQLite path scans only the newest 5000 rows per search (its own benchmark found
 0 of 3 planted facts among the oldest rows). A `vec0` table searches every row, so neither limit applies.
 
-The model reads memory through tools (`memory.search`, `memory.get`). Each read is logged in `reads`.
+The model reads memory through tools (`memory.search`, `memory.get`) and writes it with `memory.save`. Each read is logged in `reads`; a search leaves out merged claims, whose claim it finds instead.
+
+### Saving
+
+`memory.save(statement, kind, subject, scope, quote, files, said_by_user, user_asked)` in a cell, through the `memory`
+tool (`src/memory/save.ts`):
+
+- The session's turns are copied into `episodes` first, so the quote can be found. It is looked for in the session's
+  episodes, newest first and the user's turns first when the user said it, skipping episodes that hold a
+  `memory.save` call (the saving cell holds the quote in its own code). Found, it is the first version's evidence;
+  not found, it is kept with no episode, marked missing. A later dream may drop unverified proposed claims; none does
+  yet.
+- `user_asked` makes the claim the user's (`origin` `user`, `confirmed`); otherwise it is the agent's (`agent`,
+  `proposed`). `said_by_user` or `user_asked` make its `source` `user`.
+- Without a subject, the claim goes under its kind's page ("Facts", "Decisions", "Preferences") until a dream groups it.
+- Each file becomes an anchor at HEAD of the session's repository.
+
+The system prompt and the tool's description tell the agent to save sparingly: the user's preferences, decisions with
+their reasons, non-obvious facts it verified; never file contents or step-by-step progress. Storing everything loses
+(see Problem).
 
 ### Dreaming
 
-Started by hand from makora (`/dream`, `makora dream`). It runs as an asynchronous job modeled on Anthropic's
-Dreams API: starting it records a `pending` run and returns at once; a detached worker moves it to `running`, then
-to `completed`, `failed` or `canceled`. `makora dream status` and `makora dream cancel` act on the run.
+Started by hand (`/dream`, `makora dream`), or at a session's close when `memory.autoDream` is on and claims wait. It
+runs as an asynchronous job modeled on Anthropic's Dreams API: starting it records a `pending` run and returns at once;
+a detached worker moves it to `running`, then to `completed`, `failed` or `canceled`. `makora dream status` and
+`makora dream cancel` act on the run. Two kinds share that lifecycle, its lock and its report.
 
-- **Input**: the sessions finished since the last completed dream, plus the current claims and the user's notes
-  vault (read-only).
-- **Analyzers**: one per session, on the cheap pstack tier. Each reads one transcript and proposes changes (new
-  claims, new versions, contradictions), every change with its evidence quotes.
-- **Organizer**: one, on the judge tier. It is the only writer: it merges duplicates, supersedes outdated
-  versions with dates, opens conflicts, and prunes claims nothing has read.
+- **One worker at a time**: an exclusive SQLite lock, like the session lock. A run left `running` with no lock
+  held (the machine slept, the process died) is marked failed by the next start.
+
+#### Consolidation (the default)
+
+`src/memory/dream-consolidate.ts`. For each claim of the project (and each global claim) that is confirmed or proposed
+and not consolidated, oldest first:
+
+1. **Candidates**: the 4 most similar older claims (older by `created_at`, then id) that are confirmed or proposed, of
+   the claim's project or global, with cosine similarity of the "<subject>: <statement>" embeddings of at least 0.45.
+   Claims are embedded at dream start. Without embeddings, FTS5 ranks by words and the report says so.
+2. **Labels**: the dreamer gets each pair, OLD the candidate and NEW the claim, rendered exactly as its training data
+   (`pairMessage` in `src/memory/dreamer.ts`), and answers `{"relation", "reason"}`. A reply that does not parse counts
+   as `distinct` and is listed in the report.
+3. **Choice**: priority `same` > `refines` > `updates` > `contradicts`; ties go to the most similar candidate. Trust
+   rule: `refines` or `updates` from an observed claim onto a user one becomes `contradicts`.
+4. **Apply**, in one transaction per claim: `same`/`refines` set the new claim's `merged_into` and `merge_kind` (status
+   `merged`), its evidence staying on its own row; `updates` makes the old claim `possibly-outdated` with
+   `superseded_by` the new one; `contradicts` adds a `conflicts` row; when every candidate is `distinct` and the top
+   similarity is at least 0.75, the new claim moves to the top candidate's subject. `consolidated_at` is set.
+5. **Code anchors** (`src/memory/anchors.ts`): for each live claim of the project with anchors at a commit, `git log
+   <commit>..HEAD -G<identifiers> -- :(top)<path>`, with at most 8 identifiers from the statement (backticked spans,
+   quoted phrases of 8+ characters, `--flags`, camelCase, PascalCase and snake_case names; not file names). A match
+   records `changed_by` and flags the claim in the report and the wiki; its status stays (a pilot measured 12% false
+   alarms).
+
+A claim's decision lands as it is made, unlike a sweep's staged set: a dream canceled halfway keeps the claims it
+finished, each consistent, and the next consolidates the rest.
+
+The dreamer (`memory.dreamModel`, a tagged union in code):
+
+- `ollama/<name>`: Ollama's `/api/chat` over HTTP, with `"think": false` and temperature 0, as the model was trained.
+  Default `ollama/hf.co/the-Xy/makora-dreamer-1.7b-GGUF:Q8_0`, makora's 1.7B model fine-tuned on labelled pairs: local,
+  free, and trained on this prompt.
+- `<provider>/<modelId>`: makora's model registry, as a sweep calls its models, with the cost counted against
+  `memory.dreamBudgetUsd`.
+- In `--fake` mode the fake model labels: `same` for equal statements, else `distinct`.
+
+`makora dream setup` (`src/memory/dream-setup.ts`) checks Ollama answers at `memory.ollamaUrl` with version 0.40 or newer
+(older ones cannot load the dreamer's architecture), pulls the dreamer and the embedding model when `/api/tags` lacks
+them, and labels one pair to check the reply parses.
+
+#### Sweep (`/dream sweep`, `makora dream --sweep`)
+
+The first dream makora had, kept: it reads transcripts instead of saved claims (`src/memory/dream-sweep.ts`).
+
+- **Input**: the sessions changed since the last sweep, plus the current claims.
+- **Analyzers**: one call per slice of a session, on the cheap pstack tier. Each proposes notes (new claims,
+  contradictions), every note with its evidence quotes.
+- **Organizer**: one, on the judge tier. It is the only writer: it creates, confirms, revises, supersedes, disputes,
+  links and retitles.
 - **Staging**: changes go to the run's staged set, not into claims. Only a `completed` run applies them, in one
   transaction, and then renders the wiki. A failed or canceled run leaves its staged set for inspection and
   changes nothing.
-- **One worker at a time**: an exclusive SQLite lock, like the session lock. A run left `running` with no lock
-  held (the machine slept, the process died) is marked failed by the next start.
 - **Cost**: a ceiling per run, checked against an estimate before it starts; the run records what it spent.
   Anthropic's cookbook dream cost about $8 for 50 long sessions (about 12 MB) and $0.36 for 11 small ones.
 
@@ -279,7 +373,11 @@ Rendering:
 - Writes only pages whose content hash changed since `wiki_pages` last recorded them, and deletes pages whose rows
   are gone. The folder is not swapped whole, because Obsidian would re-index all of it and drop open tabs.
 - One page per subject: current claims first, each with its evidence quotes and links to the session pages they
-  came from, then a History section of superseded versions with their dates.
+  came from, then a History section of superseded versions with their dates. A claim shows the claims merged into
+  it: `same` ones as "confirmed N times" with their quotes, `refines` ones as a "newest wording" line under the claim's own
+  wording, which stays the headline (a refinement may drop part of the original), with the wordings in between in a
+  folded callout. A `possibly-outdated` claim stays, marked, with a link to the newer claim; a claim whose anchor
+  changed says "code changed since it was saved". A missing quote reads "not found in its session".
 - One page per session: title, date, and the claims it produced. No transcript.
 - Filenames come from stable keys, never from titles, so a link from the user's own notes survives a retitle. The
   readable title goes in frontmatter `aliases`.
@@ -297,7 +395,7 @@ Rendering:
   Obsidian's; it warns when an existing vault sets `"bases": false`.
 - **Project names in the vault.** A project's folder is its repository's name; when two repositories share one, the
   first by id keeps it and the others get a suffix from a hash of their id. The git remote is on the project's index.
-- **Ollama.** `embeddinggemma` (768 dimensions). Without Ollama, search ranks by words and says so, and a dream embeds
+- **Ollama.** `embeddinggemma-2` (768 dimensions); Ollama 0.40 cannot load `embeddinggemma` (wrong tensor count). Without Ollama, search ranks by words and says so, and a dream embeds
   later what it could not. Changing the model empties the vector tables: vectors of two models cannot be compared.
 - **Shipping sqlite-vec.** Pinned at 0.1.9. `node:sqlite` loads it with `allowExtension`. A release is built on Linux,
   where npm installs only the Linux binary, so the build fetches the binary of every platform makora runs on from the
@@ -313,9 +411,9 @@ Rendering:
 
 - **The user's notes vault as a source.** The trust order puts the user's own notes first, but dreams do not read a
   notes vault yet.
-- **Code anchors.** Claims about code do not record `path@commit`, so a dream cannot yet tell that the code moved.
+- **Unverified claims.** A proposed claim whose quote was never found stays; a dream could drop it.
 - **Pruning.** `reads` logs every claim a search returns; dreams do not yet drop claims nothing reads.
 - **What goes into the prompt.** No index of memory is loaded into sessions; the model only searches.
-- **Dream prompts.** `memory-1` is a first version: general guidance and the model's judgment, as the article found
+- **Sweep prompts.** `memory-1` is a first version: general guidance and the model's judgment, as the article found
   works better than rules such as "record only failures". It needs tuning on real sessions, and every claim version
   records the prompt version that wrote it.

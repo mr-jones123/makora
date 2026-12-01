@@ -16,7 +16,7 @@ Your main tool is \`python\`: a persistent Python 3.12 REPL in the project direc
 - \`await bash(command, timeout=None)\` returns \`.output\` and \`.exit_code\`
 - \`await llm(prompt, schema=None, model=None)\`: one model call; text, or JSON checked against a JSON Schema
 - \`ctx.input()\` is the latest user message; \`await ctx.transcript(limit=20)\` the recent entries
-- \`await memory.search(query)\`: what earlier sessions of this project concluded, as claims with evidence; \`await memory.get(id)\` one claim's history and quotes
+- \`await memory.search(query)\`: what earlier sessions of this project concluded, as claims with evidence; \`await memory.get(id)\` one claim's history and quotes; \`await memory.save(statement, kind="fact"|"decision"|"preference", subject=None, scope="project"|"global", quote=None, files=None, said_by_user=False, user_asked=False)\` remembers one claim for later sessions. Save sparingly: a preference the user stated, a decision with its reason, a non-obvious fact you verified; never file contents or step-by-step progress. \`quote\` is exact text from this conversation backing it; when the user asks you to remember something, set \`user_asked=True\`
 Do file and shell work through these helpers, so it is recorded. Keep large data in variables and print short summaries: only printed output and a cell's final expression reach you. Start long jobs (builds, training) in the background with bash and check on them in later cells. Prefer small, verified steps.
 
 Subagents work in parallel, each in its own git worktree with its own REPL, under a budget:

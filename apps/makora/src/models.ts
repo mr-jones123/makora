@@ -237,8 +237,9 @@ const AGENT_TASK = /<agent_task[^>]*>\n([\s\S]*?)\n<\/agent_task>/;
 // A prompt with a fenced python block runs that block as its one cell: tests and demos write their own cells.
 const PYTHON_FENCE = /```python\n([\s\S]*?)\n```/;
 
-// A dream's two calls, told apart by their system prompts: the analyzer notes the first user message of the slice, and
-// the organizer makes each note a claim, so `--fake` demos a whole dream with real quotes.
+// A dream's calls, told apart by their system prompts: the analyzer notes the first user message of the slice, the
+// organizer makes each note a claim, and the dreamer calls two claims the same when their statements match and
+// distinct otherwise, so `--fake` demos both kinds of dream with real quotes.
 function fakeDream(messages: readonly Message[], input: string): string | undefined {
 	const system = messages.find((message) => message.role === "system");
 	const prompt = typeof system?.content === "string" ? system.content : "";
@@ -254,6 +255,14 @@ function fakeDream(messages: readonly Message[], input: string): string | undefi
 			evidence: [{ episode: Number(episode[1]), quote: line, polarity: "supports" }],
 		};
 		return JSON.stringify({ notes: [note] });
+	}
+	if (prompt.startsWith("You keep a coding project's memory")) {
+		const statements = [...input.matchAll(/^(?:OLD|NEW) \([^)]*\): (.*)$/gm)].map((match) => match[1]);
+		const same = statements.length === 2 && statements[0] === statements[1];
+		return JSON.stringify({
+			relation: same ? "same" : "distinct",
+			reason: same ? "The fake dreamer found the statements equal." : "The fake dreamer found them different.",
+		});
 	}
 	if (prompt.startsWith("You keep a project's memory")) {
 		const notes = [

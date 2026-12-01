@@ -99,9 +99,7 @@ function scriptedDeps(home: string, sessions: string, organizer: (input: string)
 	return {
 		home,
 		sessionsDir: sessions,
-		models,
-		analyzer: { model },
-		organizer: { model },
+		work: { kind: "sweep", models, analyzer: { model }, organizer: { model } },
 		embed: undefined,
 		log: () => {},
 	};
@@ -138,7 +136,7 @@ function organize(input: string): object {
 	};
 }
 
-describe("a dream", () => {
+describe("a sweep", () => {
 	let place: { home: string; repo: string; sessions: string };
 	let store: MemoryStore;
 	before(async () => {
@@ -153,7 +151,7 @@ describe("a dream", () => {
 	it("turns a finished session into a claim with its evidence, and drops what no transcript shows", async () => {
 		const project = await projectOf(place.repo);
 		assert.equal(project.id, "github.com/me/demo");
-		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5 });
+		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5, kind: "sweep" });
 		assert.equal(start.kind, "started");
 		const id = start.kind === "started" ? start.id : 0;
 		assert.equal(dreamRow(store, id)?.status, "pending");
@@ -180,7 +178,7 @@ describe("a dream", () => {
 
 	it("finds nothing to do when no session changed since", async () => {
 		const project = await projectOf(place.repo);
-		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5 });
+		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5, kind: "sweep" });
 		const id = start.kind === "started" ? start.id : 0;
 		assert.equal(await runDream(store, id, scriptedDeps(place.home, place.sessions, organize)), "completed");
 		assert.match(dreamRow(store, id)!.report!, /No session has changed/);
@@ -189,7 +187,7 @@ describe("a dream", () => {
 
 	it("is canceled before its worker starts it", async () => {
 		const project = await projectOf(place.repo);
-		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5 });
+		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5, kind: "sweep" });
 		const id = start.kind === "started" ? start.id : 0;
 		assert.equal(cancelDream(store, id)?.status, "canceled");
 		assert.equal(await runDream(store, id, scriptedDeps(place.home, place.sessions, organize)), "canceled");
@@ -199,14 +197,14 @@ describe("a dream", () => {
 		const project = await projectOf(place.repo);
 		store.db.prepare("UPDATE dreams SET status = 'running' WHERE id = (SELECT max(id) FROM dreams)").run();
 		const stuck = dreamRow(store)!.id;
-		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5 });
+		const start = startDream(store, place.home, { project, cwd: place.repo, budgetUsd: 5, kind: "sweep" });
 		assert.equal(start.kind, "started");
 		assert.equal(dreamRow(store, stuck)?.status, "failed");
 		assert.match(dreamRow(store, stuck)!.error!, /worker stopped/);
 	});
 });
 
-describe("a dream over its budget", () => {
+describe("a sweep over its budget", () => {
 	it("fails on its estimate before any model call, and applies nothing", async () => {
 		const place = await workspace();
 		const store = openMemory(memoryPath(place.home));
@@ -214,6 +212,7 @@ describe("a dream over its budget", () => {
 			project: await projectOf(place.repo),
 			cwd: place.repo,
 			budgetUsd: 0,
+			kind: "sweep",
 		});
 		const id = start.kind === "started" ? start.id : 0;
 		let calls = 0;

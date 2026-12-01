@@ -3,32 +3,107 @@
 import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { defaultModel, type MakoraApp } from "../app.ts";
+import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { clampThinking, type Tier } from "../pstack.ts";
 import {
 	cancelDream,
-	type DreamModel,
+	type DreamKind,
 	type DreamRow,
+	type DreamWork,
 	dreamRow,
 	runDream,
 	spawnDreamWorker,
 	startDream,
 } from "./dream.ts";
+import { dreamWaiting } from "./dream-consolidate.ts";
+import { setupDreamer } from "./dream-setup.ts";
+import type { DreamModel } from "./dream-sweep.ts";
+import {
+	type DreamerModel,
+	dreamModelName,
+	type Labeler,
+	ollamaLabeler,
+	parseDreamModel,
+	registryLabeler,
+} from "./dreamer.ts";
 import { projectOf } from "./project.ts";
 import { memoryPath, openMemory } from "./store.ts";
 import { renderWiki, wikiData, writeWiki } from "./wiki.ts";
 import { setupWiki } from "./wiki-setup.ts";
 
-/** `/dream`: start a dream for the project of `cwd` and its detached worker. */
-export async function dreamCommand(app: MakoraApp, cwd: string): Promise<string> {
+/**
+ * `/dream` (a consolidation) or `/dream sweep`: start a dream of `kind` for the project of `cwd` and its detached
+ * worker.
+ */
+export async function dreamCommand(app: MakoraApp, cwd: string, kind: DreamKind): Promise<string> {
 	const project = await projectOf(cwd);
+	const { dreamBudgetUsd } = app.settings.memory;
 	const store = openMemory(memoryPath(app.paths.home));
 	try {
-		const start = startDream(store, app.paths.home, { project, cwd, budgetUsd: app.settings.memory.dreamBudgetUsd });
+		const model = kind === "consolidate" ? dreamModelName(dreamerOf(app)) : undefined;
+		const start = startDream(store, app.paths.home, {
+			project,
+			cwd,
+			budgetUsd: dreamBudgetUsd,
+			kind,
+			...(model === undefined ? {} : { model }),
+		});
 		if (start.kind === "busy")
 			return `Dream ${start.id ?? "?"} is still running; /dream status shows it, /dream cancel stops it.`;
 		const log = spawnDreamWorker(app.paths.home, start.id, app.fake);
-		return `Dream ${start.id} started for ${project.name}, budget $${app.settings.memory.dreamBudgetUsd.toFixed(2)}. /dream status shows how it goes; its log is ${tildify(log)}.`;
+		const what = kind === "consolidate" ? `consolidating saved claims with ${model}` : "reading recent sessions";
+		return `Dream ${start.id} started for ${project.name}, ${what}, budget $${dreamBudgetUsd.toFixed(2)}. /dream status shows how it goes; its log is ${tildify(log)}.`;
+	} finally {
+		store.close();
+	}
+}
+
+/** The dreamer in effect: the settings' choice, or the fake model in fake mode, which runs no Ollama. */
+function dreamerOf(app: MakoraApp): DreamerModel {
+	return app.fake
+		? { kind: "registry", provider: FAKE_MODEL.provider, modelId: FAKE_MODEL.modelId }
+		: app.settings.memory.dreamer;
+}
+
+/** A labeler for `dreamer`, or why there is none: a registry model makora does not know. */
+function labelerOf(app: MakoraApp, dreamer: DreamerModel): Labeler | string {
+	if (dreamer.kind === "ollama") return ollamaLabeler(dreamer);
+	const model = app.models.getModel(dreamer.provider, dreamer.modelId);
+	return model === undefined
+		? `makora knows no model ${dreamModelName(dreamer)}; set memory.dreamModel to one /model lists`
+		: registryLabeler(app.models, model);
+}
+
+/** `/dream setup`: get Ollama, the dreamer and the embedding model ready, and check the dreamer answers. */
+export async function dreamSetupCommand(app: MakoraApp): Promise<string> {
+	const dreamer = dreamerOf(app);
+	const labeler = labelerOf(app, dreamer);
+	if (typeof labeler === "string") return `The dreamer is not ready: ${labeler}.`;
+	const setup = await setupDreamer(dreamer, app.settings.memory.embed, labeler);
+	return setup.lines.join("\n");
+}
+
+/**
+ * With `memory.autoDream` on, start a consolidation in the background for the project of `cwd` when claims wait for
+ * one and no dream is running. Returns what it did, or undefined when it did nothing.
+ */
+export async function autoDreamCommand(app: MakoraApp, cwd: string): Promise<string | undefined> {
+	if (!app.settings.memory.autoDream) return undefined;
+	const project = await projectOf(cwd);
+	const store = openMemory(memoryPath(app.paths.home));
+	try {
+		if (!dreamWaiting(store, project.id)) return undefined;
+		const start = startDream(store, app.paths.home, {
+			project,
+			cwd,
+			budgetUsd: app.settings.memory.dreamBudgetUsd,
+			kind: "consolidate",
+			model: dreamModelName(dreamerOf(app)),
+		});
+		if (start.kind === "busy") return undefined;
+		spawnDreamWorker(app.paths.home, start.id, app.fake);
+		return `Dream ${start.id} started to consolidate ${project.name}'s saved claims.`;
 	} finally {
 		store.close();
 	}
@@ -67,20 +142,18 @@ export function dreamCancelCommand(app: MakoraApp, id: number | undefined): stri
 export async function dreamWorkerCommand(app: MakoraApp, id: number): Promise<number> {
 	const store = openMemory(memoryPath(app.paths.home));
 	try {
-		const analyzer = await tierModel(app, "code");
-		const organizer = await tierModel(app, "judge");
-		if (analyzer === undefined || organizer === undefined) {
+		const dream = dreamRow(store, id);
+		const work = dream === undefined ? "no such dream" : await dreamWork(app, dream);
+		if (typeof work === "string") {
 			store.db
 				.prepare("UPDATE dreams SET status = 'failed', error = ?, ended_at = ? WHERE id = ? AND status = 'pending'")
-				.run("no model is available; log in to a provider or set one with /model", Date.now(), id);
+				.run(work, Date.now(), id);
 			return 1;
 		}
 		const status = await runDream(store, id, {
 			home: app.paths.home,
 			sessionsDir: app.paths.sessions,
-			models: app.models,
-			analyzer,
-			organizer,
+			work,
 			embed: app.settings.memory.embed,
 			log: (line) => process.stdout.write(`${new Date().toISOString()} ${line}\n`),
 			afterApply: async () => (app.settings.memory.vault === undefined ? undefined : wikiCommand(app)),
@@ -123,12 +196,31 @@ export function wikiCommand(app: MakoraApp): string {
 	}
 }
 
+// A sweep runs on the pstack tiers; a consolidation on the dreamer it was started with, so a settings change while it
+// waits does not mix two dreamers in one report.
+async function dreamWork(app: MakoraApp, dream: DreamRow): Promise<DreamWork | string> {
+	if (dream.kind === "consolidate") {
+		const named = dream.model === null ? undefined : parseDreamModel(dream.model, app.settings.memory.embed.url);
+		const labeler = labelerOf(app, named ?? dreamerOf(app));
+		return typeof labeler === "string" ? labeler : { kind: "consolidate", labeler };
+	}
+	const analyzer = await tierModel(app, "code");
+	const organizer = await tierModel(app, "judge");
+	if (analyzer === undefined || organizer === undefined)
+		return "no model is available; log in to a provider or set one with /model";
+	return { kind: "sweep", models: app.models, analyzer, organizer };
+}
+
 /** A dream as `/dream status` shows it. */
 export function describeDream(dream: DreamRow): string {
 	const sessions = (JSON.parse(dream.sessions) as string[]).length;
 	const spent = `$${dream.cost_usd.toFixed(2)} of $${dream.budget_usd.toFixed(2)}`;
 	const ended = dream.ended_at === null ? "" : `, ended ${new Date(dream.ended_at).toLocaleString()}`;
-	const lines = [`Dream ${dream.id}: ${dream.status}, ${sessions} session(s), ${spent} spent${ended}.`];
+	const what =
+		dream.kind === "consolidate"
+			? `consolidation with ${dream.model ?? "the dreamer"}`
+			: `sweep of ${sessions} session(s)`;
+	const lines = [`Dream ${dream.id}: ${dream.status}, ${what}, ${spent} spent${ended}.`];
 	if (dream.error !== null) lines.push(`Why: ${dream.error}`);
 	if (dream.report !== null) lines.push(dream.report);
 	return lines.join("\n");

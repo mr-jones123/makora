@@ -80,6 +80,65 @@ describe("rendering the wiki", () => {
 	});
 });
 
+describe("rendering consolidated claims", () => {
+	/**
+	 * The claim of memory() (id 1), later claims merged into it (one the same, three refining, the last repeating its
+	 * wording), and a claim updated by another.
+	 */
+	function consolidated(): MemoryStore {
+		const store = memory();
+		store.db.exec(`INSERT INTO claims (id, project, subject, kind, statement, status, merged_into, merge_kind, created_at, updated_at) VALUES
+				(2, 'github.com/me/demo', 1, 'decision', 'Titles come from the first line.', 'merged', 1, 'same', 2, 2),
+				(3, 'github.com/me/demo', 1, 'decision', 'A title is the first line of the first message.', 'merged', 1, 'refines', 3, 3),
+				(4, 'github.com/me/demo', 1, 'fact', 'Old sessions keep hand-picked titles.', 'possibly-outdated', NULL, NULL, 1, 4),
+				(5, 'github.com/me/demo', 1, 'fact', 'Every session is renamed by the model.', 'confirmed', NULL, NULL, 4, 4),
+				(6, 'github.com/me/demo', 1, 'decision', 'A title is the first line of the first message, cut at 60.', 'merged', 1, 'refines', 5, 5),
+				(7, 'github.com/me/demo', 1, 'decision', 'A session''s title comes from its first line.', 'merged', 1, 'refines', 6, 6);
+			UPDATE claims SET superseded_by = 5 WHERE id = 4;
+			INSERT INTO claim_versions (id, claim, statement, status, recorded_at, prompt_version) VALUES (10, 2, 'x', 'proposed', 2, 's');
+			INSERT INTO evidence (version, episode, quote, polarity) VALUES (10, NULL, 'a quote nobody said', 'supports');
+			INSERT INTO anchors (claim, path, "commit", changed_by) VALUES (1, 'src/title.ts', 'abc', 'def4567890')`);
+		return store;
+	}
+
+	it("shows a claim once under its own wording, with the newest wording, the ones in between folded, and every quote", () => {
+		const page = renderWiki(wikiData(consolidated()), "makora").get("demo/session-titles.md")!;
+		assert.match(
+			page,
+			/- \*\*decision\*\* · confirmed · confirmed once — A session's title comes from its first line\.\n {2}- newest wording: A title is the first line of the first message, cut at 60\.\n/,
+		);
+		assert.match(
+			page,
+			/ {2}> \[!quote\]- Wordings in between \(1\)\n {2}> - A title is the first line of the first message\.\n {2}- /,
+		);
+		assert.equal(
+			page.split("A session's title comes from its first line.").length - 1,
+			1,
+			"a repeat of the headline is dropped",
+		);
+		assert.match(page, /"a quote nobody said" — not found in its session/);
+		assert.doesNotMatch(page, /- \*\*decision\*\* · merged/);
+		assert.match(page, /^claims: 3$/m);
+	});
+
+	it("keeps a possibly outdated claim on its page with a link to the newer one", () => {
+		const page = renderWiki(wikiData(consolidated()), "makora").get("demo/session-titles.md")!;
+		assert.match(
+			page,
+			/- \*\*fact\*\* · possibly outdated — Old sessions keep hand-picked titles\.\n {2}- newer: \[\[makora\/demo\/session-titles\|Every session is renamed by the model\.\]\]/,
+		);
+	});
+
+	it("flags a claim whose anchored code changed, on its page and in the index", () => {
+		const pages = renderWiki(wikiData(consolidated()), "makora");
+		assert.match(
+			pages.get("demo/session-titles.md")!,
+			/code changed since it was saved: `src\/title\.ts` in def4567; check it/,
+		);
+		assert.match(pages.get("index.md")!, /## Needs a look\n\n- .*\(code changed\)\n- .*\(possibly-outdated\)/);
+	});
+});
+
 describe("writing the wiki", () => {
 	it("writes only changed pages and deletes pages that are gone", () => {
 		const store = memory();
