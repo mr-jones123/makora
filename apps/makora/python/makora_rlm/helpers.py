@@ -9,7 +9,7 @@ import base64
 import io
 import os
 import sys
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from makora_rlm.protocol import HostMethod
 
@@ -99,7 +99,7 @@ class Quiz:
 
 
 class Memory:
-    """`memory` in a cell: what earlier sessions of this project concluded, from makora's memory."""
+    """`memory` in a cell: what earlier sessions of this project concluded, from makora's memory, and saving a claim."""
 
     def __init__(self, host: Host):
         self._host = host
@@ -113,8 +113,44 @@ class Memory:
         """One claim: its statement, every earlier version, the quotes it rests on, and its disputes."""
         return await self._host.call("memory", {"action": "get", "id": id})
 
+    async def save(
+        self,
+        statement: str,
+        kind: Literal["fact", "decision", "preference"] = "fact",
+        subject: str | None = None,
+        scope: Literal["project", "global"] = "project",
+        quote: str | None = None,
+        files: list[str] | None = None,
+        said_by_user: bool = False,
+        user_asked: bool = False,
+    ) -> dict[str, Any]:
+        """Save one claim: a preference the user stated, a decision with its reason, or a non-obvious fact you verified;
+        never file contents or progress. `quote` is exact text from this conversation backing it, `files` the
+        repository-relative paths it is about. `said_by_user` when the user stated it, `user_asked` when the user asked
+        to remember it (the claim is then confirmed; otherwise proposed). Returns `{id, status, subject, evidence}`, with
+        `evidence` "found", "missing" (the quote is not in the conversation) or "none"."""
+        return await self._host.call(
+            "memory",
+            _defined(
+                {
+                    "action": "save",
+                    "statement": statement,
+                    "kind": kind,
+                    "subject": subject,
+                    "scope": scope,
+                    "quote": quote,
+                    "files": files,
+                    "said_by_user": said_by_user,
+                    "user_asked": user_asked,
+                }
+            ),
+        )
+
     def __repr__(self) -> str:
-        return "<makora memory: await memory.search(query, limit=8, episodes=False), memory.get(id)>"
+        return (
+            "<makora memory: await memory.search(query, limit=8, episodes=False), memory.get(id), "
+            "memory.save(statement, kind, subject, scope, quote, files, said_by_user, user_asked)>"
+        )
 
 
 async def _agents(host: Host, action: str, args: dict[str, Any]) -> Any:

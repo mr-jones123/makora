@@ -75,7 +75,7 @@ export function checkOps(ops: readonly DreamOp[], scope: DreamScope): CheckedOps
 		if ("evidence" in op) {
 			const evidence = op.evidence.filter((each) => {
 				const text = scope.episodes.get(each.episode);
-				const found = text !== undefined && normalize(text).includes(normalize(each.quote));
+				const found = text !== undefined && normalizeQuote(text).includes(normalizeQuote(each.quote));
 				if (!found) dropped.push(`${where}: quote not found in episode ${each.episode}: "${clip(each.quote)}"`);
 				return found;
 			});
@@ -269,8 +269,8 @@ export function subjectKey(title: string): string {
 	);
 }
 
-// A subject is found by its key, so "Session titles" and "session titles" are one page.
-function subjectFor(db: DatabaseSync, project: string | null, title: string): number {
+/** The subject titled `title` in `project` (`null`: global), made when missing; found by key, so "Session titles" and "session titles" are one page. */
+export function subjectFor(db: DatabaseSync, project: string | null, title: string): number {
 	const key = subjectKey(title);
 	const existing = db
 		.prepare("SELECT id FROM subjects WHERE key = ? AND coalesce(project, '') = coalesce(?, '')")
@@ -285,8 +285,8 @@ function subjectFor(db: DatabaseSync, project: string | null, title: string): nu
 	).id;
 }
 
-// Quotes are compared without case and runs of whitespace, which models re-flow when they copy text.
-function normalize(text: string): string {
+/** `text` as quotes are compared: without case and runs of whitespace, which models re-flow when they copy text. */
+export function normalizeQuote(text: string): string {
 	return text.toLowerCase().replace(/\s+/g, " ").trim();
 }
 

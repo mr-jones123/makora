@@ -77,7 +77,7 @@ HostMethod = Literal["tool", "llm", "ctx", "agents", "quiz", "memory", "show"]
 
 class HostRequest(TypedDict):
     """A helper's call into makora: `tool`, `llm`, `ctx`, `agents` with `{"action": AgentAction, "args": ...}`, `quiz`
-    with `{"bank": ...}`, `memory` with `{"action": "search" | "get", ...}`, or `show` with `{"data": <base64 of an
+    with `{"bank": ...}`, `memory` with `{"action": "search" | "get" | "save", ...}`, or `show` with `{"data": <base64 of an
     image>}`."""
 
     type: Literal["host_request"]
