@@ -258,13 +258,13 @@ function applyDecision(store: MemoryStore, claim: ClaimRow, decision: Decision, 
 				);
 				break;
 			case "group":
+				// Its vector keeps the old subject's title: dropping it would hide the claim from the candidates of the
+				// claims after it in this dream, and the new subject was chosen for being this close.
 				db.prepare("UPDATE claims SET subject = ?, updated_at = ? WHERE id = ?").run(
 					decision.subject,
 					now,
 					claim.id,
 				);
-				// Its vector was made from its old subject's title; the next embedding makes it again.
-				db.prepare("DELETE FROM claims_vec WHERE claim = ?").run(BigInt(claim.id));
 				break;
 			case "distinct":
 				break;
