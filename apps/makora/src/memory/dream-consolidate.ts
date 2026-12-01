@@ -57,12 +57,12 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 		run.step(`consolidating claim ${claim.id}, ${index + 1} of ${pending.length}`);
 		const labeled: (Candidate & { readonly label: Label })[] = [];
 		for (const candidate of candidates(store, claim, ranking)) {
-			const where = candidate.claim.session !== null && candidate.claim.session === claim.session;
+			const sameSession = candidate.claim.session !== null && candidate.claim.session === claim.session;
 			const reply = await work.labeler(
 				pairMessage(
 					pairClaim(store, candidate.claim),
 					pairClaim(store, claim),
-					where ? "same session" : "a later session",
+					sameSession ? "same session" : "a later session",
 				),
 			);
 			run.spend(reply.usage);
