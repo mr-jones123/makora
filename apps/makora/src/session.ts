@@ -26,6 +26,7 @@ import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.t
 import { makoraExtension } from "./extension.ts";
 import { GitWrites } from "./git/writes.ts";
 import { KernelManager } from "./kernel/manager.ts";
+import { sessionBriefs } from "./memory/brief.ts";
 import { autoDreamCommand } from "./memory/commands.ts";
 import { ingestClosedSession } from "./memory/ingest.ts";
 import { createMemoryTool } from "./memory/tool.ts";
@@ -178,7 +179,7 @@ async function open(
 		});
 		const registry = createRegistry();
 		registry.install(createCodingTools({ images: app.images }));
-		registry.install(makoraExtension(app.paths, () => app.settings.pstack));
+		registry.install(makoraExtension(app.paths, () => app.settings.pstack, sessionBriefs(app.paths.home)));
 		registry.install(repl.extension);
 		agents = createAgents({
 			kernels,

@@ -122,6 +122,28 @@ memory on the `judge` tier. Every quote must appear in a turn it read, and a cla
 budget estimate over `memory.dreamBudgetUsd` fails it before any model call. Its report ends with lines suggested for
 `AGENTS.md`, which you write.
 
+## The brief
+
+A session whose project has claims in memory starts with a short brief in its system prompt, so the model knows what
+earlier sessions concluded without searching first:
+
+```text
+<memory_brief>
+Memory from earlier sessions. A claim can be out of date: check it before you rely on it. `await memory.get(id)` gives
+a claim's quotes and history, `await memory.search(query)` finds more.
+For demo:
+- Tests never touch the network. (fact, you said it; #3)
+- Dreams run in a detached worker. (decision; #2)
+About you:
+- Answers are short. (preference, you said it; #4)
+</memory_brief>
+```
+
+It lists at most 12 live claims of the project and your global ones: those you said or confirmed first, then
+decisions, preferences and facts, newest first. Merged and possibly outdated claims are left out. It is read once per
+session and working folder, so the prompt stays the same through the session; a claim saved meanwhile shows in the
+next session. A home without a memory store gets no brief.
+
 ## Searching from cells
 
 | Helper | What it returns |
@@ -193,5 +215,5 @@ first time a session saves, closes, searches memory, or `/dream` runs. A store w
 emptied and recreated. Every table, column and what a row is: [the schema](../../apps/makora/docs/memory.md#schema).
 Settings are in [configuration.md](../reference/configuration.md#settingsjson-fields).
 
-Not built yet: reading your own notes vault as a source, pruning claims nothing reads, dropping proposed claims whose
-quote was never found, and loading a short index of memory into every session's prompt.
+Not built yet: reading your own notes vault as a source, pruning claims nothing reads, and dropping proposed claims
+whose quote was never found.

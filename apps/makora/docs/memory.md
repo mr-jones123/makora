@@ -262,6 +262,14 @@ matching in vector form, and its SQLite path scans only the newest 5000 rows per
 
 The model reads memory through tools (`memory.search`, `memory.get`) and writes it with `memory.save`. Each read is logged in `reads`; a search leaves out merged claims, whose claim it finds instead.
 
+### Brief
+
+`memoryBrief` (`src/memory/brief.ts`) ranks the live claims (`confirmed` or `proposed`) of the session's project and the
+global ones: the user's first (`source = 'user'` or `confirmed`), then by kind (decision, preference, fact), then newest;
+it keeps 12 and renders them with their ids under "For <project>" and "About you". The `memory_brief` prompt section
+reads it once per session and working folder (`sessionBriefs`), and only when `memory.sqlite` exists. No model writes
+it: the claims are already the distilled form, and ranking is free and testable.
+
 ### Saving
 
 `memory.save(statement, kind, subject, scope, quote, files, said_by_user, user_asked)` in a cell, through the `memory`
@@ -428,7 +436,7 @@ Rendering:
   notes vault yet.
 - **Unverified claims.** A proposed claim whose quote was never found stays; a dream could drop it.
 - **Pruning.** `reads` logs every claim a search returns; dreams do not yet drop claims nothing reads.
-- **What goes into the prompt.** No index of memory is loaded into sessions; the model only searches.
+- **Recall per message.** The brief is fixed at session start; nothing searches memory for each user message yet.
 - **Sweep prompts.** `memory-1` is a first version: general guidance and the model's judgment, as the article found
   works better than rules such as "record only failures". It needs tuning on real sessions, and every claim version
   records the prompt version that wrote it.

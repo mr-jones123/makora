@@ -351,3 +351,7 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   so a claim said again (same as A) that also updated B left B current. Each pair's label now applies: one merge at
   most, the strongest, and every update and contradiction against the claim that stays live. The trust rule holds per
   pair.
+- **Sessions start with a memory brief (2026-12-04).** Up to 12 live claims of the project and the user, ranked (what
+  the user said or confirmed, then decisions, preferences, facts, newest first) without a model, in a `memory_brief`
+  prompt section read once per session. A model-written summary would cost a judge-tier call per dream and could drift
+  from the claims; the claims already are the distilled form.
