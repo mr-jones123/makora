@@ -85,6 +85,35 @@ export function renderSkills(skills: readonly Skill[]): string | undefined {
 	].join("\n");
 }
 
+/**
+ * The index of makora's own skills the model is not offered by name (`disable-model-invocation`), as a prompt section:
+ * one line each with the first sentence of its description, the `principle-*` ones as one list of names; undefined when
+ * there are none. Only skills under `bundled`: the user's own skills are offered as their frontmatter says.
+ */
+export function renderSkillIndex(skills: readonly Skill[], bundled: string): string | undefined {
+	const own = skills.filter((skill) => !skill.modelInvocable && skill.path.startsWith(join(bundled, "/")));
+	const principles = own.filter((skill) => skill.name.startsWith("principle-")).map((skill) => skill.name.slice(10));
+	const listed = own.filter((skill) => !skill.name.startsWith("principle-"));
+	if (listed.length === 0 && principles.length === 0) return undefined;
+	return [
+		`Makora's own skills in ${bundled} (<name>/SKILL.md). Use them on your own: when a task fits one, read it and follow it without being asked, and say which in one line.`,
+		...listed.map((skill) => `- ${skill.name}: ${firstSentence(skill.description, INDEX_CHARS)}`),
+		...(principles.length === 0
+			? []
+			: [`pstack principles (principle-<name>/SKILL.md): ${principles.sort().join(", ")}`]),
+	].join("\n");
+}
+
+// A line of the index says what a skill is for; its SKILL.md says the rest.
+const INDEX_CHARS = 80;
+
+function firstSentence(text: string, max: number): string {
+	const flat = text.replace(/\s+/g, " ").trim();
+	const end = flat.indexOf(". ");
+	const sentence = end === -1 ? flat : flat.slice(0, end + 1);
+	return sentence.length <= max ? sentence : `${sentence.slice(0, max - 1).trimEnd()}…`;
+}
+
 /** The user message that runs `skill`: its instructions in a `<skill>` block, then `args` when there are any. */
 export function skillMessage(skill: Skill, args: string): string {
 	const body = `<skill name="${skill.name}" location="${skill.path}">\n${readSkillBody(skill)}\n</skill>`;

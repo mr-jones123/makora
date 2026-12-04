@@ -46,6 +46,8 @@
 | `memory.autoDream` | `false` | Start a consolidation in the background when a session closes and saved claims wait for one |
 | `memory.autoSweep` | `false` | When a session closes, sweep the project's changed sessions into claims, at most once a day per project, each sweep under `memory.dreamBudgetUsd` |
 | `memory.escalate` | `true` | Send a pair the dreamer may have got wrong (P(updates) + P(contradicts) of 0.02 or more) to the pstack judge tier, within the dream's budget |
+| `skills.proactive` | `true` | List makora's own user-invoked skills in the prompt for the model to use on its own ([skills.md](../features/skills.md)) |
+| `skills.playbooks` | `true` | Open a message that asks for engineering work with the poteto-mode playbook that fits it ([skills.md](../features/skills.md)) |
 | `memory.recall` | `true` | Before each message you send, add the claims of earlier sessions that bear on it ([memory.md](../features/memory.md#recall)), and name the claims about a file a cell writes ([pointers](../features/memory.md#pointers)) |
 | `pstack.budget` | `"large"` | `unlimited` (max), `large` (xhigh), `medium` (high) or `small` (medium): the thinking level `/pstack` gives both tiers, clamped to what each model supports |
 | `pstack.roles.<role>` | pstack's split | Where a pstack role runs, by its setup-pstack label (`"bug-fix"`, `"how explainer"`, …): `"code"`, `"judge"` or `"session"`; a panel role (`arena runners`, `arena cross-judge pool`, `architect runners`, `interrogate reviewers`) takes a list, one seat per subagent. Defaults: code roles on `code`, judgment roles on `judge`, panels `["judge", "code"]` ([features/skills.md](../features/skills.md#pstack-model-roles)) |
