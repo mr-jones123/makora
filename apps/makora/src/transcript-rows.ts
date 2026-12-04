@@ -9,6 +9,7 @@ import {
 	describeState,
 } from "./agents/prompts.ts";
 import { describeImage } from "./images.ts";
+import { RECALL_ENTRY, type RecallData } from "./memory/recall.ts";
 import { type LiveBashCall, pythonDetails } from "./repl/details.ts";
 import { JOB_RESULT_ENTRY } from "./repl/jobs.ts";
 import type { NestedCell, ToolCell, ToolCellStatus } from "./tool-cell.ts";
@@ -182,6 +183,13 @@ function entryRows(
 			// Written by `send`.
 			const data = entry.data as AgentMessageData;
 			return [{ kind: "agent", key, title: `message from ${data.from} (${data.relationship})`, text: data.text }];
+		}
+		case RECALL_ENTRY: {
+			// Written by the session before a user message: the claims of earlier sessions that bear on it.
+			const data = entry.data as RecallData;
+			return [
+				{ kind: "agent", key, title: `memory · ${data.claims.map((id) => `#${id}`).join(", ")}`, text: data.text },
+			];
 		}
 		case JOB_RESULT_ENTRY: {
 			// Written by the session when a background job ends with no cell waiting on it.

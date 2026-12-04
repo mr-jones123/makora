@@ -355,3 +355,8 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   the user said or confirmed, then decisions, preferences, facts, newest first) without a model, in a `memory_brief`
   prompt section read once per session. A model-written summary would cost a judge-tier call per dream and could drift
   from the claims; the claims already are the distilled form.
+- **Recall before each message, only what is close (2026-12-04).** Before each message the user sends to the main
+  conversation, up to three claims near it in meaning (similarity 0.5) or sharing two meaningful words, without the
+  brief's, are stored as a `makora.recall` entry just before it. Stored, not injected per request, so restarts and
+  later requests see the same prompt. A threshold rather than the top three: search ORs every word and vectors always
+  return something, so an unthresholded recall would add noise to every message. On by default (`memory.recall`).

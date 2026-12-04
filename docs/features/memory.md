@@ -144,6 +144,24 @@ decisions, preferences and facts, newest first. Merged and possibly outdated cla
 session and working folder, so the prompt stays the same through the session; a claim saved meanwhile shows in the
 next session. A home without a memory store gets no brief.
 
+## Recall
+
+Before each message you send, makora looks for claims that bear on it and places them just before the message, so the
+model sees them without searching:
+
+```text
+[memory] Claims from earlier sessions that may bear on this message. A claim can be out of date: check it before you
+rely on it.
+- Run the tests with npm test before pushing. (fact; #13)
+```
+
+A claim counts only when it is close: near the message in meaning (embedding similarity 0.5 or more, when Ollama
+embeddings exist), or sharing at least two words that carry meaning (filler such as "the", "should" or "how" does not
+count). At most three, and none the brief already shows. The recall is stored in the transcript (the TUI shows it as
+`memory · #13`), so a restart or a later request sees the same thing and the prompt cache holds; it is never copied back
+into memory. A recalled claim counts as read, like a search result. Recall applies to what you type into the main
+conversation; `memory.recall: false` turns it off.
+
 ## Searching from cells
 
 | Helper | What it returns |

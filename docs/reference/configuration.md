@@ -44,6 +44,7 @@
 | `memory.dreamBudgetUsd` | `2` | What one dream may spend; a sweep whose estimate is over it fails before any model call |
 | `memory.dreamModel` | `"ollama/hf.co/the-Xy/makora-dreamer-1.7b-GGUF:Q8_0"` | The consolidation dream's labeler: `ollama/<name>` runs on Ollama at `memory.ollamaUrl`, `<provider>/<modelId>` on a model `/model` lists, its cost counted against the budget |
 | `memory.autoDream` | `false` | Start a consolidation in the background when a session closes and saved claims wait for one |
+| `memory.recall` | `true` | Before each message you send, add the claims of earlier sessions that bear on it ([memory.md](../features/memory.md#recall)) |
 | `pstack.budget` | `"large"` | `unlimited` (max), `large` (xhigh), `medium` (high) or `small` (medium): the thinking level `/pstack` gives both tiers, clamped to what each model supports |
 | `pstack.roles.<role>` | pstack's split | Where a pstack role runs, by its setup-pstack label (`"bug-fix"`, `"how explainer"`, …): `"code"`, `"judge"` or `"session"`; a panel role (`arena runners`, `arena cross-judge pool`, `architect runners`, `interrogate reviewers`) takes a list, one seat per subagent. Defaults: code roles on `code`, judgment roles on `judge`, panels `["judge", "code"]` ([features/skills.md](../features/skills.md#pstack-model-roles)) |
 

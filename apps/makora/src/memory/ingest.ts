@@ -9,6 +9,7 @@ import { readSessionSnapshot, scanAll } from "../session-snapshot.ts";
 import { type SessionMeta, sessionDatabase } from "../sessions.ts";
 import { messageText } from "../transcript-rows.ts";
 import { type Project, projectOf } from "./project.ts";
+import { RECALL_ENTRY } from "./recall.ts";
 import { type MemoryStore, memoryPath, openMemory } from "./store.ts";
 
 /** One message of a session, as an episode holds it. */
@@ -108,14 +109,17 @@ async function conversationEpisodes(
 	page: (cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>,
 ): Promise<EpisodeDraft[]> {
 	const entries = await scanAll(page);
-	return entries.flatMap((entry) =>
-		(entry.model ?? []).flatMap((message) => {
-			const episode = episodeOf(message);
-			return episode === undefined
-				? []
-				: [{ conversation: String(conversation.id), entry: String(entry.id), ...episode }];
-		}),
-	);
+	// A recall shows memory's own claims: copied back, they would read as something the user said.
+	return entries
+		.filter((entry) => entry.kind !== RECALL_ENTRY)
+		.flatMap((entry) =>
+			(entry.model ?? []).flatMap((message) => {
+				const episode = episodeOf(message);
+				return episode === undefined
+					? []
+					: [{ conversation: String(conversation.id), entry: String(entry.id), ...episode }];
+			}),
+		);
 }
 
 // A tool result past this is cut in the middle: its head says what ran, its tail how it ended, and the dream reads

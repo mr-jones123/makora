@@ -270,6 +270,16 @@ it keeps 12 and renders them with their ids under "For <project>" and "About you
 reads it once per session and working folder (`sessionBriefs`), and only when `memory.sqlite` exists. No model writes
 it: the claims are already the distilled form, and ranking is free and testable.
 
+### Recall
+
+`session.submit` on the root conversation calls `recallClaims` (`src/memory/recall.ts`) with the user's text: live
+claims of the project and global ones near it in meaning (`1 - vec_distance_cosine >= 0.5`, only when claims have
+vectors of the configured model and Ollama embeds the message) or sharing two or more meaningful words (a word of three
+letters or more outside a filler list, counted over the claim's subject and statement), meaning first, at most three,
+without the brief's claims. The result is a `makora.recall` write submission, then the input: two submissions, since a
+commit admits one. Its model message is a user message, so the request carries it; `ingest` skips the kind. Recalled
+claims are logged in `reads`. Subagents get no recall: their input is a parent's brief or message, not the user's.
+
 ### Saving
 
 `memory.save(statement, kind, subject, scope, quote, files, said_by_user, user_asked)` in a cell, through the `memory`
@@ -436,7 +446,6 @@ Rendering:
   notes vault yet.
 - **Unverified claims.** A proposed claim whose quote was never found stays; a dream could drop it.
 - **Pruning.** `reads` logs every claim a search returns; dreams do not yet drop claims nothing reads.
-- **Recall per message.** The brief is fixed at session start; nothing searches memory for each user message yet.
 - **Sweep prompts.** `memory-1` is a first version: general guidance and the model's judgment, as the article found
   works better than rules such as "record only failures". It needs tuning on real sessions, and every claim version
   records the prompt version that wrote it.

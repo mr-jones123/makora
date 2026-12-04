@@ -51,6 +51,8 @@ export interface MemorySettings {
 	readonly dreamModel?: string;
 	/** Start a consolidation dream in the background when a session closes with unconsolidated claims; default false. */
 	readonly autoDream?: boolean;
+	/** Before each message the user sends, add the claims of earlier sessions that bear on it; default true. */
+	readonly recall?: boolean;
 }
 
 /** The memory choices in effect, defaults filled in. */
@@ -61,6 +63,7 @@ export interface MemoryConfig {
 	readonly dreamBudgetUsd: number;
 	readonly dreamer: DreamerModel;
 	readonly autoDream: boolean;
+	readonly recall: boolean;
 }
 
 /** A repository's worktree setup command the user approved: the repository's top level and the command's SHA-256. */
@@ -166,6 +169,7 @@ export function openSettings(file: string): SettingsFile {
 				// parseMemory keeps only a dreamModel that parses.
 				dreamer: parseDreamModel(memory.dreamModel ?? DEFAULT_DREAM_MODEL, url)!,
 				autoDream: memory.autoDream ?? false,
+				recall: memory.recall ?? true,
 			};
 		},
 		get warnings() {
@@ -237,7 +241,7 @@ function parseSettings(raw: unknown): ParsedSettings {
 }
 
 function parseMemory(raw: Record<string, unknown>): MemorySettings {
-	const { vault, folder, ollamaUrl, embedModel, dreamBudgetUsd, dreamModel, autoDream } = raw;
+	const { vault, folder, ollamaUrl, embedModel, dreamBudgetUsd, dreamModel, autoDream, recall } = raw;
 	const text = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 	return {
 		...(text(vault) === undefined ? {} : { vault: text(vault) }),
@@ -251,6 +255,7 @@ function parseMemory(raw: Record<string, unknown>): MemorySettings {
 			? {}
 			: { dreamModel: dreamModel as string }),
 		...(typeof autoDream === "boolean" ? { autoDream } : {}),
+		...(typeof recall === "boolean" ? { recall } : {}),
 	};
 }
 

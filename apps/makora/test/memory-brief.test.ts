@@ -61,7 +61,7 @@ describe("the memory brief", () => {
 		store.db
 			.prepare("UPDATE claims SET status = 'possibly-outdated', superseded_by = ? WHERE id = ?")
 			.run(fact, outdated);
-		const brief = memoryBrief(store, PROJECT)!;
+		const { text: brief, ids } = memoryBrief(store, PROJECT)!;
 		store.close();
 		const lines = brief.split("\n").filter((line) => line.startsWith("- "));
 		assert.deepEqual(lines, [
@@ -74,13 +74,14 @@ describe("the memory brief", () => {
 		assert.match(brief, /\nFor demo:\n/);
 		assert.match(brief, /\nAbout you:\n/);
 		assert.ok(!brief.includes(`#${elsewhere})`));
+		assert.deepEqual(ids, [asked, said, decision, fact], "strongest first: what the user said, by kind");
 	});
 
 	it("keeps at most 12 claims, and gives nothing for a project without claims", () => {
 		const store = memory();
 		for (let index = 0; index < 20; index++) save(store, `Rule number ${index}.`, { at: index });
 		const lines = memoryBrief(store, PROJECT)!
-			.split("\n")
+			.text.split("\n")
 			.filter((line) => line.startsWith("- "));
 		assert.equal(lines.length, 12);
 		assert.equal(lines[0], `- Rule number 19. (fact; #20)`);
