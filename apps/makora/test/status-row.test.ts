@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { type StatusRow, statusLine } from "../src/tui/bars.ts";
+import { type StatusRow, statusLine, topBar } from "../src/tui/bars.ts";
 import { installKeybindings, pressedBindings } from "../src/tui/keybindings.ts";
 
 const row: StatusRow = {
@@ -51,5 +51,12 @@ describe("main-screen shortcuts", () => {
 
 	it("give every binding of a shared key, in order, so a declining action passes the key on", () => {
 		assert.deepEqual(pressedBindings("\x1b", ["app.back", "app.interrupt"]), ["app.back", "app.interrupt"]);
+	});
+});
+
+describe("the top bar", () => {
+	it("names makora's version next to its name", () => {
+		const bar = { version: "0.8.0", viewing: undefined, title: undefined, cwd: "~/repo", costUsd: 0, elapsedMs: 0 };
+		assert.match(stripTerminalSequences(topBar(bar, 100)), /^makora 0\.8\.0 · ~\/repo /);
 	});
 });

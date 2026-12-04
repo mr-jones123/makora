@@ -350,8 +350,7 @@ async function open(
 				const playbook = app.settings.skills.playbooks
 					? playbookEntry(text, PLAYBOOKS, await shownPlaybooks(conversation, submitContext), Date.now())
 					: undefined;
-				// The playbook and the recall first, then the message: a commit admits one submission, and what a crash leaves
-				// without its message only shows guidance.
+				// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
 				if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
 				if (recall !== undefined) await conversation.submit({ type: "write", entry: recall }, submitContext);
 				submission = await conversation.submit({ type: "input", content: input, whenBusy }, submitContext);

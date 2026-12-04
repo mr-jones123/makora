@@ -25,6 +25,7 @@ import type { SessionChoice } from "../cli-args.ts";
 import { ensureForkFiles } from "../fork.ts";
 import { filesSince, openRepo } from "../git/repo.ts";
 import { imageModel, prepareImage } from "../images.ts";
+import { INSTALL, versionLabel } from "../install.ts";
 import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { gitBranch } from "../project.ts";
@@ -154,7 +155,7 @@ class MakoraTui implements CommandHost {
 		});
 		this.dialogs = new Dialogs(this.#tui);
 		this.#editor = new RoundedEditor(this.#tui, editorTheme, { paddingX: 1 });
-		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(this.#skills), options.cwd));
+		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), options.cwd));
 		this.#editor.onSubmit = (text) => this.#submitted(text, "followUp");
 		this.#transcript = new TranscriptView(() => ({
 			rows: this.#feed?.state.rows ?? [],
@@ -605,7 +606,7 @@ class MakoraTui implements CommandHost {
 		this.#unsubscribeFeed = feed.onChange(() => this.#tui.requestRender());
 		const { cwd } = feed.state;
 		this.#branch = gitBranch(cwd);
-		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(this.#skills), cwd));
+		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), cwd));
 		this.#scroll.scrollToEnd();
 		this.#countWorktrees(feed.session);
 		this.#tui.requestRender();
@@ -878,6 +879,7 @@ class MakoraTui implements CommandHost {
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,
 				elapsedMs: feed === undefined ? 0 : Date.now() - feed.session.meta.createdAt,
+				version: versionLabel(INSTALL.build),
 			},
 			width,
 		);
@@ -993,7 +995,8 @@ class MakoraTui implements CommandHost {
 		if (count === 0) return undefined;
 		const [only] = hiding;
 		if (count === 1 && only !== undefined) return `makora's ${only.name} hides ${tildify(dirname(only.hides[0]!))}`;
-		return `makora's skills hide ${count} of yours · /skill: lists them`;
+		const names = hiding.map((skill) => skill.name);
+		return `makora's skills hide ${count} of yours: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ", …" : ""}`;
 	}
 }
 

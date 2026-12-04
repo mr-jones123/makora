@@ -71,7 +71,7 @@ const CHANGES_CODE = new Set([
 	"refactoring",
 	"feature",
 ]);
-const INVESTIGATION = ["investigation", "Investigation"] as const;
+const INVESTIGATION = { file: "investigation", title: "Investigation" } as const;
 // A long message is mostly pasted material whose words are not the user's: the request stands before or after it.
 const EDGE_WORDS = 40;
 const QUESTION =
@@ -89,20 +89,28 @@ const DOCUMENT = /\b(write-?up|slides?|decision matrix|presentation|pdf|diagram)
 export function routePlaybook(text: string): { readonly file: string; readonly title: string } | undefined {
 	const words = text.split(/\s+/).filter((word) => word !== "");
 	if (text.trimStart().startsWith("/") || words.length < 2) return undefined;
-	const read =
-		words.length > 2 * EDGE_WORDS
-			? [...words.slice(0, EDGE_WORDS), ...words.slice(-EDGE_WORDS)].join(" ")
-			: words.join(" ");
+	const read = edgeWindow(words);
 	const request = REQUEST.test(read);
 	if (words.length < 5 && !request) return undefined;
-	const question = !request && (read.endsWith("?") || STATUS.test(read) || (QUESTION.test(read) && !FIX.test(read)));
-	const document = DOCUMENT.test(read);
-	const found = ROUTES.find(
-		([file, , pattern]) =>
-			!(question && CHANGES_CODE.has(file)) && !(document && file === "feature") && pattern.test(read),
-	);
+	const question = !request && readsAsQuestion(read);
+	const found = ROUTES.find(([file, , pattern]) => allowed(file, question, read) && pattern.test(read));
 	if (found !== undefined) return { file: found[0], title: found[1] };
-	return question ? { file: INVESTIGATION[0], title: INVESTIGATION[1] } : undefined;
+	return question ? INVESTIGATION : undefined;
+}
+
+function edgeWindow(words: readonly string[]): string {
+	return words.length > 2 * EDGE_WORDS
+		? [...words.slice(0, EDGE_WORDS), ...words.slice(-EDGE_WORDS)].join(" ")
+		: words.join(" ");
+}
+
+function allowed(file: string, question: boolean, read: string): boolean {
+	if (question && CHANGES_CODE.has(file)) return false;
+	return !(file === "feature" && DOCUMENT.test(read));
+}
+
+function readsAsQuestion(read: string): boolean {
+	return read.endsWith("?") || STATUS.test(read) || (QUESTION.test(read) && !FIX.test(read));
 }
 
 // A playbook longer than this is named, not added whole: it would crowd the message it is for.

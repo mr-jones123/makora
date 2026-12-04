@@ -30,7 +30,7 @@ It still uses them, in two ways ported from Ultron (MIT):
   A playbook is shown once per context, stored before your message (the TUI shows `playbook · Bug fix`), and never
   copied into memory. `skills.playbooks: false` turns it off.
 
-`/skill:<name>` still runs any skill by hand.
+The slash menu lists no skills. `/skill:<name> [args]` typed in full still runs one by hand.
 
 The sync extends the verify step of the bug-fix and feature playbooks: a change to a state machine, a retry or lock
 path, a race or a stateful API gets a TLA+ model checked failing then passing (`create-formal-verification-skill`),
@@ -130,8 +130,8 @@ The first one found wins, and the others are hidden, with one exception:
   hidden by makora's adapted copy, so the model never reads text written for a different tool.
 - **`no-mistakes` is the exception: your copy wins.** `no-mistakes init` writes a skill that matches your installed
   binary; the bundled copy is pinned to whatever release the last sync picked.
-- **Hidden skills are reported.** The splash shows a warning line (for example `makora's teach hides
-  ~/.agents/skills/teach`), and the `/skill:` autocomplete entry says `(hides ~/.agents/skills/teach)`.
+- **Hidden skills are reported.** The splash shows a warning line, for example `makora's teach hides
+  ~/.agents/skills/teach`, or `makora's skills hide 3 of yours: how, teach, …` when several are hidden.
 
 To use your own skill whose name collides with a bundled one, rename its folder and its `name`.
 

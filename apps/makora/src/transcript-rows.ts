@@ -188,7 +188,8 @@ function entryRows(
 		case PLAYBOOK_ENTRY: {
 			// Written by the session before a user message: the playbook the router picked for it.
 			const data = entry.data as PlaybookData;
-			return [{ kind: "notice", key, message: `playbook · ${data.title} (skills.playbooks turns it off)` }];
+			const text = `The model reads poteto-mode's ${data.title} playbook before this message. skills.playbooks: false turns it off.`;
+			return [{ kind: "agent", key, title: `playbook · ${data.title}`, text }];
 		}
 		case RECALL_ENTRY: {
 			// Written by the session before a user message: the claims of earlier sessions that bear on it.

@@ -27,7 +27,12 @@ export const INSTALL: Install = installAt(packageRoot(dirname(fileURLToPath(impo
 
 /** The text `makora --version` prints. */
 export function describeBuild(build: Build): string {
-	return build.kind === "release" ? `makora ${build.version} (${build.commit})` : `makora ${build.version}+dev`;
+	return build.kind === "release" ? `makora ${build.version} (${build.commit})` : `makora ${versionLabel(build)}`;
+}
+
+/** The version the TUI shows: a release's own, or the sources' marked `+dev`. */
+export function versionLabel(build: Build): string {
+	return build.kind === "release" ? build.version : `${build.version}+dev`;
 }
 
 // The same rule in both layouts: `src/install.ts` sits one level below apps/makora's package.json, and the bundle's

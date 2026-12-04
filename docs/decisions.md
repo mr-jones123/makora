@@ -387,3 +387,6 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   playbook that fits it, once per context. Both from Ultron: a model followed a playbook it was shown before acting, not
   one it was pointed at. The user's own skill folders are not indexed, so the prompt holds only makora's skills; both are
   on by default (`skills.proactive`, `skills.playbooks`).
+- **Skills leave the slash menu (2026-12-04).** Overrides the entry that had the `/skill:` autocomplete report hidden
+  skills: the menu lists makora's commands only, since the model picks skills by need (the skill index and the playbook
+  router). `/skill:<name>` typed in full still runs one, and the splash names hidden skills.
