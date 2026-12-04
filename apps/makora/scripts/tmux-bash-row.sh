@@ -22,7 +22,7 @@ git -c user.name=demo -c user.email=demo@localhost commit -qm init
 
 tmux new-session -d -s "$SESSION" -x 140 -y 40 -c "$WORK/repo" \
 	"MAKORA_HOME='$WORK/home' node '$APP/bin/makora.mjs' --fake; sleep 30"
-trap 'tmux kill-session -t "$SESSION" 2>/dev/null || true' EXIT
+trap 'tmux kill-session -t "$SESSION" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 
 # Wait until the screen shows `pattern` (a grep -E regex), then capture it as `name`.
 wait_for() {

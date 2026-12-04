@@ -37,7 +37,7 @@ const NameParameters = obj({ name: str({ description: "The child's name" }) });
 
 const BY_PARENT: StopCause = { reason: "user", detail: "stopped by its parent" };
 
-/** What removing a child stops and deletes with: the session's kernels, and its git writes, one at a time per repository. */
+/** What removing a child stops and deletes with: the session's kernels and background jobs, and its git writes, one at a time per repository. */
 export type ControlResources = { readonly kernels: KernelManager; readonly jobs: JobRunner; readonly git: GitWrites };
 
 /** What the control tools run on. */
