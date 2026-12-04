@@ -5,7 +5,7 @@
 // server's records and rows belonging to the address; an existing address refused unless replaced).
 
 import { execFile, execFileSync } from "node:child_process";
-import { closeSync, constants, openSync, writeSync } from "node:fs";
+import { closeSync, constants, openSync, statSync, writeSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -833,15 +833,20 @@ describe("export and import per address", () => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		const holder = app.host.get(Notes, { id: "p1" }, context);
 		let heldWhileExporting = false;
-		let ranWhileExporting = false;
+		// The lock is released once the archive is packed, before the export removes its staging folder: the worker may
+		// run in that gap, so a run is checked against the archive's size, not against the export's end.
+		let archiveWhenRunning: number | undefined;
 		while (!done) {
 			heldWhileExporting ||= status() === "starting";
-			ranWhileExporting ||= status() === "running";
+			if (status() === "running" && archiveWhenRunning === undefined) {
+				archiveWhenRunning = statSync(join(base, "p1.tar"), { throwIfNoEntry: false })?.size ?? -1;
+			}
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 		await exporting;
 		const ref = await holder;
-		expect([heldWhileExporting, ranWhileExporting]).toEqual([true, false]);
+		const packed = (await stat(join(base, "p1.tar"))).size;
+		expect([heldWhileExporting, archiveWhenRunning ?? packed]).toEqual([true, packed]);
 		expect(ref.text.value).toBe("one");
 		ref.release();
 		await app.close(context);

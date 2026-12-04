@@ -414,7 +414,8 @@ describe("current sets (slice 10 D11)", () => {
 });
 
 describe("installs through the component", () => {
-	it("clears the plugin's install mark and dirties it", async () => {
+	// Waits up to 5 s for the file watcher; the test's own time has to cover that and the build around it.
+	it("clears the plugin's install mark and dirties it", { timeout: 30_000 }, async () => {
 		const root = await tempRoot();
 		await itemPlugin(root, "a", "a1");
 		const tools = await tempRoot();
