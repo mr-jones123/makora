@@ -3,9 +3,10 @@
 import { homedir } from "node:os";
 import { defineExtension, section } from "@earendil-works/pi-durable";
 import { discoverContextFiles, renderContextFiles } from "./context-files.ts";
+import { INSTALL } from "./install.ts";
 import type { HomePaths } from "./paths.ts";
 import { type PstackConfig, renderPstackRoles } from "./pstack.ts";
-import { discoverSkills, renderSkills } from "./skills.ts";
+import { discoverSkills, renderSkillIndex, renderSkills } from "./skills.ts";
 
 const PREAMBLE = `You are makora, a coding agent harness for long-running tasks.
 
@@ -40,6 +41,7 @@ const PSTACK_ENTRY = "poteto-mode";
 export function makoraExtension(
 	paths: HomePaths,
 	pstack: () => PstackConfig,
+	proactive: () => boolean,
 	brief: (cwd: string) => Promise<string | undefined>,
 ) {
 	return defineExtension({
@@ -53,9 +55,12 @@ export function makoraExtension(
 			section("skills", (input) => {
 				if (input.env === undefined) return undefined;
 				const skills = discoverSkills({ cwd: input.env.cwd, makoraHome: paths.home, userHome: homedir() });
-				const listed = renderSkills(skills);
-				if (listed === undefined || !skills.some((skill) => skill.name === PSTACK_ENTRY)) return listed;
-				return `${listed}\n\n${renderPstackRoles(pstack())}`;
+				const parts = [
+					renderSkills(skills),
+					proactive() ? renderSkillIndex(skills, INSTALL.skills) : undefined,
+					skills.some((skill) => skill.name === PSTACK_ENTRY) ? renderPstackRoles(pstack()) : undefined,
+				].filter((part) => part !== undefined);
+				return parts.length === 0 ? undefined : parts.join("\n\n");
 			}),
 			section("memory_brief", (input) => (input.env === undefined ? undefined : brief(input.env.cwd))),
 		],

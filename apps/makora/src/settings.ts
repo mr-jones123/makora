@@ -33,6 +33,12 @@ export interface MakoraSettings {
 	readonly pstack?: PstackSettings;
 	/** Memory: the wiki's vault and folder, embeddings, and the dream budget. */
 	readonly memory?: MemorySettings;
+	readonly skills?: {
+		/** List makora's own user-invoked skills in the prompt for the model to use on its own; default true. */
+		readonly proactive?: boolean;
+		/** Open a message that asks for engineering work with the poteto-mode playbook that fits it; default true. */
+		readonly playbooks?: boolean;
+	};
 }
 
 /** The `memory` block of `settings.json`. */
@@ -83,6 +89,8 @@ export interface SettingsFile {
 	readonly snapshots: boolean;
 	readonly worktrees: { readonly review?: string; readonly write?: string };
 	readonly maxRunningAgents: number;
+	/** The skill choices in effect, defaults filled in. */
+	readonly skills: { readonly proactive: boolean; readonly playbooks: boolean };
 	readonly setupTimeoutMinutes: number;
 	/** The pstack choices in effect, defaults filled in. */
 	readonly pstack: PstackConfig;
@@ -155,6 +163,10 @@ export function openSettings(file: string): SettingsFile {
 		get worktrees() {
 			return current().worktrees ?? {};
 		},
+		get skills() {
+			const skills = current().skills ?? {};
+			return { proactive: skills.proactive ?? true, playbooks: skills.playbooks ?? true };
+		},
 		get maxRunningAgents() {
 			return current().agents?.maxRunning ?? DEFAULT_MAX_RUNNING;
 		},
@@ -217,7 +229,7 @@ type ParsedSettings = { readonly value: MakoraSettings; readonly warnings: reado
 // `settings.json` is user-edited: the trust boundary of settings.
 function parseSettings(raw: unknown): ParsedSettings {
 	if (typeof raw !== "object" || raw === null) return { value: {}, warnings: [] };
-	const { model, thinkingLevel, titleModel, snapshots, worktrees, agents, pstack, memory } = raw as Record<
+	const { model, thinkingLevel, titleModel, snapshots, worktrees, agents, pstack, memory, skills } = raw as Record<
 		string,
 		unknown
 	>;
@@ -242,6 +254,13 @@ function parseSettings(raw: unknown): ParsedSettings {
 	}
 	if (typeof agents === "object" && agents !== null) settings.agents = parseAgents(agents as Record<string, unknown>);
 	if (typeof memory === "object" && memory !== null) settings.memory = parseMemory(memory as Record<string, unknown>);
+	if (typeof skills === "object" && skills !== null) {
+		const { proactive, playbooks } = skills as Record<string, unknown>;
+		settings.skills = {
+			...(typeof proactive === "boolean" ? { proactive } : {}),
+			...(typeof playbooks === "boolean" ? { playbooks } : {}),
+		};
+	}
 	if (pstack === undefined) return { value: settings, warnings: [] };
 	const parsedPstack = parsePstack(pstack);
 	settings.pstack = parsedPstack.settings;

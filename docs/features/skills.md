@@ -15,7 +15,22 @@ Makora ships 69 skills in `apps/makora/skills`, generated from pinned upstream s
 | no-mistakes | `no-mistakes` | `kunchenguid/no-mistakes` |
 | Makora overlays | `makora-adapter` (maps Cursor terms to makora), `create-skill`, `review`, `verify-rules`, `session-quiz` (what `/quiz` runs; [quiz.md](quiz.md)), `stitch-fuzz` (fuzzing with STITCH++) | `apps/makora/skills-src` |
 
-Most pstack skills are user-invoked only (`disable-model-invocation: true`); 10 of the 69 are offered to the model.
+Most pstack skills are user-invoked only (`disable-model-invocation: true`): the model is not offered them by name.
+It still uses them, in two ways ported from Ultron (MIT):
+
+- **The index.** The prompt lists each of makora's own skills the model is not offered by name, one line with the
+  first sentence of its description, under "Use them on your own: when a task fits one, read it and follow it without
+  being asked, and say which in one line". The `principle-*` skills are one list of names. Skills in your own folders
+  (`~/.agents/skills`, `.agents/skills`, `~/.makora/skills`) are not indexed: they are offered as their frontmatter says.
+  `skills.proactive: false` leaves the index out.
+- **The playbook router.** A message you send that asks for engineering work opens its run with the poteto-mode
+  playbook that fits it, whole: keyword routes over your message pick Bug fix, Feature, Refactoring, Investigation,
+  Opening a PR, Babysit and others (first match wins). A question never opens a playbook that changes code; it falls to
+  Investigation. Of a long message only the first and last 40 words are read, where the request stands, not the paste.
+  A playbook is shown once per context, stored before your message (the TUI shows `playbook · Bug fix`), and never
+  copied into memory. `skills.playbooks: false` turns it off.
+
+`/skill:<name>` still runs any skill by hand.
 
 The sync extends the verify step of the bug-fix and feature playbooks: a change to a state machine, a retry or lock
 path, a race or a stateful API gets a TLA+ model checked failing then passing (`create-formal-verification-skill`),
