@@ -87,7 +87,8 @@ const mutate = (document: MutableDocument, choice: number, value: number): void 
 	}
 };
 
-it("converges across randomized prepared revisions", () => {
+// CPU-bound: 1.3 s on an idle machine, past vitest's default 5 s on a loaded one.
+it("converges across randomized prepared revisions", { timeout: 30_000 }, () => {
 	for (let seed = 1; seed <= 100; seed++) {
 		const rng = random(seed);
 		const initial: Document = {
