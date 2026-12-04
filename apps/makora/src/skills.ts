@@ -1,8 +1,9 @@
 // Skills: directories holding a SKILL.md, found in makora's bundled set, the user's and the project's skill folders.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import { INSTALL } from "./install.ts";
+import { tildify } from "./paths.ts";
 import { projectDirs } from "./project.ts";
 
 /** One discovered skill. */
@@ -83,6 +84,17 @@ export function renderSkills(skills: readonly Skill[]): string | undefined {
 		...rows,
 		"</available_skills>",
 	].join("\n");
+}
+
+/** The splash's warning when makora's skills hide skills the user installed under the same names; undefined when none do. */
+export function hiddenSkillsNote(skills: readonly Skill[]): string | undefined {
+	const hiding = skills.filter((skill) => skill.hides.length > 0);
+	const count = hiding.reduce((total, skill) => total + skill.hides.length, 0);
+	const [only] = hiding;
+	if (count === 0 || only === undefined) return undefined;
+	if (count === 1) return `makora's ${only.name} hides ${tildify(dirname(only.hides[0]!))}`;
+	const names = hiding.map((skill) => skill.name);
+	return `makora's skills hide ${count} of yours: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ", …" : ""}`;
 }
 
 /**

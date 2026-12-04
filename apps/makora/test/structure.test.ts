@@ -14,7 +14,7 @@ const TEST = join(APP, "test");
 
 const MAX_LINES = 700;
 const GRANDFATHERED: Readonly<Record<string, number>> = {
-	"src/tui/run.ts": 1002,
+	"src/tui/run.ts": 993,
 };
 
 function typescriptFiles(dir: string): string[] {

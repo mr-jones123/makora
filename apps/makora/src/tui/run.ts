@@ -1,7 +1,6 @@
 // The TUI's composition root: builds layout A, the agents view and the diff view, opens sessions, and routes keys and
 // commands.
 import { homedir } from "node:os";
-import { dirname } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ConversationId, ModelRef, UserInput } from "@earendil-works/pi-durable";
@@ -31,7 +30,7 @@ import { tildify } from "../paths.ts";
 import { gitBranch } from "../project.ts";
 import { type MakoraSession, type OpenOptions, openEphemeralSession, openSession, type WhenBusy } from "../session.ts";
 import { createSession, latestSession, listSessions, readSession, type SessionMeta } from "../sessions.ts";
-import { discoverSkills, type Skill } from "../skills.ts";
+import { discoverSkills, hiddenSkillsNote, type Skill } from "../skills.ts";
 import { type AccountLabel, accountLabel } from "./account-label.ts";
 import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, stopRow } from "./agent-actions.ts";
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
@@ -185,7 +184,7 @@ class MakoraTui implements CommandHost {
 			this.#splashEntry({
 				kind: "full",
 				hint: () => this.#splashHint(),
-				note: () => this.#hiddenSkillsNote(),
+				note: () => hiddenSkillsNote(this.#skills),
 			}),
 			this.#splashEntry({ kind: "compact" }),
 			rule(),
@@ -986,17 +985,6 @@ class MakoraTui implements CommandHost {
 		];
 		// Kept narrower than the wordmark so it never widens the side-by-side splash.
 		return hints.join("   ");
-	}
-
-	/** Warns when bundled skills hide skills the user installed under the same names; undefined when none do. */
-	#hiddenSkillsNote(): string | undefined {
-		const hiding = this.#skills.filter((skill) => skill.hides.length > 0);
-		const count = hiding.reduce((total, skill) => total + skill.hides.length, 0);
-		if (count === 0) return undefined;
-		const [only] = hiding;
-		if (count === 1 && only !== undefined) return `makora's ${only.name} hides ${tildify(dirname(only.hides[0]!))}`;
-		const names = hiding.map((skill) => skill.name);
-		return `makora's skills hide ${count} of yours: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ", …" : ""}`;
 	}
 }
 
