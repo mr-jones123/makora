@@ -210,6 +210,12 @@ describe("the dreamer's input", () => {
 		assert.equal(shouldEscalate({ distinct: 0.99, updates: 0.01 }), false);
 		assert.equal(shouldEscalate(undefined), false, "a dreamer without odds never escalates");
 		assert.equal(relationOdds([{ token: '{"reason": "x"}' }]), undefined);
+		// Ollama's output is wire input: an alternative without a number for its logprob is left out, not a crash.
+		const broken = [
+			...tokens.slice(0, 4),
+			{ token: "up", top_logprobs: [{ token: "up" }, { token: "ref", logprob: -1 }] },
+		];
+		assert.deepEqual(relationOdds(broken as never), { refines: Math.exp(-1) });
 	});
 
 	it("parses a label, fenced or bare, and calls anything else unparsed", () => {

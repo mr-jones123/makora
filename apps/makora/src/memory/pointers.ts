@@ -17,8 +17,12 @@ export function sessionPointers(home: string, enabled: () => boolean): Pointers 
 		if (!enabled() || files.length === 0 || !existsSync(memoryPath(home))) return [];
 		const seen = shown.get(conversation) ?? new Set<number>();
 		shown.set(conversation, seen);
-		const fresh = (await anchoredClaims(home, cwd, files)).filter((each) => !seen.has(each.claim.id));
-		for (const each of fresh) seen.add(each.claim.id);
+		const fresh: { readonly claim: ClaimRow; readonly path: string }[] = [];
+		for (const each of await anchoredClaims(home, cwd, files)) {
+			if (seen.has(each.claim.id)) continue;
+			seen.add(each.claim.id);
+			fresh.push(each);
+		}
 		return fresh.map(
 			({ claim, path }) =>
 				`[memory] #${claim.id} (${claim.kind}) is about ${path}: ${claim.statement} Check it still holds after this change.`,

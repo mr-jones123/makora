@@ -44,7 +44,11 @@ export function sessionBriefs(home: string): (cwd: string) => Promise<Brief | un
 	return (cwd) => {
 		let brief = briefs.get(cwd);
 		if (brief === undefined) {
-			brief = readBrief(home, cwd);
+			// A brief that could not be read (a store another process holds) is read again next time, not kept as failed.
+			brief = readBrief(home, cwd).catch((error: unknown) => {
+				briefs.delete(cwd);
+				throw error;
+			});
 			briefs.set(cwd, brief);
 		}
 		return brief;

@@ -81,7 +81,9 @@ async function nearClaims(
 			FROM claims c JOIN claims_vec v ON v.claim = c.id WHERE ${LIVE} ORDER BY similarity DESC, c.id LIMIT ?`,
 		)
 		.all(vectorBytes(result.vectors[0]!), project.id, MAX_CLAIMS * 4) as { id: number; similarity: number }[];
-	return rows.filter((row) => row.similarity >= MIN_SIMILARITY).flatMap((row) => byId(store, row.id));
+	return rows
+		.filter((row) => row.similarity >= MIN_SIMILARITY)
+		.flatMap((row) => selectClaims(store.db, "c.id = ?", row.id));
 }
 
 // Claims sharing at least two of the message's meaningful words, most shared first.
@@ -103,10 +105,6 @@ function wordedClaims(store: MemoryStore, project: Project, message: string): Cl
 		.filter((each) => each.shared >= MIN_SHARED_WORDS)
 		.sort((a, b) => b.shared - a.shared || ids.indexOf(a.claim.id) - ids.indexOf(b.claim.id))
 		.map((each) => each.claim);
-}
-
-function byId(store: MemoryStore, id: number): ClaimRow[] {
-	return selectClaims(store.db, "c.id = ?", id);
 }
 
 // Words that say little about a topic: they match nearly every claim.

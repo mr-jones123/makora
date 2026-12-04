@@ -132,7 +132,7 @@ export function relationOdds(tokens: readonly TokenOdds[]): RelationOdds | undef
 	for (const token of tokens) {
 		if (/"relation"\s*:\s*"$/.test(text)) {
 			const odds: Partial<Record<Relation, number>> = {};
-			for (const alternative of token.top_logprobs ?? [{ token: token.token, logprob: 0 }]) {
+			for (const alternative of (token.top_logprobs ?? [{ token: token.token, logprob: 0 }]).filter(isAlternative)) {
 				const start = alternative.token.trim().toLowerCase();
 				const matching = RELATION_LIST.filter((relation) => start !== "" && relation.startsWith(start));
 				if (matching.length === 1) odds[matching[0]!] = (odds[matching[0]!] ?? 0) + Math.exp(alternative.logprob);
@@ -216,6 +216,12 @@ export function registryLabeler(models: MutableModels, model: Model<Api>): Label
 		if (reply.stopReason === "error") throw new Error(`${model.id} failed: ${reply.errorMessage ?? "error"}`);
 		return { text: contentText(reply.content), usage };
 	};
+}
+
+// Ollama's logprobs are wire input: an alternative without its token and logprob is left out.
+function isAlternative(value: unknown): value is { readonly token: string; readonly logprob: number } {
+	const { token, logprob } = (value ?? {}) as { token?: unknown; logprob?: unknown };
+	return typeof token === "string" && typeof logprob === "number";
 }
 
 // Ollama's logprobs are wire input: a token without its text is left out.

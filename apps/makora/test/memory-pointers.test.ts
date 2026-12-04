@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type MakoraApp, openApp } from "../src/app.ts";
+import { sessionPointers } from "../src/memory/pointers.ts";
 import { projectOf } from "../src/memory/project.ts";
 import { saveClaim } from "../src/memory/save.ts";
 import { memoryPath, openMemory } from "../src/memory/store.ts";
@@ -63,6 +64,17 @@ describe("pointers to claims about changed files", () => {
 		assert.ok(!(await cell(session, 'await edit("cache.ts", "1", "2")')).includes("[memory]"), "named once");
 		assert.ok(!(await cell(session, 'await write("other.ts", "x\\n")')).includes("[memory]"));
 		await session.close();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	it("names a claim about two files a cell wrote once", async () => {
+		const { root, repo, app, claim } = await place();
+		const store = openMemory(memoryPath(app.paths.home));
+		store.db.prepare(`INSERT INTO anchors (claim, path, "commit") VALUES (?, 'cache-files.ts', 'HEAD')`).run(claim);
+		store.close();
+		const pointers = sessionPointers(app.paths.home, () => true);
+		const lines = await pointers(repo, [join(repo, "cache.ts"), join(repo, "cache-files.ts")], 1 as never);
+		assert.equal(lines.length, 1);
 		rmSync(root, { recursive: true, force: true });
 	});
 

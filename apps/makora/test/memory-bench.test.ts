@@ -25,13 +25,14 @@ describe("the dreamer bench", () => {
 			JSON.stringify({ messages: [] }),
 			"",
 			example("pair 2", "updates"),
+			"null",
 		].join("\n");
 		assert.deepEqual(readBenchPairs(text), {
 			pairs: [
 				{ message: "pair 1", gold: "same" },
 				{ message: "pair 2", gold: "updates" },
 			],
-			skipped: [2, 3],
+			skipped: [2, 3, 6],
 		});
 	});
 

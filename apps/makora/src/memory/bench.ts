@@ -1,7 +1,7 @@
 // The dreamer bench: labelled pairs, in the chat format the dreamer was trained on, run through the configured dreamer
 // and, when asked, the stronger model a pair escalates to; reported as agreement, macro-F1, recall per relation, and
 // how many real changes escalation catches. It shows what `memory.escalate` buys before a dream spends on it.
-import { type Labeler, parseLabel, type Relation, shouldEscalate } from "./dreamer.ts";
+import { ESCALATE_AT, type Labeler, parseLabel, type Relation, shouldEscalate } from "./dreamer.ts";
 
 /** One labelled pair: the message the dreamer is shown, and the relation it should answer. */
 export type BenchPair = { readonly message: string; readonly gold: Relation };
@@ -39,6 +39,7 @@ function benchPair(line: string): BenchPair | undefined {
 	} catch {
 		return undefined;
 	}
+	if (typeof example !== "object" || example === null) return undefined;
 	const messages = (example as { messages?: unknown }).messages;
 	if (!Array.isArray(messages)) return undefined;
 	const text = (role: string) => {
@@ -96,7 +97,7 @@ export function benchReport(
 	const lines = [
 		`${names.dreamer} on ${rows.length} pairs: ${scores(rows, (row) => row.dreamer)}`,
 		`  recall: ${recalls(rows, (row) => row.dreamer)}`,
-		`Escalation at P(updates) + P(contradicts) >= 0.02: ${flagged.length} pairs (${percent(flagged.length, rows.length)}), holding ${changes.filter((row) => row.escalated).length} of ${changes.length} real changes`,
+		`Escalation at P(updates) + P(contradicts) >= ${ESCALATE_AT}: ${flagged.length} pairs (${percent(flagged.length, rows.length)}), holding ${changes.filter((row) => row.escalated).length} of ${changes.length} real changes`,
 	];
 	if (names.judge !== undefined) {
 		lines.push(
