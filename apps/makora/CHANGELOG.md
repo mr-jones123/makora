@@ -2,6 +2,20 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs` in the release PR; do not edit by hand.
 
+## [0.7.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.7.0) - 2026-12-04
+
+### Features
+
+- **makora:** TLA+ and STITCH++ steps in the bug-fix and feature playbooks ([594ab41](https://github.com/mr-jones123/makora/commit/594ab41fcec217c10628cb0fc7bbba1af7618601))
+- **makora:** report a stored session with makora usage ([39eb6c2](https://github.com/mr-jones123/makora/commit/39eb6c211865342c6d5d42a996ee6da7fcf1f295))
+- **makora:** checked subagent verdicts, host checks and retries ([7796631](https://github.com/mr-jones123/makora/commit/7796631f23240549915f69b342294d8744e876c0))
+- **makora:** Loki checks, secret masking and background jobs in the REPL ([802ef83](https://github.com/mr-jones123/makora/commit/802ef83cd3660efd1f748e9a834092cb0f389ad2))
+
+### Fixes
+
+- **makora:** clean up the bash-row script's temp folder ([6e7f334](https://github.com/mr-jones123/makora/commit/6e7f33478832042e48c4216156c7b03cc4a8777e))
+- **makora:** stop the background jobs of a stopped or removed child ([0461992](https://github.com/mr-jones123/makora/commit/0461992682f1381248e03b1cbc1d79e1a578fb40))
+
 ## [0.6.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.6.0) - 2026-12-01
 
 ### Features
