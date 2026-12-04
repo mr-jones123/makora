@@ -27,6 +27,7 @@ import type { SetupPolicy, SetupRequest } from "./agents/worktree.ts";
 import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.ts";
 import { makoraExtension } from "./extension.ts";
 import { GitWrites } from "./git/writes.ts";
+import { INSTALL } from "./install.ts";
 import { KernelManager } from "./kernel/manager.ts";
 import { type Brief, sessionBriefs } from "./memory/brief.ts";
 import { autoDreamCommand } from "./memory/commands.ts";
@@ -37,6 +38,7 @@ import { RECALL_ENTRY, type RecallData, recallClaims, recallText } from "./memor
 import { memoryPath, openMemory } from "./memory/store.ts";
 import { createMemoryTool } from "./memory/tool.ts";
 import { openInBrowser } from "./open.ts";
+import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc } from "./repl/jobs.ts";
@@ -191,6 +193,7 @@ async function open(
 			makoraExtension(
 				app.paths,
 				() => app.settings.pstack,
+				() => app.settings.skills.proactive,
 				async (cwd) => (await briefs(cwd))?.text,
 			),
 		);
@@ -344,8 +347,11 @@ async function open(
 							return undefined;
 						})
 					: undefined;
-				// The recall first, then the message: a commit admits one submission, and a recall a crash leaves without its
-				// message only shows claims.
+				const playbook = app.settings.skills.playbooks
+					? playbookEntry(text, PLAYBOOKS, await shownPlaybooks(conversation, submitContext), Date.now())
+					: undefined;
+				// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
+				if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
 				if (recall !== undefined) await conversation.submit({ type: "write", entry: recall }, submitContext);
 				submission = await conversation.submit({ type: "input", content: input, whenBusy }, submitContext);
 			} else {
@@ -437,6 +443,20 @@ function jobStore(harness: Harness): JobStore {
 				(record) => record.state.kind === "running",
 			),
 	};
+}
+
+// poteto-mode's playbooks, which the router opens a message with.
+const PLAYBOOKS = join(INSTALL.skills, "poteto-mode", "playbooks");
+
+/** The playbooks `conversation` was shown since its last compaction: one is shown once per context. */
+async function shownPlaybooks(conversation: Conversation, context: Context): Promise<Set<string>> {
+	const shown = new Set<string>();
+	const page = await conversation.entries({ order: "descending" }, 500, undefined, context);
+	for (const entry of page.items) {
+		if (entry.kind === "pi.compaction") break;
+		if (entry.kind === PLAYBOOK_ENTRY) shown.add((entry.data as PlaybookData).playbook);
+	}
+	return shown;
 }
 
 /**

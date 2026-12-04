@@ -1,7 +1,6 @@
 // The TUI's composition root: builds layout A, the agents view and the diff view, opens sessions, and routes keys and
 // commands.
 import { homedir } from "node:os";
-import { dirname } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ConversationId, ModelRef, UserInput } from "@earendil-works/pi-durable";
@@ -25,12 +24,13 @@ import type { SessionChoice } from "../cli-args.ts";
 import { ensureForkFiles } from "../fork.ts";
 import { filesSince, openRepo } from "../git/repo.ts";
 import { imageModel, prepareImage } from "../images.ts";
+import { INSTALL, versionLabel } from "../install.ts";
 import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { gitBranch } from "../project.ts";
 import { type MakoraSession, type OpenOptions, openEphemeralSession, openSession, type WhenBusy } from "../session.ts";
 import { createSession, latestSession, listSessions, readSession, type SessionMeta } from "../sessions.ts";
-import { discoverSkills, type Skill } from "../skills.ts";
+import { discoverSkills, hiddenSkillsNote, type Skill } from "../skills.ts";
 import { type AccountLabel, accountLabel } from "./account-label.ts";
 import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, stopRow } from "./agent-actions.ts";
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
@@ -154,7 +154,7 @@ class MakoraTui implements CommandHost {
 		});
 		this.dialogs = new Dialogs(this.#tui);
 		this.#editor = new RoundedEditor(this.#tui, editorTheme, { paddingX: 1 });
-		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(this.#skills), options.cwd));
+		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), options.cwd));
 		this.#editor.onSubmit = (text) => this.#submitted(text, "followUp");
 		this.#transcript = new TranscriptView(() => ({
 			rows: this.#feed?.state.rows ?? [],
@@ -184,7 +184,7 @@ class MakoraTui implements CommandHost {
 			this.#splashEntry({
 				kind: "full",
 				hint: () => this.#splashHint(),
-				note: () => this.#hiddenSkillsNote(),
+				note: () => hiddenSkillsNote(this.#skills),
 			}),
 			this.#splashEntry({ kind: "compact" }),
 			rule(),
@@ -605,7 +605,7 @@ class MakoraTui implements CommandHost {
 		this.#unsubscribeFeed = feed.onChange(() => this.#tui.requestRender());
 		const { cwd } = feed.state;
 		this.#branch = gitBranch(cwd);
-		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(this.#skills), cwd));
+		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), cwd));
 		this.#scroll.scrollToEnd();
 		this.#countWorktrees(feed.session);
 		this.#tui.requestRender();
@@ -878,6 +878,7 @@ class MakoraTui implements CommandHost {
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,
 				elapsedMs: feed === undefined ? 0 : Date.now() - feed.session.meta.createdAt,
+				version: versionLabel(INSTALL.build),
 			},
 			width,
 		);
@@ -984,16 +985,6 @@ class MakoraTui implements CommandHost {
 		];
 		// Kept narrower than the wordmark so it never widens the side-by-side splash.
 		return hints.join("   ");
-	}
-
-	/** Warns when bundled skills hide skills the user installed under the same names; undefined when none do. */
-	#hiddenSkillsNote(): string | undefined {
-		const hiding = this.#skills.filter((skill) => skill.hides.length > 0);
-		const count = hiding.reduce((total, skill) => total + skill.hides.length, 0);
-		if (count === 0) return undefined;
-		const [only] = hiding;
-		if (count === 1 && only !== undefined) return `makora's ${only.name} hides ${tildify(dirname(only.hides[0]!))}`;
-		return `makora's skills hide ${count} of yours · /skill: lists them`;
 	}
 }
 

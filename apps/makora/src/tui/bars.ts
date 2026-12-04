@@ -43,13 +43,16 @@ export interface TopBar {
 	readonly cwd: string;
 	readonly costUsd: number;
 	readonly elapsedMs: number;
+	/** The running makora's version, such as `0.8.0` or `0.8.0+dev`. */
+	readonly version: string;
 }
 
-/** `makora · [viewing … · ]<title> · <cwd>` with `$<cost> · <elapsed>` on the right. */
+/** `makora <version> · [viewing … · ]<title> · <cwd>` with `$<cost> · <elapsed>` on the right. */
 export function topBar(bar: TopBar, width: number): string {
 	const viewing = bar.viewing === undefined ? "" : theme.dim(" · ") + theme.bold(theme.warning(bar.viewing));
 	const title = bar.title ? ` · ${bar.title}` : "";
-	const left = `${theme.bold(theme.accent("makora"))}${viewing}${theme.muted(`${title} · ${bar.cwd}`)}`;
+	const name = `${theme.bold(theme.accent("makora"))} ${theme.muted(bar.version)}`;
+	const left = `${name}${viewing}${theme.muted(`${title} · ${bar.cwd}`)}`;
 	return spread(left, theme.muted(`${formatCost(bar.costUsd)} · ${formatElapsed(bar.elapsedMs)}`), width);
 }
 

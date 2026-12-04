@@ -1,8 +1,9 @@
 // Skills: directories holding a SKILL.md, found in makora's bundled set, the user's and the project's skill folders.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import { INSTALL } from "./install.ts";
+import { tildify } from "./paths.ts";
 import { projectDirs } from "./project.ts";
 
 /** One discovered skill. */
@@ -83,6 +84,46 @@ export function renderSkills(skills: readonly Skill[]): string | undefined {
 		...rows,
 		"</available_skills>",
 	].join("\n");
+}
+
+/** The splash's warning when makora's skills hide skills the user installed under the same names; undefined when none do. */
+export function hiddenSkillsNote(skills: readonly Skill[]): string | undefined {
+	const hiding = skills.filter((skill) => skill.hides.length > 0);
+	const count = hiding.reduce((total, skill) => total + skill.hides.length, 0);
+	const [only] = hiding;
+	if (count === 0 || only === undefined) return undefined;
+	if (count === 1) return `makora's ${only.name} hides ${tildify(dirname(only.hides[0]!))}`;
+	const names = hiding.map((skill) => skill.name);
+	return `makora's skills hide ${count} of yours: ${names.slice(0, 2).join(", ")}${names.length > 2 ? ", …" : ""}`;
+}
+
+/**
+ * The index of makora's own skills the model is not offered by name (`disable-model-invocation`), as a prompt section:
+ * one line each with the first sentence of its description, the `principle-*` ones as one list of names; undefined when
+ * there are none. Only skills under `bundled`: the user's own skills are offered as their frontmatter says.
+ */
+export function renderSkillIndex(skills: readonly Skill[], bundled: string): string | undefined {
+	const own = skills.filter((skill) => !skill.modelInvocable && skill.path.startsWith(join(bundled, "/")));
+	const principles = own.filter((skill) => skill.name.startsWith("principle-")).map((skill) => skill.name.slice(10));
+	const listed = own.filter((skill) => !skill.name.startsWith("principle-"));
+	if (listed.length === 0 && principles.length === 0) return undefined;
+	return [
+		`Makora's own skills in ${bundled} (<name>/SKILL.md). Use them on your own: when a task fits one, read it and follow it without being asked, and say which in one line.`,
+		...listed.map((skill) => `- ${skill.name}: ${firstSentence(skill.description, INDEX_CHARS)}`),
+		...(principles.length === 0
+			? []
+			: [`pstack principles (principle-<name>/SKILL.md): ${principles.sort().join(", ")}`]),
+	].join("\n");
+}
+
+// A line of the index says what a skill is for; its SKILL.md says the rest.
+const INDEX_CHARS = 80;
+
+function firstSentence(text: string, max: number): string {
+	const flat = text.replace(/\s+/g, " ").trim();
+	const end = flat.indexOf(". ");
+	const sentence = end === -1 ? flat : flat.slice(0, end + 1);
+	return sentence.length <= max ? sentence : `${sentence.slice(0, max - 1).trimEnd()}…`;
 }
 
 /** The user message that runs `skill`: its instructions in a `<skill>` block, then `args` when there are any. */

@@ -10,6 +10,7 @@ import {
 } from "./agents/prompts.ts";
 import { describeImage } from "./images.ts";
 import { RECALL_ENTRY, type RecallData } from "./memory/recall.ts";
+import { PLAYBOOK_ENTRY, type PlaybookData } from "./playbook-route.ts";
 import { type LiveBashCall, pythonDetails } from "./repl/details.ts";
 import { JOB_RESULT_ENTRY } from "./repl/jobs.ts";
 import type { NestedCell, ToolCell, ToolCellStatus } from "./tool-cell.ts";
@@ -183,6 +184,12 @@ function entryRows(
 			// Written by `send`.
 			const data = entry.data as AgentMessageData;
 			return [{ kind: "agent", key, title: `message from ${data.from} (${data.relationship})`, text: data.text }];
+		}
+		case PLAYBOOK_ENTRY: {
+			// Written by the session before a user message: the playbook the router picked for it.
+			const data = entry.data as PlaybookData;
+			const text = `The model reads poteto-mode's ${data.title} playbook before this message. skills.playbooks: false turns it off.`;
+			return [{ kind: "agent", key, title: `playbook · ${data.title}`, text }];
 		}
 		case RECALL_ENTRY: {
 			// Written by the session before a user message: the claims of earlier sessions that bear on it.

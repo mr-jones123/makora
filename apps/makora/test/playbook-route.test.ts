@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { openApp } from "../src/app.ts";
+import { INSTALL } from "../src/install.ts";
+import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry, routePlaybook } from "../src/playbook-route.ts";
+import { openSession } from "../src/session.ts";
+import { createSession } from "../src/sessions.ts";
+import { discoverSkills, renderSkillIndex } from "../src/skills.ts";
+
+const context = BACKGROUND_CONTEXT;
+const PLAYBOOKS = join(INSTALL.skills, "poteto-mode", "playbooks");
+const route = (text: string) => routePlaybook(text)?.file;
+
+describe("routing a message to a playbook", () => {
+	it("picks the first route the request matches", () => {
+		assert.equal(route("the parser crashes on an empty file, fix it"), "bug-fix");
+		assert.equal(route("add a --json flag to makora usage please"), "feature");
+		assert.equal(route("refactor the anchor into smaller modules"), "refactoring");
+		assert.equal(route("open a pr for this branch now"), "opening-a-pr");
+		assert.equal(route("babysit the PR until it is green"), "babysit");
+		assert.equal(route("the dashboard got slow after the last change"), "perf-issue");
+	});
+
+	it("sends a question to Investigation, never to a playbook that changes code", () => {
+		assert.equal(route("why does the anchor keep its slot after a retry?"), "investigation");
+		assert.equal(route("how does recall pick its claims"), "investigation");
+		assert.equal(route("is the bug fixed on main?"), "investigation");
+		assert.equal(route("how do I fix the failing test"), "bug-fix", "a question about a fix asks for the fix");
+		assert.equal(route("lets add a flag for this?"), "feature", "an opening request wins over the question mark");
+	});
+
+	it("reads none for a command, a short remark, or a document to write", () => {
+		assert.equal(route("/skill:how anchor"), undefined);
+		assert.equal(route("thanks"), undefined);
+		assert.equal(route("looks good"), undefined);
+		assert.notEqual(route("make it a slides deck for the team about the release"), "feature");
+	});
+
+	it("reads only the edges of a long message, where the request stands", () => {
+		const paste = Array.from({ length: 200 }, () => "the build fails with a crash").join(" ");
+		assert.equal(route(`summarize this log for me:\n${paste}\nwhat does it say overall?`), "investigation");
+		assert.equal(route(`please add retries to the uploader. ${"word ".repeat(200)} thanks`), "feature");
+	});
+
+	it("opens the run with the playbook whole, once per context", () => {
+		const entry = playbookEntry("the parser crashes on an empty file, fix it", PLAYBOOKS, new Set(), 1)!;
+		assert.equal(entry.kind, PLAYBOOK_ENTRY);
+		assert.deepEqual(entry.data, { playbook: "bug-fix", title: "Bug fix" });
+		const text = (entry.model![0] as { content: string }).content;
+		assert.match(text, /^\[playbook\] This request reads as a Bug fix\. Follow poteto-mode's Bug fix playbook/);
+		assert.match(text, /### Bug fix/);
+		assert.equal(playbookEntry("fix the crash in the parser please", PLAYBOOKS, new Set(["bug-fix"]), 1), undefined);
+	});
+});
+
+describe("the index of makora's own skills", () => {
+	it("lists the bundled skills the model is not offered by name, and none of the user's", () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-index-")));
+		const user = join(root, "user", ".agents", "skills", "mine");
+		mkdirSync(user, { recursive: true });
+		writeFileSync(
+			join(user, "SKILL.md"),
+			"---\nname: mine\ndescription: Mine. More.\ndisable-model-invocation: true\n---\nx\n",
+		);
+		const skills = discoverSkills({ cwd: root, makoraHome: join(root, "home"), userHome: join(root, "user") });
+		const index = renderSkillIndex(skills, INSTALL.skills)!;
+		rmSync(root, { recursive: true, force: true });
+		assert.match(index, /^Makora's own skills in .*Use them on your own/);
+		assert.match(index, /\n- how: /);
+		assert.match(index, /\npstack principles \(principle-<name>\/SKILL\.md\): .*prove-it-works/);
+		assert.doesNotMatch(index, /- mine:/);
+		assert.doesNotMatch(index, /- principle-/);
+		for (const line of index.split("\n").filter((each) => each.startsWith("- "))) {
+			assert.ok(line.length <= 2 + 64 + 2 + 80, line);
+		}
+	});
+});
+
+describe("the router in a session", () => {
+	it("places the playbook before the message once per context, and none with skills.playbooks off", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-router-")));
+		const repo = join(root, "repo");
+		mkdirSync(repo);
+		execFileSync("git", ["init", "-q"], { cwd: repo });
+		const app = openApp(join(root, "home"), true);
+		const session = await openSession(app, createSession(app.paths.sessions, repo), {}, context);
+		for (const text of ["the parser crashes on an empty file, fix it", "the parser still crashes, fix it again"]) {
+			await (await session.submit(session.root, text, context))?.wait(context);
+		}
+		const kinds = (await session.root.entries({ order: "ascending" }, 50, undefined, context)).items;
+		const at = kinds.findIndex((entry) => entry.kind === PLAYBOOK_ENTRY);
+		assert.equal(kinds[at + 1]?.kind, "pi.user");
+		assert.deepEqual(
+			kinds.filter((entry) => entry.kind === PLAYBOOK_ENTRY).map((entry) => (entry.data as PlaybookData).playbook),
+			["bug-fix"],
+		);
+		await session.close();
+		writeFileSync(join(app.paths.home, "settings.json"), JSON.stringify({ skills: { playbooks: false } }));
+		const quiet = openApp(app.paths.home, true);
+		const off = await openSession(quiet, createSession(quiet.paths.sessions, repo), {}, context);
+		await (await off.submit(off.root, "the parser crashes on an empty file, fix it", context))?.wait(context);
+		const entries = (await off.root.entries({}, 50, undefined, context)).items;
+		assert.equal(entries.filter((entry) => entry.kind === PLAYBOOK_ENTRY).length, 0);
+		await off.close();
+		rmSync(root, { recursive: true, force: true });
+	});
+});

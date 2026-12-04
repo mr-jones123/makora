@@ -382,3 +382,11 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   `packages/env/daemon` has a `Cargo.toml`; ruff over `apps/p2`'s unformatted Python), so every PR failed once the base
   had `.loki/loki.json`. Its findings are warnings now. Gating on `loki hook --file` over the PR's changed files is the
   next step; it also refuses a change to `.loki/loki.json`, which a policy change needs a way around.
+- **Skills by need, not by command (2026-12-04).** makora's own user-invoked skills are indexed in the prompt for the
+  model to use on its own, and a keyword router opens a message that asks for engineering work with the poteto-mode
+  playbook that fits it, once per context. Both from Ultron: a model followed a playbook it was shown before acting, not
+  one it was pointed at. The user's own skill folders are not indexed, so the prompt holds only makora's skills; both are
+  on by default (`skills.proactive`, `skills.playbooks`).
+- **Skills leave the slash menu (2026-12-04).** Overrides the entry that had the `/skill:` autocomplete report hidden
+  skills: the menu lists makora's commands only, since the model picks skills by need (the skill index and the playbook
+  router). `/skill:<name>` typed in full still runs one, and the splash names hidden skills.

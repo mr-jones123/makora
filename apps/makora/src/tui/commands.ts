@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -124,24 +124,12 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 // where makora keeps those choices.
 const SKILL_COMMANDS: Readonly<Record<string, string>> = { "setup-pstack": "pstack" };
 
-/** The commands and `skill:<name>` entries for the editor's autocomplete. */
-export function slashCommands(skills: readonly Skill[]): SlashCommand[] {
-	return [
-		...Object.entries(COMMANDS).map(([name, command]) => ({ name, description: command.description })),
-		...skills.map((skill) => {
-			const command = SKILL_COMMANDS[skill.name];
-			const description =
-				command === undefined ? skill.description : `Opens /${command}: ${COMMANDS[command]!.description}`;
-			return {
-				name: `skill:${skill.name}`,
-				description:
-					skill.hides.length === 0
-						? description
-						: `(hides ${skill.hides.map((path) => tildify(dirname(path))).join(", ")}) ${description}`,
-				argumentHint: "[args]",
-			};
-		}),
-	];
+/**
+ * The commands for the editor's autocomplete. Skills are not listed: the model picks them by need (the prompt's skill
+ * index and the playbook router), and `/skill:<name>` typed in full still runs one.
+ */
+export function slashCommands(): SlashCommand[] {
+	return Object.entries(COMMANDS).map(([name, command]) => ({ name, description: command.description }));
 }
 
 /** Run the slash command in `text` (starting with `/`). */

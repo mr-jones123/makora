@@ -1004,8 +1004,8 @@ forEachCodec(() => {
 			await transported();
 			expect(counts()["chord.link.inflates"]).toBeUndefined();
 			peer.send({ kind: "event", events: [{ hold, member: PLAYER.events.paddle!, at: 1, value: deflated(2) }] });
-			// The web inflate takes a few turns of its own.
-			for (let turn = 0; turn < 50 && seen.length === 0; turn++) await transported();
+			// The web inflate ends on libuv's thread pool, after any number of turns: wait for its outcome, not for turns.
+			await vi.waitFor(() => expect(seen).toEqual([2]));
 			await transported();
 			expect(seen).toEqual([2]);
 			expect(counts()["chord.link.inflates"]).toBe(1);
@@ -1059,6 +1059,8 @@ forEachCodec(() => {
 						new TransformStream<Uint8Array, Uint8Array>({
 							async transform(chunk, controller) {
 								await gate.promise;
+								// The real inflate runs on libuv's thread pool and ends after any number of turns; a timer makes it late.
+								await new Promise((resolve) => setTimeout(resolve, 20));
 								controller.enqueue(chunk);
 							},
 						}),
@@ -1076,7 +1078,7 @@ forEachCodec(() => {
 				for (let turn = 0; turn < 5; turn++) await transported();
 				expect(eventAcks(peer)).toEqual([]);
 				gate.resolve();
-				for (let turn = 0; turn < 5 && seen.length === 0; turn++) await transported();
+				await vi.waitFor(() => expect(seen).toEqual([1]));
 				await transported();
 				expect(seen).toEqual([1]);
 				expect(eventAcks(peer)).toEqual([1]);

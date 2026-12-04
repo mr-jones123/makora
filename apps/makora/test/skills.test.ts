@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { discoverSkills, readSkillBody, renderSkills, type SkillRoots } from "../src/skills.ts";
+import {
+	discoverSkills,
+	hiddenSkillsNote,
+	readSkillBody,
+	renderSkills,
+	type Skill,
+	type SkillRoots,
+} from "../src/skills.ts";
 
 function skill(dir: string, folder: string, frontmatter: string, body = "Body text."): void {
 	mkdirSync(join(dir, folder), { recursive: true });
@@ -99,5 +106,34 @@ describe("skill discovery", () => {
 		assert.match(section, /read/);
 		assert.equal(readSkillBody(skills.find((s) => s.name === "shown")!), "# Steps\n\nDo it.");
 		assert.equal(renderSkills(skills.filter((s) => !s.modelInvocable)), undefined);
+	});
+});
+
+describe("the hidden-skills note", () => {
+	const hiding = (name: string, ...hides: string[]): Skill => ({
+		name,
+		description: "",
+		path: `/bundled/${name}/SKILL.md`,
+		modelInvocable: false,
+		hides: hides.map((dir) => `${dir}/${name}/SKILL.md`),
+	});
+
+	it("names the one folder a single hidden skill lives in, and the skills when several are hidden", () => {
+		assert.equal(hiddenSkillsNote([hiding("how")]), undefined);
+		assert.equal(
+			hiddenSkillsNote([hiding("teach", "/u/.agents/skills")]),
+			"makora's teach hides /u/.agents/skills/teach",
+		);
+		assert.equal(
+			hiddenSkillsNote([
+				hiding("how", "/u/.agents/skills", "/p/.agents/skills"),
+				hiding("teach", "/u/.agents/skills"),
+			]),
+			"makora's skills hide 3 of yours: how, teach",
+		);
+		assert.equal(
+			hiddenSkillsNote(["a", "b", "c"].map((name) => hiding(name, "/u/.agents/skills"))),
+			"makora's skills hide 3 of yours: a, b, …",
+		);
 	});
 });

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import type { ConversationRecord, Cursor, EntryRecord, Page } from "@earendil-works/pi-durable";
+import { PLAYBOOK_ENTRY } from "../playbook-route.ts";
 import { SecretMasker } from "../repl/secrets.ts";
 import { readSessionSnapshot, scanAll } from "../session-snapshot.ts";
 import { type SessionMeta, sessionDatabase } from "../sessions.ts";
@@ -109,9 +110,9 @@ async function conversationEpisodes(
 	page: (cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>,
 ): Promise<EpisodeDraft[]> {
 	const entries = await scanAll(page);
-	// A recall shows memory's own claims: copied back, they would read as something the user said.
+	// A recall shows memory's own claims and a playbook makora's guidance: copied back, they would read as the user's.
 	return entries
-		.filter((entry) => entry.kind !== RECALL_ENTRY)
+		.filter((entry) => entry.kind !== RECALL_ENTRY && entry.kind !== PLAYBOOK_ENTRY)
 		.flatMap((entry) =>
 			(entry.model ?? []).flatMap((message) => {
 				const episode = episodeOf(message);

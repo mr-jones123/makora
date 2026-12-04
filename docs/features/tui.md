@@ -154,7 +154,7 @@ Every binding can be remapped in `~/.makora/keybindings.json` ([reference/config
 | `/compact [instructions]` | Compact the context now |
 | `/diff` | Open the diff view of the active conversation's directory: changes, staging, commit history, ask about a line ([diff.md](diff.md)) |
 | `/usage` | Report this session: turns, cells, helper calls, subagents, tokens and cost per model, guards and background jobs ([cli.md](../reference/cli.md)) |
-| `/skill:<name> [args]` | Run a skill: its instructions plus your arguments become the message |
+| `/skill:<name> [args]` | Run a skill: its instructions plus your arguments become the message. Typed in full: the menu lists no skills ([skills.md](skills.md)) |
 | `/update` | Install the newest release and show the installer's report; the session keeps its version until makora restarts. A source checkout says to `git pull` instead ([reference/cli.md](../reference/cli.md)) |
 | `/quit` | Exit |
 
