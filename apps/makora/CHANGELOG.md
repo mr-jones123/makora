@@ -2,6 +2,36 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs` in the release PR; do not edit by hand.
 
+## [0.7.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.7.0) - 2026-12-04
+
+### Features
+
+- **makora:** TLA+ and STITCH++ steps in the bug-fix and feature playbooks ([594ab41](https://github.com/mr-jones123/makora/commit/594ab41fcec217c10628cb0fc7bbba1af7618601))
+- **makora:** report a stored session with makora usage ([39eb6c2](https://github.com/mr-jones123/makora/commit/39eb6c211865342c6d5d42a996ee6da7fcf1f295))
+- **makora:** checked subagent verdicts, host checks and retries ([7796631](https://github.com/mr-jones123/makora/commit/7796631f23240549915f69b342294d8744e876c0))
+- **makora:** Loki checks, secret masking and background jobs in the REPL ([802ef83](https://github.com/mr-jones123/makora/commit/802ef83cd3660efd1f748e9a834092cb0f389ad2))
+
+### Fixes
+
+- **makora:** clean up the bash-row script's temp folder ([6e7f334](https://github.com/mr-jones123/makora/commit/6e7f33478832042e48c4216156c7b03cc4a8777e))
+- **makora:** stop the background jobs of a stopped or removed child ([0461992](https://github.com/mr-jones123/makora/commit/0461992682f1381248e03b1cbc1d79e1a578fb40))
+
+## [0.6.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.6.0) - 2026-12-01
+
+### Features
+
+- **makora:** dream setup, automatic dreams, code anchors and merged claims in the wiki ([3490138](https://github.com/mr-jones123/makora/commit/3490138a3d5af0825fa5a85657c5c497ce8f0271))
+- **makora:** consolidate saved claims with a choosable dreamer model ([4a534f6](https://github.com/mr-jones123/makora/commit/4a534f6adb4071831aa607405316c9057cb2dc48))
+- **makora:** save memory claims from cells with memory.save ([4531a38](https://github.com/mr-jones123/makora/commit/4531a38d574899240c294dbbcbd91c16ab8d9c75))
+
+### Fixes
+
+- **ai,coding-agent:** replace models retired from the upstream catalog in tests ([cc2ed4b](https://github.com/mr-jones123/makora/commit/cc2ed4b4a95b71316889cc844cf17efe72c26937))
+- **makora:** keep a regrouped claim's vector during a consolidation ([339eb24](https://github.com/mr-jones123/makora/commit/339eb24d1743cb8a916183d10b221800801e7aef))
+- **makora:** keep a claim's own wording as its wiki headline ([cc609a1](https://github.com/mr-jones123/makora/commit/cc609a1202afef954166fdea514d7d6421c8a9db))
+- **makora:** keep a regrouped claim among later candidates in a consolidation ([cc05650](https://github.com/mr-jones123/makora/commit/cc05650ba21dfdd679d3b8f7705ca2527c4b0dfa))
+- **makora:** key memory episodes by session and version the memory schema ([012f405](https://github.com/mr-jones123/makora/commit/012f405571473558632b173b9f61c4b544a18b00))
+
 ## [0.5.2](https://github.com/mr-jones123/makora/releases/tag/makora-v0.5.2) - 2026-11-29
 
 ### Fixes

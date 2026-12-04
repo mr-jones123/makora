@@ -377,3 +377,8 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   in 90 days is left out of the brief and recall and listed in a consolidation's report; it is not deleted, and what
   the user said or confirmed never expires. Computed rather than stored, since a new status would change the schema
   and memory recreates the store on a schema change.
+- **Loki's scan in CI is advisory (2026-12-04).** Overrides the entry that made `loki scan --base` the gate: the scan runs
+  each language's tools over the whole repository, not only the change (`cargo clippy` at the root, where only
+  `packages/env/daemon` has a `Cargo.toml`; ruff over `apps/p2`'s unformatted Python), so every PR failed once the base
+  had `.loki/loki.json`. Its findings are warnings now. Gating on `loki hook --file` over the PR's changed files is the
+  next step; it also refuses a change to `.loki/loki.json`, which a policy change needs a way around.
