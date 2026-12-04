@@ -227,7 +227,18 @@ Example: `/…/vault/makora`, `.makora-wiki`, `fdb147e4…`; one row per page.
 | --- | --- |
 | `key`, `value` | `schema`: the schema version; `vectors`: the model and size of the stored vectors, such as `embeddinggemma-2:768` |
 
-#### Search indexes
+#### Secrets
+
+Every text column that holds what a session said, or what was derived from it, is masked with the REPL's
+`SecretMasker`: episodes at ingest, a claim's statement, subject and quote in `saveClaim`, and each wiki page in
+`renderWiki`. `openMemory` masks rows kept from before (`sessions.title`, `episodes.text`, `subjects.title`,
+`claims.statement`, `claim_versions.statement`, `evidence.quote`, `conflicts.reason`, `dreams.report`,
+`dreams.staged`) once per `SECRET_RULES_DIGEST`, recorded in `meta` under `masked`: in one transaction with
+`secure_delete` on, rebuilding `episodes_fts` and `claims_fts` (FTS5 keeps a changed row's old tokens until its
+segments merge), then `wal_checkpoint(TRUNCATE)`. Embeddings of the old text are left: they cannot be read back as
+text. A dream's models only see masked episodes.
+
+### Search indexes
 
 | Table | Columns |
 | --- | --- |
@@ -250,6 +261,24 @@ matching in vector form, and its SQLite path scans only the newest 5000 rows per
 0 of 3 planted facts among the oldest rows). A `vec0` table searches every row, so neither limit applies.
 
 The model reads memory through tools (`memory.search`, `memory.get`) and writes it with `memory.save`. Each read is logged in `reads`; a search leaves out merged claims, whose claim it finds instead.
+
+### Brief
+
+`memoryBrief` (`src/memory/brief.ts`) ranks the live claims (`confirmed` or `proposed`) of the session's project and the
+global ones: the user's first (`source = 'user'` or `confirmed`), then by kind (decision, preference, fact), then newest;
+it keeps 12 and renders them with their ids under "For <project>" and "About you". The `memory_brief` prompt section
+reads it once per session and working folder (`sessionBriefs`), and only when `memory.sqlite` exists. No model writes
+it: the claims are already the distilled form, and ranking is free and testable.
+
+### Recall
+
+`session.submit` on the root conversation calls `recallClaims` (`src/memory/recall.ts`) with the user's text: live
+claims of the project and global ones near it in meaning (`1 - vec_distance_cosine >= 0.5`, only when claims have
+vectors of the configured model and Ollama embeds the message) or sharing two or more meaningful words (a word of three
+letters or more outside a filler list, counted over the claim's subject and statement), meaning first, at most three,
+without the brief's claims. The result is a `makora.recall` write submission, then the input: two submissions, since a
+commit admits one. Its model message is a user message, so the request carries it; `ingest` skips the kind. Recalled
+claims are logged in `reads`. Subagents get no recall: their input is a parent's brief or message, not the user's.
 
 ### Saving
 
@@ -291,8 +320,12 @@ and not consolidated, oldest first:
 2. **Labels**: the dreamer gets each pair, OLD the candidate and NEW the claim, rendered exactly as its training data
    (`pairMessage` in `src/memory/dreamer.ts`), and answers `{"relation", "reason"}`. A reply that does not parse counts
    as `distinct` and is listed in the report.
-3. **Choice**: priority `same` > `refines` > `updates` > `contradicts`; ties go to the most similar candidate. Trust
-   rule: `refines` or `updates` from an observed claim onto a user one becomes `contradicts`.
+3. **Plan**: each pair's label applies (`decide`, `effectOf`). The merge is the strongest `same`, else `refines`; ties
+   go to the most similar candidate. Every `updates` pair marks its older claim `possibly-outdated` with
+   `superseded_by` the claim that stays live (the merge target, or the claim), and every `contradicts` pair opens a
+   conflict between its older claim and that live claim, unless one is open between them. The merge target is not also
+   updated or contradicted. Trust rule per pair: `refines` or `updates` from an observed claim onto a user one becomes
+   `contradicts`. Grouping happens only when no label applied.
 4. **Apply**, in one transaction per claim: `same`/`refines` set the new claim's `merged_into` and `merge_kind` (status
    `merged`), its evidence staying on its own row; `updates` makes the old claim `possibly-outdated` with
    `superseded_by` the new one; `contradicts` adds a `conflicts` row; when every candidate is `distinct` and the top
@@ -333,6 +366,34 @@ The first dream makora had, kept: it reads transcripts instead of saved claims (
   changes nothing.
 - **Cost**: a ceiling per run, checked against an estimate before it starts; the run records what it spent.
   Anthropic's cookbook dream cost about $8 for 50 long sessions (about 12 MB) and $0.36 for 11 small ones.
+
+### Use
+
+`reads` logs each claim a search or a recall returns (the brief logs nothing, so it cannot keep itself in place).
+`recentReads` counts them over the last 90 days: the brief orders by them within its tiers. `isUnused` marks an
+observed `proposed` claim created more than 90 days ago with no read in that window; the brief and recall skip it, and
+a consolidation's report lists the project's unused claims. It is computed, not stored: `claims.status` is a checked
+column, and memory recreates the store on any schema change.
+
+### Pointers
+
+The python tool records the paths of a cell's successful `write` and `edit` calls (`CallLog.written`) and, after the
+cell, asks `sessionPointers` (`src/memory/pointers.ts`) for the live claims of the project anchored to them: paths are
+made relative to the repository's top, as `anchors.path` holds them. A claim is named once per conversation (a set in
+the session's memory). The lines join the cell's result after Loki's notes; a memory that cannot be read gives one
+note instead, never a failed cell.
+
+### Escalation
+
+`ollamaLabeler` asks Ollama for `logprobs` with the 8 likeliest tokens at each place. `relationOdds` finds the token
+that starts the `relation` value of the reply (after `"relation": "`) and sums the probability of each likely token
+into the one relation it begins: the five relations begin with five letters, so a prefix such as `up`, `ref` or `d`
+names one. With `memory.escalate` on, `dreamWork` adds the judge tier's `registryLabeler`; a pair whose odds give
+`updates` plus `contradicts` 0.02 or more (`shouldEscalate`) is labelled again by it, its label stands when it parses,
+and `run.spend` counts it against the budget. The threshold comes from the dreamer's test split: through `makora dream bench` on
+Ollama 0.40 it flags 105 of 352 pairs holding 15 of the 20 `updates` and `contradicts` pairs (agreement 86.1%,
+macro-F1 0.64, 14 minutes for 352 pairs on a laptop). `src/memory/bench.ts` and `makora
+dream bench` rerun that measurement on any labelled file.
 
 ### Wiki
 
@@ -412,8 +473,7 @@ Rendering:
 - **The user's notes vault as a source.** The trust order puts the user's own notes first, but dreams do not read a
   notes vault yet.
 - **Unverified claims.** A proposed claim whose quote was never found stays; a dream could drop it.
-- **Pruning.** `reads` logs every claim a search returns; dreams do not yet drop claims nothing reads.
-- **What goes into the prompt.** No index of memory is loaded into sessions; the model only searches.
+- **Pruning.** An unused claim falls out of the brief and recall (`src/memory/use.ts`); nothing deletes it yet.
 - **Sweep prompts.** `memory-1` is a first version: general guidance and the model's judgment, as the article found
   works better than rules such as "record only failures". It needs tuning on real sessions, and every claim version
   records the prompt version that wrote it.

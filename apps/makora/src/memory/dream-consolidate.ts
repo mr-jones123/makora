@@ -1,17 +1,28 @@
 // The consolidation dream: each claim saved since the last one is compared with the most similar older claims, the
-// dreamer labels each pair, and the strongest label decides what changes. Claims are never rewritten: a claim is merged
-// into another, marks another possibly outdated, opens a conflict, or moves next to a close claim's subject.
+// dreamer labels each pair, and each label applies to its pair. Claims are never rewritten: a claim is merged into
+// another, marks others possibly outdated, opens conflicts, or moves next to a close claim's subject.
 import { checkAnchors } from "./anchors.ts";
 import type { DreamRun, DreamStatus } from "./dream.ts";
-import { type Label, type Labeler, type PairClaim, pairMessage, parseLabel, type Relation } from "./dreamer.ts";
+import {
+	type Label,
+	type Labeler,
+	type PairClaim,
+	pairMessage,
+	parseLabel,
+	type Relation,
+	shouldEscalate,
+} from "./dreamer.ts";
 import type { EmbedConfig } from "./embed.ts";
 import { embedPendingClaims, ftsQuery } from "./search.ts";
 import { type ClaimRow, type MemoryStore, selectClaims } from "./store.ts";
+import { isUnused, recentReads } from "./use.ts";
 
-/** What a consolidation needs: the dreamer. */
+/** What a consolidation needs: the dreamer, and the stronger model a pair it may have got wrong goes to. */
 export interface ConsolidateWork {
 	readonly kind: "consolidate";
 	readonly labeler: Labeler;
+	/** Off with `memory.escalate: false`, or for a dreamer that reports no odds. */
+	readonly escalate?: { readonly labeler: Labeler; readonly name: string };
 }
 
 /** One older claim a new claim is compared with; `similarity` is undefined when words ranked it. */
@@ -20,8 +31,8 @@ interface Candidate {
 	readonly similarity: number | undefined;
 }
 
-/** What consolidating one claim decided. */
-type Decision =
+/** One pair's label, as it applies to the older claim of the pair. */
+type Effect =
 	| { readonly kind: "merge"; readonly into: number; readonly how: "same" | "refines"; readonly reason: string }
 	| { readonly kind: "update"; readonly old: number; readonly reason: string }
 	| {
@@ -30,9 +41,26 @@ type Decision =
 			readonly reason: string;
 			/** The dreamer said refines or updates, but an observed claim may not replace what the user said. */
 			readonly byTrustRule: boolean;
-	  }
-	| { readonly kind: "group"; readonly like: number; readonly subject: number; readonly title: string }
-	| { readonly kind: "distinct" };
+	  };
+
+type Merge = Extract<Effect, { kind: "merge" }>;
+type Update = Extract<Effect, { kind: "update" }>;
+type Conflict = Extract<Effect, { kind: "conflict" }>;
+
+/**
+ * What consolidating one claim decided: every pair's effect, with at most one merge (the strongest), or else a move
+ * next to a very close claim's subject. The updates and conflicts apply to the claim that stays live: the one it was
+ * merged into, or itself.
+ */
+type Plan = {
+	readonly merge: Merge | undefined;
+	readonly updates: readonly Update[];
+	readonly conflicts: readonly Conflict[];
+	readonly group: { readonly like: number; readonly subject: number; readonly title: string } | undefined;
+};
+
+// The live claims of a project and the global ones.
+const LIVE = "c.status IN ('confirmed', 'proposed') AND (c.project IS NULL OR c.project = ?)";
 
 // The claims a consolidation of a project takes: its own and global ones, live, not consolidated yet.
 const WAITING =
@@ -53,32 +81,40 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 	const counts = new Map<string, number>();
 	const lines: string[] = [];
 	const unparsed: string[] = [];
+	const escalated: string[] = [];
 	for (const [index, claim] of pending.entries()) {
 		run.step(`consolidating claim ${claim.id}, ${index + 1} of ${pending.length}`);
 		const labeled: (Candidate & { readonly label: Label })[] = [];
 		for (const candidate of candidates(store, claim, ranking)) {
 			const sameSession = candidate.claim.session !== null && candidate.claim.session === claim.session;
-			const reply = await work.labeler(
-				pairMessage(
-					pairClaim(store, candidate.claim),
-					pairClaim(store, claim),
-					sameSession ? "same session" : "a later session",
-				),
+			const message = pairMessage(
+				pairClaim(store, candidate.claim),
+				pairClaim(store, claim),
+				sameSession ? "same session" : "a later session",
 			);
+			const reply = await work.labeler(message);
 			run.spend(reply.usage);
-			const label = parseLabel(reply.text);
+			let label = parseLabel(reply.text);
+			if (work.escalate !== undefined && shouldEscalate(reply.odds)) {
+				const judged = await work.escalate.labeler(message);
+				run.spend(judged.usage);
+				const second = parseLabel(judged.text);
+				escalated.push(`#${claim.id} vs #${candidate.claim.id}: ${relationOf(label)} → ${relationOf(second)}`);
+				if (second.kind === "label") label = second;
+			}
 			if (label.kind === "unparsed")
 				unparsed.push(`#${claim.id} vs #${candidate.claim.id}: "${clip(label.text, 80)}"`);
 			labeled.push({ ...candidate, label });
 		}
-		const decision = decide(claim, labeled);
-		applyDecision(store, claim, decision, run.now());
-		const name = decision.kind === "merge" ? decision.how : decision.kind;
-		counts.set(name, (counts.get(name) ?? 0) + 1);
-		lines.push(`#${claim.id} "${clip(claim.statement, 60)}": ${describeDecision(decision)}`);
+		const plan = decide(claim, labeled);
+		applyPlan(store, claim, plan, run.now());
+		for (const name of planNames(plan)) counts.set(name, (counts.get(name) ?? 0) + 1);
+		lines.push(`#${claim.id} "${clip(claim.statement, 60)}": ${describePlan(plan)}`);
 	}
 	run.step("checking code anchors");
 	const stale = await checkAnchors(store, dream.project, dream.cwd);
+	const reads = recentReads(store, run.now());
+	const unused = selectClaims(store.db, LIVE, dream.project).filter((claim) => isUnused(claim, reads, run.now()));
 	const tally = ["same", "refines", "update", "conflict", "group", "distinct"]
 		.map((name) => `${counts.get(name) ?? 0} ${TALLY_NAMES[name]}`)
 		.join(", ");
@@ -92,6 +128,14 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 		...lines.map((line) => `- ${line}`),
 		...listed(`Labels that did not parse, counted as distinct (${unparsed.length}):`, unparsed),
 		...listed(
+			`Pairs the dreamer may have got wrong, labelled again by ${work.escalate?.name ?? "a stronger model"} (${escalated.length}):`,
+			escalated,
+		),
+		...listed(
+			`Unused: observed, unconfirmed, and read by no session in 90 days; left out of the brief and recall (${unused.length}):`,
+			unused.map((claim) => `#${claim.id} "${clip(claim.statement, 60)}"`),
+		),
+		...listed(
 			`Code changed since these claims were saved; check them (${stale.length}):`,
 			stale.map(
 				(each) =>
@@ -101,6 +145,10 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 	];
 	run.finish("completed", { report: report.join("\n") });
 	return "completed";
+}
+
+function relationOf(label: Label): string {
+	return label.kind === "label" ? label.relation : "unparsed";
 }
 
 function listed(title: string, items: readonly string[]): string[] {
@@ -197,77 +245,87 @@ function pairClaim(store: MemoryStore, claim: ClaimRow): PairClaim {
 	};
 }
 
-// Stronger relations win, whichever candidate they came from; candidates are in similarity order, so a tie goes to
-// the most similar.
-const PRIORITY: readonly Relation[] = ["same", "refines", "updates", "contradicts"];
+// The strongest merge wins, whichever candidate it came from; candidates are in similarity order, so a tie goes to the
+// most similar.
+const MERGES: readonly Relation[] = ["same", "refines"];
 
 /**
- * The decision for `claim` from its labelled candidates: the strongest label, by priority same > refines > updates >
- * contradicts, with the trust rule that an observed claim never refines or updates one the user said (it contradicts
- * it instead); else grouping under the closest candidate's subject when that one is close enough.
+ * The plan for `claim` from its labelled candidates. Each pair's label applies: same or refines merges (the strongest
+ * one only: a claim merges into one claim), updates marks the older claim possibly outdated, contradicts opens a
+ * conflict. The trust rule holds per pair: an observed claim never refines or updates one the user said, it
+ * contradicts it instead. A claim with no such label moves next to the closest candidate when that one is close enough.
  */
-function decide(claim: ClaimRow, labeled: readonly (Candidate & { readonly label: Label })[]): Decision {
-	for (const relation of PRIORITY) {
-		const chosen = labeled.find((each) => each.label.kind === "label" && each.label.relation === relation);
-		if (chosen === undefined || chosen.label.kind !== "label") continue;
-		const { reason } = chosen.label;
-		const old = chosen.claim;
-		const distrusted =
-			(relation === "refines" || relation === "updates") && old.source === "user" && claim.source === "observed";
-		if (distrusted) return { kind: "conflict", other: old.id, reason, byTrustRule: true };
-		switch (relation) {
-			case "same":
-			case "refines":
-				return { kind: "merge", into: old.id, how: relation, reason };
-			case "updates":
-				return { kind: "update", old: old.id, reason };
-			default:
-				return { kind: "conflict", other: old.id, reason, byTrustRule: false };
-		}
-	}
+function decide(claim: ClaimRow, labeled: readonly (Candidate & { readonly label: Label })[]): Plan {
+	const effects = labeled.flatMap((each) => effectOf(claim, each));
+	const merges = effects.filter((effect): effect is Merge => effect.kind === "merge");
+	const merge = MERGES.flatMap((how) => merges.filter((each) => each.how === how))[0];
+	// The claim it merges into is not also updated or contradicted by it: the merge says what holds between them.
+	const updates = effects.filter((effect): effect is Update => effect.kind === "update" && effect.old !== merge?.into);
+	const conflicts = effects.filter(
+		(effect): effect is Conflict => effect.kind === "conflict" && effect.other !== merge?.into,
+	);
+	const plan = { merge, updates, conflicts, group: undefined };
+	if (merge !== undefined || updates.length > 0 || conflicts.length > 0) return plan;
 	const top = labeled[0];
 	if (top?.similarity !== undefined && top.similarity >= GROUP_SIMILARITY && top.claim.subject !== claim.subject)
-		return { kind: "group", like: top.claim.id, subject: top.claim.subject, title: top.claim.subjectTitle };
-	return { kind: "distinct" };
+		return { ...plan, group: { like: top.claim.id, subject: top.claim.subject, title: top.claim.subjectTitle } };
+	return plan;
 }
 
-// One claim's decision and its consolidated_at, in one transaction.
-function applyDecision(store: MemoryStore, claim: ClaimRow, decision: Decision, now: number): void {
+/** What one pair's label does to its older claim, if anything. */
+function effectOf(claim: ClaimRow, pair: Candidate & { readonly label: Label }): Effect[] {
+	const { label } = pair;
+	if (label.kind !== "label" || label.relation === "distinct") return [];
+	const { relation, reason } = label;
+	const old = pair.claim;
+	const distrusted =
+		(relation === "refines" || relation === "updates") && old.source === "user" && claim.source === "observed";
+	if (distrusted) return [{ kind: "conflict", other: old.id, reason, byTrustRule: true }];
+	switch (relation) {
+		case "same":
+		case "refines":
+			return [{ kind: "merge", into: old.id, how: relation, reason }];
+		case "updates":
+			return [{ kind: "update", old: old.id, reason }];
+		case "contradicts":
+			return [{ kind: "conflict", other: old.id, reason, byTrustRule: false }];
+	}
+}
+
+// One claim's plan and its consolidated_at, in one transaction.
+function applyPlan(store: MemoryStore, claim: ClaimRow, plan: Plan, now: number): void {
 	const { db } = store;
+	const live = plan.merge?.into ?? claim.id;
 	db.exec("BEGIN IMMEDIATE");
 	try {
-		switch (decision.kind) {
-			case "merge":
-				db.prepare(
-					"UPDATE claims SET status = 'merged', merged_into = ?, merge_kind = ?, updated_at = ? WHERE id = ?",
-				).run(decision.into, decision.how, now, claim.id);
-				break;
-			case "update":
-				db.prepare(
-					"UPDATE claims SET status = 'possibly-outdated', superseded_by = ?, updated_at = ? WHERE id = ?",
-				).run(claim.id, now, decision.old);
-				break;
-			case "conflict":
-				db.prepare("INSERT INTO conflicts (claim, other, reason, created_at) VALUES (?, ?, ?, ?)").run(
-					decision.other,
-					claim.id,
-					decision.byTrustRule
-						? `The user said the older claim; the newer one was only observed. ${decision.reason}`.trim()
-						: decision.reason || "the dreamer found them in conflict",
-					now,
-				);
-				break;
-			case "group":
-				// Its vector keeps the old subject's title: dropping it would hide the claim from the candidates of the
-				// claims after it in this dream, and the new subject was chosen for being this close.
-				db.prepare("UPDATE claims SET subject = ?, updated_at = ? WHERE id = ?").run(
-					decision.subject,
-					now,
-					claim.id,
-				);
-				break;
-			case "distinct":
-				break;
+		if (plan.merge !== undefined) {
+			db.prepare(
+				"UPDATE claims SET status = 'merged', merged_into = ?, merge_kind = ?, updated_at = ? WHERE id = ?",
+			).run(plan.merge.into, plan.merge.how, now, claim.id);
+		}
+		const outdate = db.prepare(
+			"UPDATE claims SET status = 'possibly-outdated', superseded_by = ?, updated_at = ? WHERE id = ?",
+		);
+		for (const update of plan.updates) outdate.run(live, now, update.old);
+		const open = db.prepare(
+			`SELECT 1 FROM conflicts WHERE status = 'open' AND ((claim = ? AND other = ?) OR (claim = ? AND other = ?))`,
+		);
+		const conflict = db.prepare("INSERT INTO conflicts (claim, other, reason, created_at) VALUES (?, ?, ?, ?)");
+		for (const each of plan.conflicts) {
+			if (open.get(each.other, live, live, each.other) !== undefined) continue;
+			const reason = each.byTrustRule
+				? `The user said the older claim; the newer one was only observed. ${each.reason}`.trim()
+				: each.reason || "the dreamer found them in conflict";
+			conflict.run(each.other, live, reason, now);
+		}
+		if (plan.group !== undefined) {
+			// Its vector keeps the old subject's title: dropping it would hide the claim from the candidates of the
+			// claims after it in this dream, and the new subject was chosen for being this close.
+			db.prepare("UPDATE claims SET subject = ?, updated_at = ? WHERE id = ?").run(
+				plan.group.subject,
+				now,
+				claim.id,
+			);
 		}
 		db.prepare("UPDATE claims SET consolidated_at = ? WHERE id = ?").run(now, claim.id);
 		db.exec("COMMIT");
@@ -277,19 +335,30 @@ function applyDecision(store: MemoryStore, claim: ClaimRow, decision: Decision, 
 	}
 }
 
-function describeDecision(decision: Decision): string {
-	switch (decision.kind) {
-		case "merge":
-			return `${decision.how === "same" ? "same as" : "refines"} #${decision.into}, merged into it`;
-		case "update":
-			return `updates #${decision.old}, which is now possibly outdated`;
-		case "conflict":
-			return `conflicts with #${decision.other}${decision.byTrustRule ? " (the user said the older one)" : ""}: ${decision.reason}`;
-		case "group":
-			return `distinct; moved to "${decision.title}" next to #${decision.like}`;
-		case "distinct":
-			return "distinct";
-	}
+/** The tally names of what a plan did; distinct when it did nothing. */
+function planNames(plan: Plan): string[] {
+	const names = [
+		...(plan.merge === undefined ? [] : [plan.merge.how]),
+		...plan.updates.map(() => "update"),
+		...plan.conflicts.map(() => "conflict"),
+		...(plan.group === undefined ? [] : ["group"]),
+	];
+	return names.length === 0 ? ["distinct"] : names;
+}
+
+function describePlan(plan: Plan): string {
+	const parts = [
+		...(plan.merge === undefined
+			? []
+			: [`${plan.merge.how === "same" ? "same as" : "refines"} #${plan.merge.into}, merged into it`]),
+		...plan.updates.map((update) => `updates #${update.old}, which is now possibly outdated`),
+		...plan.conflicts.map(
+			(each) =>
+				`conflicts with #${each.other}${each.byTrustRule ? " (the user said the older one)" : ""}: ${each.reason}`,
+		),
+		...(plan.group === undefined ? [] : [`distinct; moved to "${plan.group.title}" next to #${plan.group.like}`]),
+	];
+	return parts.length === 0 ? "distinct" : parts.join("; ");
 }
 
 function clip(text: string, length: number): string {

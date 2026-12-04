@@ -343,6 +343,40 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   a tool round, so the retry spent at least one more request. Such a child is now reported as not retried, as a wake
   refuses one. everystate rather than TLC: one native binary from npm, no Java. Source: Ultron's `specs/` and its
   `check.sh` (MIT).
+- **Memory keeps no secrets (2026-12-04).** Session turns copied into memory, saved claims and their quotes, and wiki
+  pages are masked with the REPL's rules; a store kept from before is masked when it opens, once per set of rules,
+  with `secure_delete` on and the full-text indexes rebuilt, so no raw key stays in the file. Masking at the store,
+  not only on display: a dream sends episodes to a model on the judge tier, and the wiki is a folder of plain files.
+- **Every dreamer label applies (2026-12-04).** A consolidation used only the strongest label of a claim's candidates,
+  so a claim said again (same as A) that also updated B left B current. Each pair's label now applies: one merge at
+  most, the strongest, and every update and contradiction against the claim that stays live. The trust rule holds per
+  pair.
+- **Sessions start with a memory brief (2026-12-04).** Up to 12 live claims of the project and the user, ranked (what
+  the user said or confirmed, then decisions, preferences, facts, newest first) without a model, in a `memory_brief`
+  prompt section read once per session. A model-written summary would cost a judge-tier call per dream and could drift
+  from the claims; the claims already are the distilled form.
+- **Recall before each message, only what is close (2026-12-04).** Before each message the user sends to the main
+  conversation, up to three claims near it in meaning (similarity 0.5) or sharing two meaningful words, without the
+  brief's, are stored as a `makora.recall` entry just before it. Stored, not injected per request, so restarts and
+  later requests see the same prompt. A threshold rather than the top three: search ORs every word and vectors always
+  return something, so an unthresholded recall would add noise to every message. On by default (`memory.recall`).
+- **Automatic sweeps are daily and opt-in (2026-12-04).** With `memory.autoSweep` on, a session close starts a sweep of
+  the project's changed sessions when no sweep of the project started in the last 24 hours. Off by default: a sweep
+  spends money on the pstack tiers without the user asking. Once a day on close needs no scheduler and bounds the spend
+  to one `memory.dreamBudgetUsd` a day per project.
+- **Unsure dreamer labels go to the judge tier, on by default (2026-12-04).** When the dreamer's odds give `updates`
+  plus `contradicts` 2% or more, the pair is labelled again by the pstack judge tier within the dream's budget. The
+  dreamer alone catches few real changes (4 of 15 updates, 2 of 5 contradictions on its test split, measured with
+  `makora dream bench`); this threshold sends 105 of 352 pairs on and holds 15 of the 20. The user chose on by default over opt-in and over
+  escalating only the user's claims. `makora dream bench` measures it on any labelled file.
+- **A write to a file a claim is about names the claim (2026-12-04).** After a cell's `write()` or `edit()` changes a
+  file a live claim is anchored to, the cell's result names the claim once per conversation. Only those calls: they
+  carry their path, and a diff of the tree after every cell would cost a git walk per cell.
+- **Reads rank the brief, and unused claims fall out of it (2026-12-04).** Within the brief's tiers, claims read more
+  by search or recall in the last 90 days come first. An observed, unconfirmed claim older than 90 days with no read
+  in 90 days is left out of the brief and recall and listed in a consolidation's report; it is not deleted, and what
+  the user said or confirmed never expires. Computed rather than stored, since a new status would change the schema
+  and memory recreates the store on a schema change.
 - **Loki's scan in CI is advisory (2026-12-04).** Overrides the entry that made `loki scan --base` the gate: the scan runs
   each language's tools over the whole repository, not only the change (`cargo clippy` at the root, where only
   `packages/env/daemon` has a `Cargo.toml`; ruff over `apps/p2`'s unformatted Python), so every PR failed once the base

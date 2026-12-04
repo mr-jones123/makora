@@ -36,6 +36,14 @@ export type CliCommand =
 			readonly id?: number;
 			readonly fake: boolean;
 	  }
+	/** Run labelled pairs through the dreamer, and the escalated ones through the judge tier, and report how each did. */
+	| {
+			readonly kind: "dreamBench";
+			readonly file: string;
+			readonly limit?: number;
+			readonly escalate: boolean;
+			readonly fake: boolean;
+	  }
 	/** The detached process that runs dream `id`; `makora dream` starts it. */
 	| { readonly kind: "dreamWorker"; readonly id: number; readonly fake: boolean }
 	/** Render memory into the wiki folder of the vault. */
@@ -71,6 +79,8 @@ export const USAGE = `Usage:
   makora dream --sweep         read this project's recent sessions into memory, in the background
   makora dream setup           check Ollama, pull the dreamer and embedding models, and test the dreamer
   makora dream status [id]     show the newest dream, or dream <id>
+  makora dream bench <file> [--limit n] [--escalate]
+                               run labelled pairs through the dreamer (and the judge tier) and score them
   makora dream cancel [id]     stop the newest dream, or dream <id>
   makora wiki-setup <vault> [folder]
                                render memory into <vault>/<folder> (default makora); a new path becomes a vault
@@ -200,6 +210,28 @@ function usageFlags(args: readonly string[]): UsageFlags | string {
 
 const MEMORY_COMMANDS = new Set(["dream", "dream-worker", "wiki", "wiki-setup"]);
 
+// `dream bench <file> [--limit n] [--escalate]`.
+function parseBench(args: readonly string[], fake: boolean): CliCommand {
+	const escalate = args.includes("--escalate");
+	const rest = args.filter((arg) => arg !== "--escalate");
+	const at = rest.indexOf("--limit");
+	const limit = at === -1 ? undefined : rest[at + 1];
+	const positional = at === -1 ? rest : [...rest.slice(0, at), ...rest.slice(at + 2)];
+	const usage = "`dream bench <file> [--limit n] [--escalate]`";
+	if (positional.length !== 1 || positional[0]!.startsWith("--"))
+		return { kind: "error", message: `${usage} takes one file` };
+	if (limit !== undefined && !/^[1-9]\d*$/.test(limit))
+		return { kind: "error", message: `${usage}: --limit takes a positive number` };
+	if (at !== -1 && limit === undefined) return { kind: "error", message: `${usage}: --limit takes a positive number` };
+	return {
+		kind: "dreamBench",
+		file: positional[0]!,
+		escalate,
+		fake,
+		...(limit === undefined ? {} : { limit: Number(limit) }),
+	};
+}
+
 // Memory's subcommands take positional arguments and only `--fake`, so they are parsed apart from a run's options.
 function parseMemoryCommand(argv: readonly string[], fakeEnv: boolean): CliCommand | undefined {
 	const [name, ...rest] = argv;
@@ -210,6 +242,7 @@ function parseMemoryCommand(argv: readonly string[], fakeEnv: boolean): CliComma
 		text === undefined ? undefined : /^\d+$/.test(text) ? Number(text) : "bad";
 	switch (name) {
 		case "dream": {
+			if (args[0] === "bench") return parseBench(args.slice(1), fake);
 			const sweep = args.includes("--sweep");
 			const [action = "start", which, ...extra] = args.filter((arg) => arg !== "--sweep");
 			if (

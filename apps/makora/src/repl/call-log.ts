@@ -12,10 +12,20 @@ export type CallResult = { readonly isError: boolean; readonly durationMs?: numb
 export class CallLog {
 	readonly #masker: SecretMasker;
 	readonly #calls: NestedCall[] = [];
+	readonly #written: string[] = [];
 	#more = 0;
 
 	constructor(masker: SecretMasker) {
 		this.#masker = masker;
+	}
+
+	/** The paths the cell's `write()` and `edit()` calls changed, as the cell gave them. */
+	get written(): readonly string[] {
+		return this.#written;
+	}
+
+	wrote(path: string): void {
+		this.#written.push(path);
 	}
 
 	/** How many calls the cell has recorded, listed or not. */

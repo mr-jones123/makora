@@ -4,10 +4,12 @@ import { createHash } from "node:crypto";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import type { ConversationRecord, Cursor, EntryRecord, Page } from "@earendil-works/pi-durable";
+import { SecretMasker } from "../repl/secrets.ts";
 import { readSessionSnapshot, scanAll } from "../session-snapshot.ts";
 import { type SessionMeta, sessionDatabase } from "../sessions.ts";
 import { messageText } from "../transcript-rows.ts";
 import { type Project, projectOf } from "./project.ts";
+import { RECALL_ENTRY } from "./recall.ts";
 import { type MemoryStore, memoryPath, openMemory } from "./store.ts";
 
 /** One message of a session, as an episode holds it. */
@@ -37,16 +39,26 @@ export async function ingestSession(
 	db.prepare(
 		`INSERT INTO sessions (id, project, title, cwd, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET project = excluded.project, title = excluded.title, updated_at = excluded.updated_at`,
-	).run(meta.id, project.id, meta.title ?? null, meta.cwd, meta.createdAt, meta.updatedAt);
+	).run(
+		meta.id,
+		project.id,
+		meta.title === undefined ? null : new SecretMasker().mask(meta.title),
+		meta.cwd,
+		meta.createdAt,
+		meta.updatedAt,
+	);
 	const insert = db.prepare(
 		"INSERT INTO episodes (session, conversation, entry, role, text, hash) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
 	);
 	const added: number[] = [];
+	// Memory keeps what the model and the transcript saw, so a key a user typed or a command printed stays masked.
+	const masker = new SecretMasker();
 	db.exec("BEGIN");
 	try {
 		for (const draft of drafts) {
-			const hash = createHash("sha256").update(draft.text).digest("hex");
-			const row = insert.get(meta.id, draft.conversation, draft.entry, draft.role, draft.text, hash) as
+			const text = masker.mask(draft.text);
+			const hash = createHash("sha256").update(text).digest("hex");
+			const row = insert.get(meta.id, draft.conversation, draft.entry, draft.role, text, hash) as
 				| { id: number }
 				| undefined;
 			if (row !== undefined) added.push(row.id);
@@ -97,14 +109,17 @@ async function conversationEpisodes(
 	page: (cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>,
 ): Promise<EpisodeDraft[]> {
 	const entries = await scanAll(page);
-	return entries.flatMap((entry) =>
-		(entry.model ?? []).flatMap((message) => {
-			const episode = episodeOf(message);
-			return episode === undefined
-				? []
-				: [{ conversation: String(conversation.id), entry: String(entry.id), ...episode }];
-		}),
-	);
+	// A recall shows memory's own claims: copied back, they would read as something the user said.
+	return entries
+		.filter((entry) => entry.kind !== RECALL_ENTRY)
+		.flatMap((entry) =>
+			(entry.model ?? []).flatMap((message) => {
+				const episode = episodeOf(message);
+				return episode === undefined
+					? []
+					: [{ conversation: String(conversation.id), entry: String(entry.id), ...episode }];
+			}),
+		);
 }
 
 // A tool result past this is cut in the middle: its head says what ran, its tail how it ended, and the dream reads

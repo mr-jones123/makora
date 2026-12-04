@@ -184,6 +184,11 @@ function listed(title: string, lines: readonly string[]): string[] {
 	return lines.length === 0 ? [] : [title, ...lines.map((line) => `- ${line}`)];
 }
 
+/** Whether a session of `project` changed since the dream that last read it. */
+export async function sweepWaiting(store: MemoryStore, sessionsDir: string, project: string): Promise<boolean> {
+	return (await dueSessions(store, sessionsDir, project)).length > 0;
+}
+
 // A session is due when it belongs to the project and changed since the dream that last read it.
 async function dueSessions(store: MemoryStore, sessionsDir: string, project: string): Promise<SessionMeta[]> {
 	const byCwd = new Map<string, Promise<Project>>();
