@@ -70,15 +70,15 @@ class RestoreFailure(TypedDict):
     reason: str
 
 
-AgentAction = Literal["spawn", "collect", "send", "merge", "stop", "remove", "list", "get", "recent"]
+AgentAction = Literal["spawn", "collect", "send", "merge", "stop", "remove", "finish", "list", "get", "recent"]
 
-HostMethod = Literal["tool", "llm", "ctx", "agents", "quiz", "memory", "show"]
+HostMethod = Literal["tool", "llm", "ctx", "agents", "quiz", "memory", "show", "job"]
 
 
 class HostRequest(TypedDict):
     """A helper's call into makora: `tool`, `llm`, `ctx`, `agents` with `{"action": AgentAction, "args": ...}`, `quiz`
-    with `{"bank": ...}`, `memory` with `{"action": "search" | "get" | "save", ...}`, or `show` with `{"data": <base64 of an
-    image>}`."""
+    with `{"bank": ...}`, `memory` with `{"action": "search" | "get" | "save", ...}`, `show` with `{"data": <base64 of an
+    image>}`, or `job` with `{"action": "start" | "wait" | "get" | "cancel" | "list", ...}` for `bash()` and its jobs."""
 
     type: Literal["host_request"]
     requestId: str

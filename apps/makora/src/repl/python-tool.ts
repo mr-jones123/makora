@@ -19,10 +19,11 @@ import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { describeImage, type ImageModel, imageModel, MAX_IMAGES, prepareImage } from "../images.ts";
 import { describeExit, type Kernel } from "../kernel/kernel.ts";
 import type { KernelManager } from "../kernel/manager.ts";
-import type { AgentAction, ExecuteResult, HostRequest, SnapshotManifest } from "../kernel/protocol.ts";
+import type { AgentAction, ExecuteResult, HostRequest, JobRequest, SnapshotManifest } from "../kernel/protocol.ts";
 import {
 	type CellKernel,
 	type CellSnapshot,
+	type LiveBashCall,
 	MAX_RECORDED_CALLS,
 	type NestedCall,
 	type PythonDetails,
@@ -30,6 +31,9 @@ import {
 } from "./details.ts";
 import { captureTree, changedFiles } from "./git-tree.ts";
 import { findRestorePoint, latestInput, type RestorePoint, recentEntries } from "./history.ts";
+import type { JobRecord, JobRunner } from "./jobs.ts";
+import { type LokiCell, LokiSession } from "./loki.ts";
+import { SecretMasker } from "./secrets.ts";
 
 /** Whether and where cells are snapshotted. */
 export type SnapshotPolicy =
@@ -51,6 +55,8 @@ export interface PythonToolOptions {
 	readonly defaultCwd: string;
 	/** Prepares the images a cell shows the model. */
 	readonly images: ImageProcessor;
+	/** The session's background jobs, which run `bash()` commands. */
+	readonly jobs: JobRunner;
 }
 
 const PythonParameters = obj({
@@ -81,6 +87,7 @@ const CellCount = defineDoc<{ cells: number }>({
 export function createPythonTool(options: PythonToolOptions): ToolRegistration<typeof PythonParameters, PythonDetails> {
 	// The snapshot each conversation's kernel last saved or restored, the base its next snapshot compares against.
 	const latest = new Map<ConversationId, CellSnapshot>();
+	const loki = new LokiSession();
 	return defineTool({
 		name: "python",
 		description:
@@ -90,7 +97,7 @@ export function createPythonTool(options: PythonToolOptions): ToolRegistration<t
 		// One kernel runs one cell at a time.
 		executionMode: "sequential",
 		execute: (args, api, context) =>
-			runCell(args.code, (args.timeout ?? DEFAULT_TIMEOUT_S) * 1000, options, latest, api, context),
+			runCell(args.code, (args.timeout ?? DEFAULT_TIMEOUT_S) * 1000, options, latest, loki, api, context),
 	});
 }
 
@@ -99,6 +106,7 @@ async function runCell(
 	timeoutMs: number,
 	options: PythonToolOptions,
 	latest: Map<ConversationId, CellSnapshot>,
+	loki: LokiSession,
 	api: ToolExecutionApi<PythonDetails>,
 	context: Context,
 ): Promise<ToolExecutionResult<PythonDetails>> {
@@ -108,7 +116,8 @@ async function runCell(
 		return count.cells;
 	}, context);
 	const cwd = (await api.agent(context)).cwd ?? options.defaultCwd;
-	const output = new CellOutput(api);
+	const masker = new SecretMasker();
+	const output = new CellOutput(api, masker);
 	let { kernel, fresh } = await options.kernels.acquire(api.conversationId, cwd, context);
 	if (fresh) {
 		const prepared = await prepareKernel(kernel, cwd, options, latest, api, context).catch(async (error: unknown) => {
@@ -123,33 +132,66 @@ async function runCell(
 	}
 	const base: CellKernel = { cell, python: kernel.python, dill: kernel.dill, cwd: kernel.cwd };
 	await api.details({ kernel: base }, context);
-	const calls = new CallLog();
+	const calls = new CallLog(masker);
+	const guard = await loki.open(kernel.cwd);
+	const jobs: CellJobs = {
+		runner: options.jobs,
+		cwd: kernel.cwd,
+		started: [],
+		live: [],
+		publish: () => api.details({ kernel: base, liveBash: jobs.live }, context),
+	};
 	const outcome = await kernel.execute(
 		code,
 		timeoutMs,
 		{
 			stream: (_stream, text) => output.add(text),
-			hostRequest: (request) => answerHost(request, calls, output, options.images, api, context),
+			hostRequest: (request) => answerHost(request, calls, output, guard, jobs, options.images, api, context),
 		},
 		context,
 	);
+	await guard.finish();
 	if (outcome.kind === "died") {
 		const crash = outcome.stderr.trim();
 		const text = `kernel died (${describeExit(outcome.exit)}) during cell ${cell}${crash ? `\n${tail(crash, 2_000)}` : ""}`;
-		return { output: output.result(text), isError: true, details: { kernel: base, ...calls.details() } };
+		const content = output.result(text, guard.notes);
+		return {
+			output: content,
+			isError: true,
+			details: { kernel: base, ...calls.details(), ...guards(masker, guard), ...startedJobs(jobs) },
+		};
 	}
 	const result = outcome.value;
 	options.kernels.report(api.conversationId, { peakRssBytes: result.maxRssBytes });
 	const saved = await saveCell(kernel, cell, options, latest, api.conversationId);
+	const content = output.result(describeResult(cell, result, saved.problem), guard.notes);
 	return {
-		output: output.result(describeResult(cell, result, saved.problem)),
+		output: content,
 		isError: result.status !== "ok",
 		details: {
 			kernel: saved.tree === undefined ? base : { ...base, tree: saved.tree },
 			...(saved.snapshot === undefined ? {} : { snapshot: saved.snapshot }),
 			...calls.details(),
+			...guards(masker, guard),
+			...startedJobs(jobs),
+			...(result.status === "interrupted" ? { interrupted: true } : {}),
 		},
 	};
+}
+
+/** The jobs a cell left running in the background, for its details. */
+function startedJobs(jobs: CellJobs): Pick<PythonDetails, "jobs"> {
+	return jobs.started.length === 0 ? {} : { jobs: jobs.started };
+}
+
+/** The cell's guard counts for its details; left out when nothing was masked, refused or noted. */
+function guards(masker: SecretMasker, loki: LokiCell): Pick<PythonDetails, "guards"> {
+	const counts = {
+		...(masker.masked === 0 ? {} : { secretsMasked: masker.masked }),
+		...(loki.refused === 0 ? {} : { lokiRefused: loki.refused }),
+		...(loki.notes.length === 0 ? {} : { lokiNotes: loki.notes.length }),
+	};
+	return Object.keys(counts).length === 0 ? {} : { guards: counts };
 }
 
 /**
@@ -270,6 +312,8 @@ async function answerHost(
 	request: HostRequest,
 	calls: CallLog,
 	output: CellOutput,
+	loki: LokiCell,
+	jobs: CellJobs,
 	images: ImageProcessor,
 	api: ToolExecutionApi,
 	context: Context,
@@ -279,6 +323,7 @@ async function answerHost(
 		case "tool": {
 			const { name } = request.params;
 			const args = request.params.args as JsonObject;
+			await checkWrites(name, args, loki, calls);
 			if (name === "read" && args.offset === undefined && args.limit === undefined) {
 				return readWhole(args, request.requestId, calls, api, context);
 			}
@@ -312,7 +357,125 @@ async function answerHost(
 		case "show":
 			// `data` is the kernel's base64, decoded and sniffed before Photon reads it.
 			return output.show(request.params.data, imageModel((await api.agent(context)).model, api.models), images);
+		case "job":
+			return answerJob(request.params, jobs, loki, calls, api.conversationId, context);
 	}
+}
+
+/**
+ * A cell's view of the session's jobs: where its commands run, the ids of those it left running, and its `bash()` calls
+ * so far, which `publish` puts in the cell's running details for the transcript.
+ */
+type CellJobs = {
+	readonly runner: JobRunner;
+	readonly cwd: string;
+	readonly started: string[];
+	readonly live: LiveBashCall[];
+	readonly publish: () => Promise<void>;
+};
+
+/**
+ * `bash()` and its jobs. A command runs as a job; when it ends within `yield_after` seconds the cell gets its result as
+ * Durable's `bash` tool gives it, and otherwise a job that runs on in the background. `request` is the kernel's, wire
+ * input.
+ */
+async function answerJob(
+	request: JobRequest,
+	jobs: CellJobs,
+	loki: LokiCell,
+	calls: CallLog,
+	conversationId: ConversationId,
+	context: Context,
+): Promise<unknown> {
+	const { runner } = jobs;
+	const signal = context.abortSignal;
+	switch (request.action) {
+		case "start": {
+			if (typeof request.command !== "string" || request.command.trim() === "")
+				throw new Error("bash needs a command");
+			const timeout = seconds(request.timeout, "timeout");
+			const args: JsonObject = { command: request.command, ...(timeout === undefined ? {} : { timeout }) };
+			await checkWrites("bash", args, loki, calls);
+			const shown = calls.preview(args);
+			const startedAt = Date.now();
+			const slot = jobs.live.push({ args: shown, position: calls.size, startedAt }) - 1;
+			await jobs.publish();
+			const started = runner.start(conversationId, request.command, jobs.cwd, timeout);
+			const waited = await runner.wait(started.id, seconds(request.yield_after, "yield_after"), signal);
+			let record = waited.record;
+			if (waited.kind === "running") {
+				// Detaching returns a job that ended meanwhile as ended, so its result is the cell's, not lost between the two.
+				record = signal?.aborted === true ? await runner.cancel(started.id) : await runner.detach(started.id);
+			}
+			const { state } = record;
+			const ended = {
+				isError: state.kind === "done" ? state.result.exitCode !== 0 : state.kind !== "running",
+				durationMs: Date.now() - startedAt,
+			};
+			calls.record("bash", shown, ended);
+			jobs.live[slot] = { ...jobs.live[slot]!, ended };
+			if (signal?.aborted !== true) await jobs.publish();
+			if (state.kind !== "running") return endedJob(record);
+			jobs.started.push(record.id);
+			return { kind: "running", job: jobSummary(record), output: runner.outputSoFar(record.id) };
+		}
+		case "wait": {
+			const waited = await runner.wait(request.id, seconds(request.wait, "wait"), signal);
+			if (waited.kind === "ended") return endedJob(waited.record);
+			return { kind: "running", job: jobSummary(waited.record), output: runner.outputSoFar(request.id) };
+		}
+		case "get":
+			return jobSummary(runner.get(request.id));
+		case "cancel":
+			return jobSummary(await runner.cancel(request.id));
+		case "list":
+			return runner.list(conversationId).map(jobSummary);
+	}
+}
+
+/** A number of seconds from the kernel, or undefined for none. */
+function seconds(value: number | null, name: string): number | undefined {
+	if (value === null) return undefined;
+	if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+		throw new Error(`${name} must be a number of seconds, not ${JSON.stringify(value)}`);
+	}
+	return value;
+}
+
+/** An ended job as `bash()` returns it: its result, or the error a failed or cancelled command raises in the cell. */
+function endedJob(record: JobRecord): unknown {
+	const { state } = record;
+	switch (state.kind) {
+		case "done":
+			return { kind: "ended", result: state.result };
+		case "failed":
+			throw new Error(state.message);
+		case "cancelled":
+			throw new Error(`job ${record.id} was cancelled`);
+		case "lost":
+			throw new Error(`job ${record.id} was lost: makora stopped while it ran`);
+		case "running":
+			throw new Error(`job ${record.id} is still running`);
+	}
+}
+
+/** What a cell sees of a job: its id, command and state. */
+function jobSummary(record: JobRecord): JsonObject {
+	const { state } = record;
+	return {
+		id: record.id,
+		command: record.command,
+		status: state.kind,
+		...(state.kind === "done" ? { exitCode: state.result.exitCode } : {}),
+	};
+}
+
+/** Raise Loki's refusal of nested call `name` in the cell, recorded as a failed call that never ran. */
+async function checkWrites(name: string, args: JsonObject, loki: LokiCell, calls: CallLog): Promise<void> {
+	const verdict = await loki.check(name, args);
+	if (verdict.kind === "run") return;
+	calls.add(name, args, { isError: true });
+	throw new Error(verdict.message);
 }
 
 // Each subagent action is one nested call of an agents tool; reads share the `agents` tool.
@@ -323,6 +486,7 @@ const AGENT_TOOLS: Readonly<Record<AgentAction, (args: JsonObject) => readonly [
 	merge: (args) => ["merge", args],
 	stop: (args) => ["stop", args],
 	remove: (args) => ["remove", args],
+	finish: (args) => ["finish", args],
 	list: (args) => ["agents", { ...args, action: "list" }],
 	get: (args) => ["agents", { ...args, action: "get" }],
 	recent: (args) => ["agents", { ...args, action: "recent" }],
@@ -369,26 +533,52 @@ async function nestedTool(
 	context: Context,
 ): Promise<NestedToolExecutionResult> {
 	const result = await api.executeTool(name, args, context, { key });
-	calls.add({
-		name,
-		args: preview(args),
-		isError: result.isError,
-		...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
-	});
+	calls.add(name, args, result);
 	if (result.isError && result.structuredOutput === undefined) {
 		throw new Error(result.diagnostics.map((diagnostic) => diagnostic.message).join("\n") || `${name} failed`);
 	}
 	return result;
 }
 
-/** The nested calls of one cell, for its result's details. */
+/** How a recorded call ended. */
+type CallResult = { readonly isError: boolean; readonly durationMs?: number };
+
+/** The nested calls of one cell, for its result's details, with their arguments masked and cut to previews. */
 class CallLog {
+	readonly #masker: SecretMasker;
 	readonly #calls: NestedCall[] = [];
 	#more = 0;
 
-	add(call: NestedCall): void {
-		if (this.#calls.length < MAX_RECORDED_CALLS) this.#calls.push(call);
-		else this.#more++;
+	constructor(masker: SecretMasker) {
+		this.#masker = masker;
+	}
+
+	/** How many calls the cell has recorded, listed or not. */
+	get size(): number {
+		return this.#calls.length + this.#more;
+	}
+
+	/** `args` as a recorded call keeps them: masked and cut to previews. */
+	preview(args: JsonObject): JsonObject {
+		return preview(this.#masker.maskJson(args));
+	}
+
+	add(name: string, args: JsonObject, result: CallResult): void {
+		this.record(name, this.preview(args), result);
+	}
+
+	/** Record a call whose arguments are already a `preview`, so they are masked and counted once. */
+	record(name: string, preview: JsonObject, result: CallResult): void {
+		if (this.#calls.length >= MAX_RECORDED_CALLS) {
+			this.#more++;
+			return;
+		}
+		this.#calls.push({
+			name,
+			args: preview,
+			isError: result.isError,
+			...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
+		});
 	}
 
 	details(): Pick<PythonDetails, "calls" | "moreCalls"> {
@@ -410,24 +600,34 @@ function preview(args: JsonObject): JsonObject {
 
 const STREAM_TAIL = 16_000;
 
-/** A cell's output: streamed live through `api.output`, and kept as a bounded tail for the model with its images. */
+/**
+ * A cell's output, secrets masked: streamed live through `api.output`, and kept as a bounded tail for the model with
+ * its images.
+ */
 class CellOutput {
 	readonly #api: ToolExecutionApi<PythonDetails>;
+	readonly #masker: SecretMasker;
 	readonly #images: ImageContent[] = [];
 	#notice: string | undefined;
 	#text = "";
 	#omitted = 0;
 
-	constructor(api: ToolExecutionApi<PythonDetails>) {
+	constructor(api: ToolExecutionApi<PythonDetails>, masker: SecretMasker) {
 		this.#api = api;
+		this.#masker = masker;
 	}
 
 	notice(text: string): void {
-		this.#notice = text;
-		this.#api.output(`${text}\n`);
+		this.#notice = this.#masker.mask(text);
+		this.#api.output(`${this.#notice}\n`);
 	}
 
 	add(text: string): void {
+		this.#emit(this.#masker.stream(text));
+	}
+
+	#emit(text: string): void {
+		if (text === "") return;
 		this.#api.output(text);
 		this.#text += text;
 		if (this.#text.length > STREAM_TAIL * 2) {
@@ -458,12 +658,13 @@ class CellOutput {
 		this.add(`image · ${describeImage(shown.image)}${from}\n`);
 	}
 
-	/** The model's view: the notice, the output tail, then `ending`; then the images the cell showed. */
-	result(ending: string): ToolResultMessage["content"] {
+	/** The model's view: the notice, the output tail, `ending` and `notes`; then the images the cell showed. */
+	result(ending: string, notes: readonly string[]): ToolResultMessage["content"] {
+		this.#emit(this.#masker.flush());
 		let stream = this.#text.length > STREAM_TAIL ? this.#text.slice(-STREAM_TAIL) : this.#text;
 		const omitted = this.#omitted + (this.#text.length - stream.length);
 		if (omitted > 0) stream = `[${omitted} earlier characters of output omitted]\n${stream}`;
-		const text = [this.#notice, stream.trimEnd(), ending]
+		const text = [this.#notice, stream.trimEnd(), ...[ending, ...notes].map((part) => this.#masker.mask(part))]
 			.filter((part) => part !== undefined && part !== "")
 			.join("\n");
 		return [{ type: "text", text: text || "(no output)" }, ...this.#images];
