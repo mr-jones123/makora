@@ -125,7 +125,8 @@ The helpers in a cell send `host_request` messages, and the `python` tool answer
 
 | Method | Answered by |
 | --- | --- |
-| `tool` | `api.executeTool(name, args, context, { key: requestId })`: a nested Durable call of `read`, `write`, `edit` or `bash`. Durable checks the arguments against the tool's schema |
+| `tool` | `api.executeTool(name, args, context, { key: requestId })`: a nested Durable call of `read`, `write` or `edit` (and `bash` from older kernels). Durable checks the arguments against the tool's schema. Loki checks a `write` or `edit` first ([Loki checks](#loki-checks)) |
+| `job` | `bash()` and its jobs: `start` (Loki's shell-write check, then the command as a job, waited on for `yield_after` seconds), `wait`, `get`, `cancel` and `list`, answered by `src/repl/jobs.ts` ([Background jobs](#background-jobs)) |
 | `llm` | A nested call of the `llm` tool, keyed the same way |
 | `ctx` | `latestInput` or `recentEntries` in `history.ts`, read from the conversation's committed entries |
 | `agents` | One nested call of a subagent tool, keyed the same way: `spawn`, `collect`, `send`, `merge`, `stop` or `remove`, or the `agents` tool for `list`, `get` and `recent` ([subagents.md](subagents.md#tools)). The result is the tool's structured output |
@@ -146,12 +147,71 @@ not hold them. `ctx.transcript()` and `ctx.input()` read text blocks only (`mess
 from the history.
 
 A failed nested call raises `HostError` in the cell. The exception is a call that returned a value for programs:
-`bash` with a non-zero exit returns its result, and `exit_code` holds the code. The kernel reads replies on its own
+`bash` with a non-zero exit returns its result, and `exit_code` holds the code; a timed-out, cancelled or lost job raises. The kernel reads replies on its own
 thread, so a reply reaches a cell that blocks in synchronous code, as `ctx.input()` does.
 
 The `llm` tool makes one `completeSimple` call with the conversation's model, or with `model` (`provider/modelId`).
 With `schema`, it asks for one JSON value matching the schema, takes the JSON out of a code fence if there is one, and
 checks it with pi-schema's `compile`. It returns `usage`, so its cost counts toward the session's.
+
+## Background jobs
+
+`bash()` runs every command as a job of the session's `JobRunner` (`src/repl/jobs.ts`), and the cell waits on it for
+`yield_after` seconds. A command that ends in time is answered as Durable's `bash` tool answered it: the output's tail
+(2,000 lines, 50 KB), `truncated`, the spill file and the exit code, and the cell records a `bash` call. One still
+running is detached: the cell gets `{ kind: "running", job, output }` (the output so far), its details list the job's
+id (`jobs`), and the job runs on outside the cell. Detaching returns a job that ended between the wait and the detach
+as ended, so its result goes to the cell rather than to nobody. A job whose cell took its result is dropped from the
+runner; only detached jobs stay listed.
+
+Jobs run through Durable's `NodeExecutionEnv.exec`, as the `bash` tool does (the same shell, timeout, process group and
+spill file), but outside any tool call. A nested Durable call belongs to its cell and is aborted with it, so a command
+that must outlive its cell cannot be one. The price: a job is not replayed or recorded as a nested call, and its
+command dies with makora.
+
+A detached job's record (secrets masked) is kept in the session's `makora.jobs` document, written when the job detaches
+and when it ends; a failed write is a session notice, never an error that ends makora. When a job ends with no cell
+waiting (`job.result()` counts waiters), one commit writes its record and admits a `<job_result>` input into its
+conversation with `admitInput`, the path a message to an agent takes: the root gets a follow-up, a running child a
+steer, a finished child is woken as by a message from its parent. A record says how a job ended only once its
+conversation was told, so a crash can neither lose the report nor send it twice. The input is masked like cell output
+and has the entry kind `makora.job-result`, which the transcript shows as `job <id> · <status>`. A delivery that
+fails (a removed child) becomes a session notice and the record is written alone. The runner gets its store before the
+session's tasks resume, since a resumed cell may detach a job at once. When the session opens, a record still
+`running` that is not one of this process's jobs is from a process that ended: it is reported as `lost` the same way.
+Closing a session cancels
+its running jobs without delivering them. An interrupted cell that is still waiting on its command's first
+`yield_after` seconds cancels it, as Durable aborts a nested `bash`.
+
+## Loki checks
+
+`src/repl/loki.ts` follows Loki's own pi shim (`shim/loki.ts` in Loki's repository) and Ultron's built-in integration.
+At the start of each cell `LokiSession.open` finds the git top level of the kernel's folder; without
+`.loki/loki.json` there, or without a `loki` binary (`LOKI_BIN`, else `PATH`; said once per session), the cell's
+`LokiCell` does nothing. Otherwise it keeps the files git sees as modified or untracked, with their size and time, and:
+
+- before `write` and `edit`, computes the file's new content (an edit's `oldText` must occur once; otherwise there is no
+  preview and Durable's `edit` reports the problem) and runs `loki --root <top> protect --file <path> --preview ultron`
+  with `{"cwd", "tool_name": "write", "tool_input": {"path", "content"}}` on stdin, 30 s at most;
+- before a `bash()` command, runs `loki --root <top> shell-writes --harness pi` with `{"cwd", "tool_name": "bash",
+  "tool_input": {"command"}}`, 15 s at most;
+- after the cell, runs `loki --root <top> hook --file ...` on files that changed since the cell started, 60 s at most,
+  leaving out a file that still holds the content Loki approved before `write`/`edit` changed it. A file Loki did not
+  check (a timeout, no preview) or that the cell changed again by other means is in the list. A failed hook is a note
+  even when Loki printed nothing.
+
+A non-zero exit refuses (the call raises `HostError` and is recorded as a failed call that never ran); stderr on a zero
+exit is a note for the cell's result. A timeout lets the call through with a note. The counts go to the cell's details
+as `guards.lokiRefused` and `guards.lokiNotes`.
+
+## Secret masking
+
+`src/repl/secrets.ts` ports Ultron's masker and its rules (`secret-patterns.json`: keyword prefilters, regexes with a
+value group, entropy and letter-and-digit checks, test values and safe spans such as `$VAR` and `os.environ[...]`).
+`CellOutput` masks the stream per completed line (a secret split across chunks is still caught, a private key from its
+first line to its end line; a line over 64 KB is masked as it stands), the notice and the result's text; `CallLog`
+masks the recorded argument previews; the session masks `<job_result>` inputs. The kernel's values are never touched.
+The count goes to the cell's details as `guards.secretsMasked`.
 
 ## What one cell saves
 

@@ -7,6 +7,9 @@ Usage:
   makora --resume [id]         resume a session (pick one when no id)
   makora ls                    list sessions
   makora rm <id>               delete a session, its worktrees, and its branches without work
+  makora usage [id] [--json]   report a session's turns, cells, subagents, tokens and cost (default: latest here)
+  makora usage --last <n> [--here] [--json]
+                               one line per recent session, all directories or only this one
   makora -p "<prompt>"         print mode: answer one prompt and exit
   makora update                update to the latest release
   makora setup                 build the Python environment REPL cells run in
@@ -46,6 +49,14 @@ for invalid arguments (the message and the usage go to stderr), such as `--ephem
 exits; a detached `makora dream-worker <id>` process runs it, logging to `~/.makora/memory/dreams/<id>.log`. `dream
 setup` waits for its checks and pulls, and prints what it found. `dream`, `wiki` and `wiki-setup` take `--fake` like a
 run. See [features/memory.md](../features/memory.md).
+
+`usage` reads a stored session without opening it for writing (a copy of its database, so a session open in another
+makora is read as it stands) and prints its report: turns and wall time, cells and failed or interrupted ones (as the
+python tool recorded them: sessions from before makora recorded interruptions count those cells as failed), helper
+calls by name, subagents by state, tokens and cost per model, guards (masked secrets, Loki refusals and notes) and
+background jobs. A number the session did not keep prints as `not recorded`, a cost no provider reported as `unknown`,
+never as 0. `--json` prints the same as `makora.session-report/1`; `--last <n>` prints one line per recent session.
+`/usage` in the TUI reports the open session. A port of Ultron's `ultron usage`.
 
 `rm <id>` lists what deleting the session removes (its worktrees, the write branches without work, its refs and its
 directory) and which branches it keeps, then deletes it only after `y` or `yes` on stdin. See

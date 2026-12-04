@@ -301,3 +301,45 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   `embeddinggemma-2`, which Ollama 0.40 loads where `embeddinggemma` fails. A dream flags a claim whose anchored file
   changed a line naming it as stale, without retiring it: a pilot measured 12% false alarms.
   See [apps/makora/docs/memory.md](../apps/makora/docs/memory.md).
+
+- **Loki checks the REPL's writes (2026-12-03).** In a repository with `.loki/loki.json`, `write()`/`edit()` go through
+  `loki protect --preview ultron` with the file's new content, `bash()` through `loki shell-writes`, and files a cell
+  changed otherwise through `loki hook` after it; a refusal raises in the cell, a note joins its result, a check that
+  times out lets the write through with a note. makora runs the external `loki` CLI (`LOKI_BIN` or `PATH`) and never
+  creates or commits `.loki/`: Ultron's automatic `.loki/` commit rides along in pull requests. Source: Ultron's
+  built-in Loki integration and Loki's pi shim.
+- **Secrets are masked in everything a cell sends to the model or the transcript (2026-12-03).** Stream, result,
+  argument previews, `<job_result>` messages, stored job records and the output a failed host check shows; variables
+  keep the real values. Always on: a key printed by a cell
+  otherwise lands in `session.sqlite`, the provider's logs and memory. Source: Ultron's secret masking and its rules.
+- **`bash()` runs commands as jobs that yield after 30 seconds (2026-12-03).** A command still running then becomes a
+  background job; the conversation gets a `<job_result>` input when it ends with no cell waiting. Jobs run through
+  Durable's `NodeExecutionEnv` outside any tool call, because a nested Durable call is aborted with its cell; a job is
+  therefore not replayed, and one a crashed makora left running is reported lost. Their records are a Durable
+  document, so a job's report and its record are one commit. Yielding is the default because
+  Ultron found models rarely use opt-in background work. A command still running returns a `BashResult` with `.job`,
+  like Ultron's, but its `.output` and `.exit_code` raise `JobRunning` instead of giving partial output and `None`:
+  `if r.exit_code != 0` on a running command would otherwise report a failure, and `print(r.output)` would look like
+  the whole output. Printing the result shows the output so far with a note. Source: Ultron's background jobs.
+- **A subagent's claims are checked by the host (2026-12-03).** A child ends with `finish(status, summary, evidence,
+  changed_files)`; "passed" needs evidence. Before its folder is deleted, the host compares the claimed files with its
+  branch's changes (verified, contradicted, unverified) and runs the parent's `spawn(..., checks=[...])`
+  (checks_failed). With `retry=N` (up to 3) the host runs a child whose checks failed again, with the failures as its
+  input, before reporting once; contradicted and unverified claims and stopped children are not retried. No reviewer
+  hop yet. Source: Ultron's checked sub-agent verdicts and host-run contracts (`hop={"retry": N}`).
+- **`makora usage` reports a session offline (2026-12-03).** From a copy of its database, never writing to it; numbers
+  a session did not keep print as "not recorded" and an unreported cost as "unknown", never 0. Source: Ultron's
+  `ultron usage`.
+- **Loki runs in CI; its scan is the gate (2026-12-03).** `loki scan --base` fails the job on new findings, `loki
+  hygiene` notes are warnings, as Ultron treats them, since some are false positives. The job skips until the base has
+  `.loki/loki.json`, because Loki refuses a change that adds its own policy.
+- **Rules from AGENTS.md that a file can show are tests (2026-12-03).** `test/structure.test.ts`: no inline imports, a
+  purpose comment opening each source file, at most 700 lines per source file with today's larger files capped at
+  their size. Source: Ultron's `workspace-checks`.
+- **Protocols get TLA+ specs, checked with everystate (2026-12-04).** A protocol whose steps are separate commits, with
+  restarts and other actors between them, gets a spec under `apps/makora/specs/` with a config for the code, variants
+  that each remove one safeguard, and expected verdicts; `specs/check.sh` runs every rule on its own. The first,
+  `agent-retry`, found that a child whose `usd` budget was spent was still retried: the cost limit is checked only after
+  a tool round, so the retry spent at least one more request. Such a child is now reported as not retried, as a wake
+  refuses one. everystate rather than TLC: one native binary from npm, no Java. Source: Ultron's `specs/` and its
+  `check.sh` (MIT).

@@ -58,13 +58,45 @@ The REPL tests need uv or Python too, because they build a real environment in t
 | `test/git-writes.test.ts` | The per-repository git write queue across worktrees and repositories, and waiting for a lock another process holds |
 | `test/list-window.test.ts` | The dashboard list's window: a list that fits, the selection at the top, middle and bottom, section titles, scrolling up and down, a resize, and a screen too short for the markers |
 | `test/quiz.test.ts` | `/quiz` with the fake model and a real kernel in a temporary repo: the saved page's questions and diffs, the opener called once, the notice, a bad bank's errors back in the cell, and the ranges `/quiz` asks for. `test/quiz-bank.test.ts` and `test/quiz-page.test.ts` need no kernel ([architecture/quiz.md](architecture/quiz.md#tests)) |
+| `test/structure.test.ts` | Rules from `AGENTS.md` over the files: no inline imports, a purpose comment opening each source file, and at most 700 lines per source file (files over it when the test was written keep their size as their cap) |
 | `test/session-delete.test.ts` | `makora rm` on a session with a fork, a reviewer and two writers (one branch with work, one empty), after a cleaned temp folder took the review checkout, and the same cleanup when an ephemeral session closes |
 
 For TUI changes, check the real screen in tmux with `--fake` and a temporary `MAKORA_HOME`, at a wide size (140x40), a
 narrow one (80x40) and a short one (140x20). Example harnesses from phase 1 are kept locally in `.audit/harness/`
 (not committed). `apps/makora/scripts/tmux-agents.sh`, `apps/makora/scripts/tmux-dashboard.sh` and `scripts/tmux-dashboard-scroll.sh` (40 agents, the list scrolled at 140x40 and 90x40) drive subagents and
-the agents dashboard end to end in a temporary repository; each saves its screens under `/tmp/makora-agents/` or
+the agents dashboard end to end in a temporary repository; `apps/makora/scripts/tmux-bash-row.sh` checks that a running cell lists its `bash()` call live (a job, not a nested Durable call); each saves its screens under `/tmp/makora-agents/` or
 `/tmp/makora-dashboard/` and exits non-zero when a wait times out.
+
+### Specs
+
+Protocols whose steps are separate commits, with restarts and other actors able to land between them, get a TLA+ spec
+in `apps/makora/specs/<name>/`: one `.tla` file whose header names the functions each step stands for, a `code.cfg`
+for the code as it is, `broken_*.cfg` (and `before_*.cfg`) variants that take one safeguard out, and an `expected` file
+saying which rule holds or breaks under each. A rule that never breaks under any variant proves nothing.
+
+```sh
+cd apps/makora
+npm run specs                         # every spec
+specs/check.sh specs/agent-retry      # one
+```
+
+`specs/check.sh` (a port of Ultron's) checks each rule in a run of its own with everystate 0.3.1, a native TLA+ model
+checker with TLC's command line (`npx` fetches it; no Java), and prints the shortest bad sequence when a verdict
+differs. `specs/agent-retry` covers `spawn(..., retry=N)`: the checks judged once per attempt, the failures sent once,
+no run after the parent's stop, no retry past the usd budget, at most N retries and one result.
+
+A spec's `view.mjs` gives its states and steps in the user's words for the statechart skill, which checks the spec and
+draws it as a Mermaid chart, with the shortest path to each broken rule:
+
+```sh
+skills/statechart/scripts/statechart specs/agent-retry/agent_retry.tla --config specs/agent-retry/before_budget_fix.cfg \
+  --view specs/agent-retry/view.mjs --out /tmp/agent-retry-chart
+```
+
+### Fuzzing
+
+Code that parses or transforms untrusted text has a STITCH++ harness in `apps/makora/stitch/<name>/`; the first,
+`secret-masker`, fuzzes the secret masker. How to run one, with a headless Docker VM: `apps/makora/stitch/README.md`.
 
 `test/install-sh.test.ts` runs `install.sh` with a temporary `HOME` against a fake GitHub on `127.0.0.1` serving fake
 release tarballs: a fresh install, the same version, upgrades and pruning, `--version`, a checksum mismatch and a
@@ -160,13 +192,35 @@ share one parser, `scripts/release/commits.ts`.
 
 | Workflow | Runs | On |
 | --- | --- | --- |
-| `makora.yml` | Node 22 and Python 3.12 (`actions/setup-python`, pinned by commit), `npm ci`, model data, makora `check` and tests | PRs and pushes to `main` touching `apps/makora`, `packages`, the lockfile |
+| `makora.yml` | Node 22 and Python 3.12 (`actions/setup-python`, pinned by commit), `npm ci`, model data, makora `check` and tests; a `loki` job (below) | PRs and pushes to `main` touching `apps/makora`, `packages`, the lockfile |
 | `makora-release.yml` | The release plan; the release PR, or the check, tests, build, tag and GitHub release of a merged one | Pushes to `main` |
 | `commit-messages.yml` | `commit-lint.mjs` on the first-parent commits of the PR or the push | All PRs and pushes to `main` |
 | `makora-skills.yml` | `sync-skills --check`; daily `--latest` and a sync PR | See [architecture/skills-pipeline.md](architecture/skills-pipeline.md) |
 | `ci.yml` (upstream) | Root build and check | All PRs |
 
 `makora-skills.yml`'s sync job needs the `MAKORA_BOT_TOKEN` secret; `makora-release.yml` uses it when set.
+
+### Loki
+
+[Loki](https://github.com/alfredosdpiii/loki) checks a change against its base with deterministic rules and real
+analyzers (hardcoded secrets, injection sinks, protected files, new complexity hotspots, clones and import cycles, net
+new Ruff and Oxlint findings). `makora.yml`'s `loki` job runs it when `.loki/loki.json` is on both the change and its
+base: Loki refuses a change that adds or edits its own policy until that policy is on the base, so the job skips with a
+notice until then. It caches `cargo install loki-guardrails --version 0.4.7 --locked`, installs Ruff 0.15.8 and Oxlint
+1.83.0, then:
+
+- `loki scan --base <base>` fails the job on new findings.
+- `loki hygiene --base <base> --json` prints its notes (swallowed errors, duplicated blocks, oversized functions) as
+  warnings; it does not fail the job, as in Ultron, because some notes are false positives.
+
+Locally, with `loki` installed (`cargo install loki-guardrails`):
+
+```sh
+loki scan --base origin/main
+loki hygiene --base origin/main
+```
+
+makora's REPL runs the same `loki` binary on the agent's writes ([features/repl.md](features/repl.md#loki-checks)).
 
 ## Changing skills
 
