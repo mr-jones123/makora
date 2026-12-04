@@ -369,3 +369,6 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   dreamer alone catches few real changes (4 of 15 updates, 2 of 5 contradictions on its test split, measured with
   `makora dream bench`); this threshold sends 105 of 352 pairs on and holds 15 of the 20. The user chose on by default over opt-in and over
   escalating only the user's claims. `makora dream bench` measures it on any labelled file.
+- **A write to a file a claim is about names the claim (2026-12-04).** After a cell's `write()` or `edit()` changes a
+  file a live claim is anchored to, the cell's result names the claim once per conversation. Only those calls: they
+  carry their path, and a diff of the tree after every cell would cost a git walk per cell.

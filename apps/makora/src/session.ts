@@ -31,6 +31,7 @@ import { KernelManager } from "./kernel/manager.ts";
 import { type Brief, sessionBriefs } from "./memory/brief.ts";
 import { autoDreamCommand } from "./memory/commands.ts";
 import { ingestClosedSession } from "./memory/ingest.ts";
+import { sessionPointers } from "./memory/pointers.ts";
 import { projectOf } from "./memory/project.ts";
 import { RECALL_ENTRY, type RecallData, recallClaims, recallText } from "./memory/recall.ts";
 import { memoryPath, openMemory } from "./memory/store.ts";
@@ -182,6 +183,7 @@ async function open(
 			defaultCwd: meta.cwd,
 			images: app.images,
 			jobs,
+			pointers: sessionPointers(app.paths.home, () => app.settings.memory.recall),
 		});
 		const registry = createRegistry();
 		registry.install(createCodingTools({ images: app.images }));

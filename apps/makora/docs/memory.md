@@ -367,6 +367,14 @@ The first dream makora had, kept: it reads transcripts instead of saved claims (
 - **Cost**: a ceiling per run, checked against an estimate before it starts; the run records what it spent.
   Anthropic's cookbook dream cost about $8 for 50 long sessions (about 12 MB) and $0.36 for 11 small ones.
 
+### Pointers
+
+The python tool records the paths of a cell's successful `write` and `edit` calls (`CallLog.written`) and, after the
+cell, asks `sessionPointers` (`src/memory/pointers.ts`) for the live claims of the project anchored to them: paths are
+made relative to the repository's top, as `anchors.path` holds them. A claim is named once per conversation (a set in
+the session's memory). The lines join the cell's result after Loki's notes; a memory that cannot be read gives one
+note instead, never a failed cell.
+
 ### Escalation
 
 `ollamaLabeler` asks Ollama for `logprobs` with the 8 likeliest tokens at each place. `relationOdds` finds the token

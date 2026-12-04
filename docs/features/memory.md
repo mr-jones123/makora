@@ -179,6 +179,18 @@ count). At most three, and none the brief already shows. The recall is stored in
 into memory. A recalled claim counts as read, like a search result. Recall applies to what you type into the main
 conversation; `memory.recall: false` turns it off.
 
+## Pointers
+
+A claim saved with `files` is about those files. When a cell's `write()` or `edit()` changes one of them, the cell's
+result names the claim, so the model checks it still holds:
+
+```text
+[memory] #4 (decision) is about cache.ts: The cache lives in ~/.cache/demo. Check it still holds after this change.
+```
+
+Each claim is named once per conversation. Files changed another way (a script, `bash()`) are not looked up. Pointers
+follow `memory.recall`.
+
 ## Searching from cells
 
 | Helper | What it returns |
