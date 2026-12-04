@@ -185,6 +185,26 @@ its running jobs without delivering them, and so does stopping or removing a sub
 finished child's jobs run on, and their results wake it. An interrupted cell that is still waiting on its command's first
 `yield_after` seconds cancels it, as Durable aborts a nested `bash`.
 
+```mermaid
+sequenceDiagram
+  participant Cell as Python cell
+  participant R as JobRunner (repl/jobs.ts)
+  participant Doc as makora.jobs document
+  participant Conv as conversation
+  Cell->>R: bash(command, yield_after=30)
+  alt ends within yield_after
+    R-->>Cell: output, exit code (the cell records a bash call)
+  else still running
+    R-->>Cell: running result with .job and the output so far
+    R->>Doc: record (secrets masked)
+    Note over Cell: the cell and the turn go on
+    R->>Doc: job ended: record its end
+    R->>Conv: same commit: <job_result> input (follow-up, steer, or wake)
+  end
+```
+
+Background jobs are a port of [Ultron](https://github.com/alfredosdpiii/ultron-rs)'s (MIT).
+
 ## Loki checks
 
 `src/repl/loki.ts` follows Loki's own pi shim (`shim/loki.ts` in Loki's repository) and Ultron's built-in integration.
@@ -205,6 +225,22 @@ At the start of each cell `LokiSession.open` finds the git top level of the kern
 A non-zero exit refuses (the call raises `HostError` and is recorded as a failed call that never ran); stderr on a zero
 exit is a note for the cell's result. A timeout lets the call through with a note. The counts go to the cell's details
 as `guards.lokiRefused` and `guards.lokiNotes`.
+
+```mermaid
+flowchart LR
+  W["write() / edit()"] -->|new content| P["loki protect --preview"]
+  B["bash()"] --> SW["loki shell-writes"]
+  P -->|exit 0| OK[call runs]
+  SW -->|exit 0| OK
+  P -->|non-zero| X[HostError: refused, recorded as a failed call]
+  SW -->|non-zero| X
+  OK --> END[cell ends]
+  END --> H["loki hook --file (files changed since the cell started)"]
+  H -->|non-zero or stderr| N[note in the cell's result]
+```
+
+The checks are [Loki](https://github.com/alfredosdpiii/loki)'s (MIT); makora calls its CLI as Loki's pi shim and
+[Ultron](https://github.com/alfredosdpiii/ultron-rs) do. Nothing runs in a repository without `.loki/loki.json`.
 
 ## Secret masking
 

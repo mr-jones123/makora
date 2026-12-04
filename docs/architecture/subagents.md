@@ -249,6 +249,28 @@ folder (it was deleted after the last judging); `finishedResult` adds it again b
 `check.attempts` says how many runs were judged. No reviewer hop: the parent decides what to do with the outcome.
 The protocol is checked by the TLA+ spec `apps/makora/specs/agent-retry` (see `docs/development.md`).
 
+```mermaid
+stateDiagram-v2
+  [*] --> running: spawn(..., checks=[...], retry=N), N at most 3
+  running --> judging: the run settles with an answer
+  running --> stopped: cost, time, user or error
+  judging --> verified: verdict matches the branch, checks pass
+  judging --> contradicted: verdict's changed_files differ from the branch
+  judging --> unverified: no verdict, or nothing to compare
+  judging --> checks_failed: a check fails
+  checks_failed --> running: attempt <= N and budget left (one commit, held input with the failures)
+  checks_failed --> reported: retries used up, or the usd budget spent
+  verified --> reported
+  contradicted --> reported
+  unverified --> reported
+  stopped --> reported
+  reported --> [*]: agent_result to the parent, check.attempts = runs judged
+```
+
+Only `checks_failed` retries: a contradicted or unverified verdict and a stopped child go to the parent at once, which
+decides what to do. Checked subagent verdicts, host-run checks and the retry are ports of
+[Ultron](https://github.com/alfredosdpiii/ultron-rs)'s (MIT).
+
 ## Messaging
 
 `await send(to, message)` (`src/agents/messaging.ts`) reaches the caller's parent (`"parent"`), a sibling or a direct

@@ -13,7 +13,7 @@ fix one of them in the same change.
 | 2 | Persistent Python REPL as the model's one tool: file and shell helpers, `llm`, `ctx`, per-cell snapshots, `--ephemeral`; plus the `/diff` view | **Built**, with `/fork`; open: pruning |
 | 3 | Subagents, each with its own worktree and REPL; `wait_agents`; the agents dashboard | **Built**, with pstack model tiers (`/pstack`) |
 | Quiz | `/quiz`: a self-scoring HTML quiz on what a session built and decided | **Built** |
-| Memory | `memory.save` from cells, `/dream` consolidating with a local dreamer model, hybrid search, the Obsidian wiki | **Built**; open: the notes vault as a source, pruning, a prompt index |
+| Memory | `memory.save` from cells, `/dream` consolidating with a local dreamer model and escalating unsure labels, hybrid search, the session brief, recall before each message, pointers on writes, secrets kept out, the Obsidian wiki | **Built**; open: the notes vault as a source, pruning |
 | Releases | `install.sh`, `makora update`, versioning from conventional commits through a release PR | **Built**; first release 0.1.0 when its release PR merges |
 | 4+ | Background service, autonomous mode, evals against Prime Agent, self-evolution, sandboxes | Planned |
 
@@ -37,11 +37,16 @@ Details and open items: [roadmap.md](roadmap.md).
    - [features/memory.md](features/memory.md): dreams, searching memory from cells, the Obsidian wiki, embeddings.
 4. Architecture, how it is built:
    - [architecture/overview.md](architecture/overview.md): the big picture, process model, module map, files on disk.
-   - [architecture/runtime.md](architecture/runtime.md): the Durable harness wiring, prompt, models, settings.
+   - [architecture/runtime.md](architecture/runtime.md): the Durable harness wiring, prompt, models, settings, a
+     message's path through the playbook router and memory recall.
    - [architecture/tui.md](architecture/tui.md): the TUI's live model, layout, state and key routing.
    - [architecture/auth.md](architecture/auth.md): the account store, locking, login flow, the pi-ai change.
-   - [architecture/skills-pipeline.md](architecture/skills-pipeline.md): the skills generator, lock, adapter and CI.
-   - [architecture/repl.md](architecture/repl.md): the REPL as built: kernel, protocol, snapshots, restore.
+   - [architecture/skills-pipeline.md](architecture/skills-pipeline.md): the skills generator, lock, adapter and CI;
+     the skill index and the playbook router at run time.
+   - [architecture/repl.md](architecture/repl.md): the REPL as built: kernel, protocol, background jobs, Loki checks,
+     secret masking, snapshots, restore.
+   - [architecture/memory.md](architecture/memory.md): memory's data flow, dreams, the brief, recall and pointers, with
+     diagrams; the full design is in `apps/makora/docs/memory.md`.
    - [architecture/forks.md](architecture/forks.md): forks: the fork document, worktrees, switching, removing.
    - [architecture/subagents.md](architecture/subagents.md): subagents as built: the anchor, records, worktrees,
      limits, messaging, `wait_agents`, merge, crash safety.

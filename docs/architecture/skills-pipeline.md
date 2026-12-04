@@ -59,3 +59,34 @@ A failed sync (usually a new upstream term) emails the repository owner. The fix
 `scripts/check-pinned-deps.mjs` skips `apps/makora/skills`: upstream ships tooling manifests with version ranges
 (`poteto-mode/scripts/package.json`) that its scripts need. `apps/makora/biome.json` excludes `skills/`, `skills-src/`
 and `skills.lock.json`, which the generator formats.
+
+## At run time: the skill index and the playbook router
+
+The pipeline above decides which skills ship; two pieces decide when the model uses them, both ports of
+[Ultron](https://github.com/alfredosdpiii/ultron-rs) (MIT):
+
+- **The index** (`renderSkillIndex` in `src/skills.ts`, a prompt section): one line per bundled skill the model is not
+  offered by name (`disable-model-invocation`), under "use them on your own"; the `principle-*` skills as one list of
+  names. Skills in your own folders are offered as their frontmatter says and never indexed. `skills.proactive`.
+- **The router** (`src/playbook-route.ts`): keyword routes over each message you send pick a poteto-mode playbook and
+  store it, whole, as a `makora.playbook` entry before the message, once per context. `skills.playbooks`.
+
+```mermaid
+flowchart TD
+  M[message you send] --> C{a command, or under 5 words that do not open as a request?}
+  C -->|yes| N[no playbook]
+  C -->|no| E[read the first and last 40 words]
+  E --> Q{reads as a question?}
+  Q -->|yes| QR{a non-code route matches?}
+  QR -->|yes| P[that playbook]
+  QR -->|no| I[Investigation]
+  Q -->|no| R{first matching route}
+  R -->|babysit, shipping, opening-a-pr, ..., bug-fix, perf-issue, refactoring, feature, investigation| P
+  R -->|none| N
+  P --> S{shown since the last compaction?}
+  S -->|yes| N
+  S -->|no| W[write makora.playbook before the message]
+```
+
+The slash menu lists makora's commands and no skills; `/skill:<name>` typed in full still runs one
+([features/skills.md](../features/skills.md)).

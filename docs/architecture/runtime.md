@@ -57,6 +57,32 @@ The `makora` extension (`src/extension.ts`) contributes sections that Durable re
 Durable stores section changes as transcript entries and only sends what changed, which keeps provider prompt caches
 warm.
 
+## A message's path
+
+What happens between pressing Enter and the model's first token. The router and recall write their entries before
+the message, so the transcript shows what the model was given; the brief and the skill index are prompt sections.
+
+```mermaid
+sequenceDiagram
+  participant U as You
+  participant S as session.ts
+  participant R as playbook-route.ts
+  participant M as memory/recall.ts
+  participant D as Durable conversation
+  participant L as Model
+  U->>S: message
+  S->>R: routePlaybook(text)
+  R-->>S: Bug fix, Feature, Investigation, ... or none
+  S->>D: write makora.playbook (once per context)
+  S->>M: claims that bear on the message
+  S->>D: write makora.recall
+  S->>D: input (the message)
+  D->>L: system prompt (skills, skill index, memory brief) + history + playbook + recall + message
+```
+
+The router is off with `skills.playbooks: false`, recall with `memory.recall: false`, the skill index with
+`skills.proactive: false` ([skills](../features/skills.md), [memory](memory.md)).
+
 ## Models and settings
 
 - The model of a new session comes from `--model`, else `~/.makora/settings.json`, else the first Anthropic model

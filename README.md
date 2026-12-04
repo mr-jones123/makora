@@ -32,16 +32,49 @@ Then `/login` to connect a provider. Details: [getting started](docs/getting-sta
 | --- | --- |
 | Durable sessions | SQLite sessions that resume after any crash; one writer per session; `--ephemeral` for none. [sessions](docs/features/sessions.md) |
 | Python REPL | The model works in a persistent kernel: `read`, `write`, `edit`, `bash`, `llm` from cells; variables and a git tree saved after each cell. [repl](docs/features/repl.md) |
-| Subagents | `spawn(name, task, mode="write" \| "review")`: own worktree, REPL and budget; messaging; `wait_agents`; work returns only through `merge`; a child's `finish(...)` verdict is checked against its branch, and `checks=` run host-side. [subagents](docs/features/subagents.md) |
+| Subagents | `spawn(name, task, mode="write" \| "review")`: own worktree, REPL and budget; messaging; `wait_agents`; work returns only through `merge`; a child's `finish(...)` verdict is checked against its branch, `checks=` run host-side, and `retry=N` (up to 3) sends the failures back to the child. [subagents](docs/features/subagents.md) |
 | Background jobs | A `bash()` command still running after 30 s runs on as the result's `.job`; a `<job_result>` message arrives when it ends. [repl](docs/features/repl.md#background-jobs) |
 | Guards | [Loki](https://github.com/alfredosdpiii/loki) checks the agent's writes and shell writes in repositories with a Loki policy; secrets in cell output are masked. [repl](docs/features/repl.md#loki-checks) |
 | `makora usage` | A session's turns, cells, subagents, tokens and cost per model, guards and jobs; `/usage` in the TUI. [cli](docs/reference/cli.md) |
 | Agents dashboard | Ctrl+A: every agent's state, budget, cells, messages and changes; open, diff, merge, stop, remove. [tui](docs/features/tui.md) |
 | `/fork` and `/diff` | Fork a conversation at an earlier point, with that point's variables and files; review changes by tab. [diff](docs/features/diff.md) |
 | `/quiz` | A self-scoring HTML quiz on what a session built and decided, with annotated diffs. [quiz](docs/features/quiz.md) |
-| Memory | `/dream` turns a project's sessions into claims with quoted evidence; `memory.search` from cells; `/wiki-setup` renders them into an Obsidian vault. [memory](docs/features/memory.md) |
-| Skills | pstack and no-mistakes bundled; `/pstack` picks the code and judge models. [skills](docs/features/skills.md) |
+| Memory | `/dream` turns a project's sessions into claims with quoted evidence; each session starts with a brief of them, each message you send brings the claims that bear on it, and writing a file names the claims about it; `memory.search` from cells; secrets never enter memory; `/wiki-setup` renders it into an Obsidian vault. [memory](docs/features/memory.md) |
+| Skills | pstack and no-mistakes bundled, used by need: the prompt indexes makora's own skills for the model to use on its own, and a request for engineering work opens with the playbook that fits it (bug fix, feature, refactoring, investigation, ...). The slash menu lists commands only; `/pstack` picks the code and judge models. [skills](docs/features/skills.md) |
 | Accounts | Several provider logins, including Claude Pro/Max, switched with `/accounts`. [accounts](docs/features/accounts.md) |
+
+## How it fits together
+
+```mermaid
+flowchart TB
+  You[you] -->|message| S[session]
+  subgraph before[before the model sees the message]
+    S --> PB[playbook router: the playbook that fits]
+    S --> RC[memory recall: claims that bear on it]
+    BR[prompt: memory brief and skill index]
+  end
+  PB --> H[Durable harness]
+  RC --> H
+  BR --> H
+  H <--> LLM[model]
+  H -->|python tool| K[Python kernel]
+  subgraph tools[what a cell can do]
+    K -->|"write / edit / bash"| G{Loki checks}
+    G -->|allowed| FS[project files and shell]
+    K -->|"bash past 30 s"| J[background job]
+    K -->|spawn| A[subagent: own worktree, REPL, budget]
+  end
+  J -->|job_result| H
+  A -->|"verdict, checks, retry"| H
+  H --> DB[(session.sqlite)]
+  DB -->|ingest, dream| MEM[(memory)]
+  MEM -.-> BR
+  MEM -.-> RC
+```
+
+Each piece has its page: [runtime](docs/architecture/runtime.md#a-messages-path), [REPL, jobs and Loki](docs/architecture/repl.md),
+[subagents](docs/architecture/subagents.md#judging-a-finished-child), [memory](docs/architecture/memory.md) and
+[skills](docs/architecture/skills-pipeline.md#at-run-time-the-skill-index-and-the-playbook-router).
 
 ## Docs
 
@@ -53,7 +86,7 @@ Then `/login` to connect a provider. Details: [getting started](docs/getting-sta
 
 ```sh
 npm install --ignore-scripts
-npm run hydrate:model-data
+npm run hydrate:model-data   # the model catalog, from the pinned snapshot; no network
 cd apps/makora
 npm start               # the TUI from source
 npm run check           # lint and types
@@ -88,7 +121,10 @@ Several guards and tools come from [Ultron](https://github.com/alfredosdpiii/ult
 also works in a persistent Python REPL: Loki checks on the REPL's writes, secret masking of cell output (its rules,
 `secret-patterns.json`, are ported unchanged), background jobs for long commands, checked subagent verdicts with
 host-run checks, and the session usage report. The checks themselves are [Loki](https://github.com/alfredosdpiii/loki)'s
-(MIT): makora runs its `loki` CLI on the agent's writes, following Loki's own pi shim, and in CI. See
+(MIT): makora runs its `loki` CLI on the agent's writes, following Loki's own pi shim, and in CI. From Ultron too:
+memory's session brief, recall before each message, pointers on writes, dreamer escalation and keeping secrets out of
+memory; the skill index and the keyword playbook router (Ultron's `playbook_route.rs` routes); retries after failed
+checks; and the way makora verifies itself, with TLA+ specs checked by everystate and STITCH++ fuzzing harnesses. See
 [docs/decisions.md](docs/decisions.md) for what each port changed.
 
 ## License
