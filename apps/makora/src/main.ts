@@ -10,6 +10,7 @@ import { parseCli, type SessionChoice, USAGE, type UsageTarget } from "./cli-arg
 import { describeBuild, INSTALL } from "./install.ts";
 import { ensurePythonEnv } from "./kernel/python-env.ts";
 import {
+	dreamBenchCommand,
 	dreamCancelCommand,
 	dreamCommand,
 	dreamSetupCommand,
@@ -73,6 +74,11 @@ async function main(): Promise<number> {
 					? dreamStatusCommand(app, command.id)
 					: dreamCancelCommand(app, command.id);
 			}, command.fake);
+		case "dreamBench":
+			return memoryCommand(
+				(app) => dreamBenchCommand(app, command.file, { limit: command.limit, escalate: command.escalate }),
+				command.fake,
+			);
 		case "dreamWorker":
 			return dreamWorkerCommand(openApp(makoraHome(), command.fake), command.id);
 		case "wiki":

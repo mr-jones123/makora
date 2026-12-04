@@ -364,3 +364,8 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   the project's changed sessions when no sweep of the project started in the last 24 hours. Off by default: a sweep
   spends money on the pstack tiers without the user asking. Once a day on close needs no scheduler and bounds the spend
   to one `memory.dreamBudgetUsd` a day per project.
+- **Unsure dreamer labels go to the judge tier, on by default (2026-12-04).** When the dreamer's odds give `updates`
+  plus `contradicts` 2% or more, the pair is labelled again by the pstack judge tier within the dream's budget. The
+  dreamer alone catches few real changes (4 of 15 updates, 2 of 5 contradictions on its test split, measured with
+  `makora dream bench`); this threshold sends 105 of 352 pairs on and holds 15 of the 20. The user chose on by default over opt-in and over
+  escalating only the user's claims. `makora dream bench` measures it on any labelled file.

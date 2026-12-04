@@ -1,11 +1,13 @@
 // Memory's commands, shared by the command line and the TUI: starting, watching and canceling a dream, running one as
 // the worker process, setting up the wiki and rendering it. Each returns the text to show.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { defaultModel, type MakoraApp } from "../app.ts";
 import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { clampThinking, type Tier } from "../pstack.ts";
+import { benchReport, readBenchPairs, runBench } from "./bench.ts";
 import {
 	cancelDream,
 	type DreamKind,
@@ -140,6 +142,31 @@ export async function closingDream(
 	return undefined;
 }
 
+/**
+ * `makora dream bench <file>`: run the labelled pairs in `file` through the dreamer, and with `escalate` the pairs its
+ * odds send on through the pstack judge tier, and report how each did.
+ */
+export async function dreamBenchCommand(
+	app: MakoraApp,
+	file: string,
+	options: { readonly limit: number | undefined; readonly escalate: boolean },
+): Promise<string> {
+	const { pairs, skipped } = readBenchPairs(readFileSync(file, "utf8"));
+	const chosen = options.limit === undefined ? pairs : pairs.slice(0, options.limit);
+	if (chosen.length === 0) return `No labelled pair in ${file}.`;
+	const dreamer = dreamerOf(app);
+	const labeler = labelerOf(app, dreamer);
+	if (typeof labeler === "string") return `The dreamer is not ready: ${labeler}.`;
+	const judge = options.escalate ? await tierModel(app, "judge") : undefined;
+	if (options.escalate && judge === undefined) return "No judge model: log in to a provider or set one with /pstack.";
+	const escalate = judge === undefined ? undefined : registryLabeler(app.models, judge.model);
+	const { rows, cost } = await runBench(chosen, labeler, escalate, (done) => {
+		if (done % 25 === 0 || done === chosen.length) process.stderr.write(`${done} of ${chosen.length} pairs\n`);
+	});
+	const report = benchReport(rows, { dreamer: dreamModelName(dreamer), judge: judge?.model.id }, cost);
+	return skipped.length === 0 ? report : `${report}\nSkipped lines that are not labelled pairs: ${skipped.join(", ")}`;
+}
+
 /** `/dream status [id]`: dream `id`, or the newest. */
 export function dreamStatusCommand(app: MakoraApp, id: number | undefined): string {
 	const store = openMemory(memoryPath(app.paths.home));
@@ -233,7 +260,15 @@ async function dreamWork(app: MakoraApp, dream: DreamRow): Promise<DreamWork | s
 	if (dream.kind === "consolidate") {
 		const named = dream.model === null ? undefined : parseDreamModel(dream.model, app.settings.memory.embed.url);
 		const labeler = labelerOf(app, named ?? dreamerOf(app));
-		return typeof labeler === "string" ? labeler : { kind: "consolidate", labeler };
+		if (typeof labeler === "string") return labeler;
+		const judge = app.settings.memory.escalate ? await tierModel(app, "judge") : undefined;
+		return judge === undefined
+			? { kind: "consolidate", labeler }
+			: {
+					kind: "consolidate",
+					labeler,
+					escalate: { labeler: registryLabeler(app.models, judge.model), name: judge.model.id },
+				};
 	}
 	const analyzer = await tierModel(app, "code");
 	const organizer = await tierModel(app, "judge");

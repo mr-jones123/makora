@@ -104,6 +104,20 @@ the names the claim mentions (backticked spans, quoted phrases, `--flags`, camel
 A match flags the claim in the report and on its wiki page as "code changed since it was saved; check it". Its status
 does not change: about one flag in eight is a false alarm.
 
+### Escalation
+
+Makora's dreamer tells changes apart worst: it labels most `updates` and `contradicts` pairs as something else. So
+when its own odds give `updates` plus `contradicts` a chance of 2% or more, the pair is labelled again by the pstack
+judge tier, and the judge's label stands. On makora's 352 test pairs (`makora dream bench`, Ollama 0.40) that sends 105
+pairs on (30%) and holds 15 of the 20 real changes; the dreamer alone gets 4 of 15 updates and 2 of 5 contradictions. The judge's cost counts against `memory.dreamBudgetUsd`, and the dream's report lists
+each escalated pair with both labels. `memory.escalate: false` turns it off; a dreamer that reports no odds (a model
+`/model` lists) never escalates.
+
+`makora dream bench <file> [--limit n] [--escalate]` measures this on labelled pairs in the dreamer's training format
+(chat examples whose assistant reply names the relation): the dreamer's agreement, macro-F1 and recall per relation,
+how many pairs its odds would escalate and how many real changes those hold, and with `--escalate` the same scores
+with the judge tier on those pairs and what it cost.
+
 ### Choosing the dreamer
 
 `memory.dreamModel` in `~/.makora/settings.json`:

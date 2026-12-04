@@ -9,7 +9,14 @@ import { openApp } from "../src/app.ts";
 import { dreamWorkerCommand } from "../src/memory/commands.ts";
 import { type DreamDeps, dreamRow, runDream, startDream } from "../src/memory/dream.ts";
 import { dreamWaiting } from "../src/memory/dream-consolidate.ts";
-import { DREAMER_PROMPT, pairMessage, parseLabel } from "../src/memory/dreamer.ts";
+import {
+	DREAMER_PROMPT,
+	pairMessage,
+	parseLabel,
+	type RelationOdds,
+	relationOdds,
+	shouldEscalate,
+} from "../src/memory/dreamer.ts";
 import type { EmbedConfig } from "../src/memory/embed.ts";
 import { type SaveRequest, saveClaim } from "../src/memory/save.ts";
 import { type ClaimRow, type MemoryStore, memoryPath, openMemory, selectClaims } from "../src/memory/store.ts";
@@ -82,8 +89,15 @@ function save(statement: string, at: number, more: Partial<SaveRequest> & { sess
 /** Run a consolidation with `label` answering each pair; returns the dream's report and the messages it was asked. */
 async function consolidate(
 	label: (message: string) => string,
-	options: { readonly embed?: EmbedConfig | undefined } = {},
-): Promise<{ report: string; asked: string[] }> {
+	options: {
+		readonly embed?: EmbedConfig | undefined;
+		/** The dreamer's odds for each pair. */
+		readonly odds?: (message: string) => RelationOdds;
+		/** The stronger model's label for a pair the dreamer's odds send to it. */
+		readonly escalate?: (message: string) => string;
+	} = {},
+): Promise<{ report: string; asked: string[]; escalated: string[]; cost: number }> {
+	const escalated: string[] = [];
 	const asked: string[] = [];
 	const start = startDream(store, home, {
 		project: { id: "p", name: "demo" },
@@ -101,8 +115,24 @@ async function consolidate(
 			kind: "consolidate",
 			labeler: async (message) => {
 				asked.push(message);
-				return { text: label(message), usage: { cost: 0, input: 1, output: 1 } };
+				const odds = options.odds?.(message);
+				return {
+					text: label(message),
+					usage: { cost: 0, input: 1, output: 1 },
+					...(odds === undefined ? {} : { odds }),
+				};
 			},
+			...(options.escalate === undefined
+				? {}
+				: {
+						escalate: {
+							name: "judge-model",
+							labeler: async (message: string) => {
+								escalated.push(message);
+								return { text: options.escalate!(message), usage: { cost: 0.01, input: 1, output: 1 } };
+							},
+						},
+					}),
 		},
 		embed: "embed" in options ? options.embed : embed,
 		log: () => {},
@@ -110,7 +140,7 @@ async function consolidate(
 	const status = await runDream(store, id, deps);
 	const dream = dreamRow(store, id)!;
 	assert.equal(status, "completed", dream.error ?? "");
-	return { report: dream.report!, asked };
+	return { report: dream.report!, asked, escalated, cost: dream.cost_usd };
 }
 
 function claim(id: number): ClaimRow {
@@ -150,6 +180,36 @@ describe("the dreamer's input", () => {
 		assert.ok(
 			DREAMER_PROMPT.endsWith('Reply with JSON: {"relation": "...", "reason": "<one sentence, at most 25 words>"}.'),
 		);
+	});
+
+	it("reads the relations' odds at the token that starts the answer, as Ollama reports them", () => {
+		// The tokens Ollama 0.40 gave makora's dreamer for a pair the teacher called refines.
+		const tokens = [
+			{ token: '{"' },
+			{ token: "relation" },
+			{ token: '":' },
+			{ token: ' "' },
+			{
+				token: "up",
+				top_logprobs: [
+					{ token: "up", logprob: -0.192 },
+					{ token: "ref", logprob: -2.41 },
+					{ token: "distinct", logprob: -2.78 },
+					{ token: "same", logprob: -4.41 },
+					{ token: "re", logprob: -5.48 },
+					{ token: "update", logprob: -6.26 },
+				],
+			},
+			{ token: "dates" },
+		];
+		const odds = relationOdds(tokens)!;
+		assert.ok(Math.abs(odds.updates! - (Math.exp(-0.192) + Math.exp(-6.26))) < 1e-9);
+		assert.ok(Math.abs(odds.refines! - (Math.exp(-2.41) + Math.exp(-5.48))) < 1e-9);
+		assert.equal(odds.contradicts, undefined);
+		assert.equal(shouldEscalate(odds), true);
+		assert.equal(shouldEscalate({ distinct: 0.99, updates: 0.01 }), false);
+		assert.equal(shouldEscalate(undefined), false, "a dreamer without odds never escalates");
+		assert.equal(relationOdds([{ token: '{"reason": "x"}' }]), undefined);
 	});
 
 	it("parses a label, fenced or bare, and calls anything else unparsed", () => {
@@ -272,6 +332,30 @@ describe("a consolidation dream", () => {
 				{ claim: other, other: next },
 			],
 		);
+	});
+
+	it("sends a pair whose odds say it may be a change to the stronger model, and applies its label", async () => {
+		const old = save("The cache lives in /tmp.", DAY);
+		const next = save("The cache moved to ~/.cache/demo.", 2 * DAY, { session: "s2" });
+		const { report, escalated, cost } = await consolidate(() => reply("distinct"), {
+			odds: () => ({ distinct: 0.9, updates: 0.08 }),
+			escalate: () => reply("updates", "it moved"),
+		});
+		assert.equal(escalated.length, 1);
+		assert.deepEqual([claim(old).status, claim(old).supersededBy], ["possibly-outdated", next]);
+		assert.match(report, /labelled again by judge-model \(1\):\n- #\d+ vs #\d+: distinct → updates/);
+		assert.equal(cost, 0.01, "the stronger model's spend counts against the dream's budget");
+	});
+
+	it("keeps the dreamer's label when its odds of a change are low, without asking the stronger model", async () => {
+		const old = save("The cache lives in /tmp.", DAY);
+		save("Cache files are named by hash.", 2 * DAY);
+		const { escalated } = await consolidate(() => reply("distinct"), {
+			odds: () => ({ distinct: 0.99, updates: 0.005, contradicts: 0.005 }),
+			escalate: () => reply("updates"),
+		});
+		assert.deepEqual(escalated, []);
+		assert.equal(claim(old).status, "proposed");
 	});
 
 	it("moves a distinct claim next to a very close one under its subject", async () => {

@@ -3,15 +3,25 @@
 // another, marks others possibly outdated, opens conflicts, or moves next to a close claim's subject.
 import { checkAnchors } from "./anchors.ts";
 import type { DreamRun, DreamStatus } from "./dream.ts";
-import { type Label, type Labeler, type PairClaim, pairMessage, parseLabel, type Relation } from "./dreamer.ts";
+import {
+	type Label,
+	type Labeler,
+	type PairClaim,
+	pairMessage,
+	parseLabel,
+	type Relation,
+	shouldEscalate,
+} from "./dreamer.ts";
 import type { EmbedConfig } from "./embed.ts";
 import { embedPendingClaims, ftsQuery } from "./search.ts";
 import { type ClaimRow, type MemoryStore, selectClaims } from "./store.ts";
 
-/** What a consolidation needs: the dreamer. */
+/** What a consolidation needs: the dreamer, and the stronger model a pair it may have got wrong goes to. */
 export interface ConsolidateWork {
 	readonly kind: "consolidate";
 	readonly labeler: Labeler;
+	/** Off with `memory.escalate: false`, or for a dreamer that reports no odds. */
+	readonly escalate?: { readonly labeler: Labeler; readonly name: string };
 }
 
 /** One older claim a new claim is compared with; `similarity` is undefined when words ranked it. */
@@ -67,20 +77,27 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 	const counts = new Map<string, number>();
 	const lines: string[] = [];
 	const unparsed: string[] = [];
+	const escalated: string[] = [];
 	for (const [index, claim] of pending.entries()) {
 		run.step(`consolidating claim ${claim.id}, ${index + 1} of ${pending.length}`);
 		const labeled: (Candidate & { readonly label: Label })[] = [];
 		for (const candidate of candidates(store, claim, ranking)) {
 			const sameSession = candidate.claim.session !== null && candidate.claim.session === claim.session;
-			const reply = await work.labeler(
-				pairMessage(
-					pairClaim(store, candidate.claim),
-					pairClaim(store, claim),
-					sameSession ? "same session" : "a later session",
-				),
+			const message = pairMessage(
+				pairClaim(store, candidate.claim),
+				pairClaim(store, claim),
+				sameSession ? "same session" : "a later session",
 			);
+			const reply = await work.labeler(message);
 			run.spend(reply.usage);
-			const label = parseLabel(reply.text);
+			let label = parseLabel(reply.text);
+			if (work.escalate !== undefined && shouldEscalate(reply.odds)) {
+				const judged = await work.escalate.labeler(message);
+				run.spend(judged.usage);
+				const second = parseLabel(judged.text);
+				escalated.push(`#${claim.id} vs #${candidate.claim.id}: ${relationOf(label)} → ${relationOf(second)}`);
+				if (second.kind === "label") label = second;
+			}
 			if (label.kind === "unparsed")
 				unparsed.push(`#${claim.id} vs #${candidate.claim.id}: "${clip(label.text, 80)}"`);
 			labeled.push({ ...candidate, label });
@@ -105,6 +122,10 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 		...lines.map((line) => `- ${line}`),
 		...listed(`Labels that did not parse, counted as distinct (${unparsed.length}):`, unparsed),
 		...listed(
+			`Pairs the dreamer may have got wrong, labelled again by ${work.escalate?.name ?? "a stronger model"} (${escalated.length}):`,
+			escalated,
+		),
+		...listed(
 			`Code changed since these claims were saved; check them (${stale.length}):`,
 			stale.map(
 				(each) =>
@@ -114,6 +135,10 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 	];
 	run.finish("completed", { report: report.join("\n") });
 	return "completed";
+}
+
+function relationOf(label: Label): string {
+	return label.kind === "label" ? label.relation : "unparsed";
 }
 
 function listed(title: string, items: readonly string[]): string[] {

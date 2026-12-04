@@ -95,8 +95,54 @@ export interface LabelUsage {
 	readonly output: number;
 }
 
-/** One dreamer call: the pair's message in, the reply's text and its usage out. Throws when the model cannot answer. */
-export type Labeler = (message: string) => Promise<{ readonly text: string; readonly usage: LabelUsage }>;
+/** How likely the dreamer found each relation, from the token that starts its answer; absent relations had none. */
+export type RelationOdds = Partial<Record<Relation, number>>;
+
+/** What one dreamer call gives: the reply's text, its usage, and the relations' odds when the model reports them. */
+export type LabelReply = { readonly text: string; readonly usage: LabelUsage; readonly odds?: RelationOdds };
+
+/** One dreamer call: the pair's message in, its reply out. Throws when the model cannot answer. */
+export type Labeler = (message: string) => Promise<LabelReply>;
+
+/**
+ * Past this summed chance of `updates` or `contradicts`, a pair goes to a stronger model. On makora's test pairs it sent
+ * 105 of 352 pairs, holding 15 of the 20 real changes, which the dreamer alone mostly labels something else.
+ */
+export const ESCALATE_AT = 0.02;
+
+/** Whether the dreamer's odds for a pair call for a stronger model: a change it may have missed or got wrong. */
+export function shouldEscalate(odds: RelationOdds | undefined): boolean {
+	return odds !== undefined && (odds.updates ?? 0) + (odds.contradicts ?? 0) >= ESCALATE_AT;
+}
+
+/** One token of Ollama's `logprobs`: the token, and the likeliest tokens at its place. */
+export type TokenOdds = {
+	readonly token: string;
+	readonly top_logprobs?: readonly { readonly token: string; readonly logprob: number }[];
+};
+
+const RELATION_LIST: readonly Relation[] = ["same", "refines", "updates", "contradicts", "distinct"];
+
+/**
+ * The relations' odds at the token that starts the `relation` value of a JSON reply: each likely token counts for the
+ * one relation it begins (the five begin with five letters). Undefined when the reply has no such token.
+ */
+export function relationOdds(tokens: readonly TokenOdds[]): RelationOdds | undefined {
+	let text = "";
+	for (const token of tokens) {
+		if (/"relation"\s*:\s*"$/.test(text)) {
+			const odds: Partial<Record<Relation, number>> = {};
+			for (const alternative of token.top_logprobs ?? [{ token: token.token, logprob: 0 }]) {
+				const start = alternative.token.trim().toLowerCase();
+				const matching = RELATION_LIST.filter((relation) => start !== "" && relation.startsWith(start));
+				if (matching.length === 1) odds[matching[0]!] = (odds[matching[0]!] ?? 0) + Math.exp(alternative.logprob);
+			}
+			return odds;
+		}
+		text += token.token;
+	}
+	return undefined;
+}
 
 // A first call loads the model into memory, which takes a while on a laptop.
 const OLLAMA_TIMEOUT_MS = 180_000;
@@ -118,6 +164,9 @@ export function ollamaLabeler(dreamer: { readonly url: string; readonly model: s
 					stream: false,
 					think: false,
 					options: { temperature: 0 },
+					// The odds of the answer's first relation token decide whether a stronger model looks at the pair.
+					logprobs: true,
+					top_logprobs: 8,
 				}),
 				signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS),
 			});
@@ -128,7 +177,13 @@ export function ollamaLabeler(dreamer: { readonly url: string; readonly model: s
 		}
 		// Ollama's reply is wire input: only the message text and token counts are read.
 		const body = (await response.json().catch(() => undefined)) as
-			| { message?: { content?: unknown }; error?: unknown; prompt_eval_count?: unknown; eval_count?: unknown }
+			| {
+					message?: { content?: unknown };
+					error?: unknown;
+					prompt_eval_count?: unknown;
+					eval_count?: unknown;
+					logprobs?: unknown;
+			  }
 			| undefined;
 		if (!response.ok) {
 			const why = typeof body?.error === "string" ? body.error : `HTTP ${response.status}`;
@@ -137,7 +192,9 @@ export function ollamaLabeler(dreamer: { readonly url: string; readonly model: s
 		const text = body?.message?.content;
 		if (typeof text !== "string") throw new Error(`Ollama answered ${dreamer.model} with no message`);
 		const count = (value: unknown) => (typeof value === "number" ? value : 0);
-		return { text, usage: { cost: 0, input: count(body?.prompt_eval_count), output: count(body?.eval_count) } };
+		const usage = { cost: 0, input: count(body?.prompt_eval_count), output: count(body?.eval_count) };
+		const odds = Array.isArray(body?.logprobs) ? relationOdds(body.logprobs.filter(isTokenOdds)) : undefined;
+		return odds === undefined ? { text, usage } : { text, usage, odds };
 	};
 }
 
@@ -159,6 +216,11 @@ export function registryLabeler(models: MutableModels, model: Model<Api>): Label
 		if (reply.stopReason === "error") throw new Error(`${model.id} failed: ${reply.errorMessage ?? "error"}`);
 		return { text: contentText(reply.content), usage };
 	};
+}
+
+// Ollama's logprobs are wire input: a token without its text is left out.
+function isTokenOdds(value: unknown): value is TokenOdds {
+	return typeof value === "object" && value !== null && typeof (value as { token?: unknown }).token === "string";
 }
 
 function describe(error: unknown): string {

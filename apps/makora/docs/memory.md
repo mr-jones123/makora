@@ -367,6 +367,18 @@ The first dream makora had, kept: it reads transcripts instead of saved claims (
 - **Cost**: a ceiling per run, checked against an estimate before it starts; the run records what it spent.
   Anthropic's cookbook dream cost about $8 for 50 long sessions (about 12 MB) and $0.36 for 11 small ones.
 
+### Escalation
+
+`ollamaLabeler` asks Ollama for `logprobs` with the 8 likeliest tokens at each place. `relationOdds` finds the token
+that starts the `relation` value of the reply (after `"relation": "`) and sums the probability of each likely token
+into the one relation it begins: the five relations begin with five letters, so a prefix such as `up`, `ref` or `d`
+names one. With `memory.escalate` on, `dreamWork` adds the judge tier's `registryLabeler`; a pair whose odds give
+`updates` plus `contradicts` 0.02 or more (`shouldEscalate`) is labelled again by it, its label stands when it parses,
+and `run.spend` counts it against the budget. The threshold comes from the dreamer's test split: through `makora dream bench` on
+Ollama 0.40 it flags 105 of 352 pairs holding 15 of the 20 `updates` and `contradicts` pairs (agreement 86.1%,
+macro-F1 0.64, 14 minutes for 352 pairs on a laptop). `src/memory/bench.ts` and `makora
+dream bench` rerun that measurement on any labelled file.
+
 ### Wiki
 
 `/wiki-setup <path> [folder]` points makora at an Obsidian vault and scaffolds it. `/wiki` (and `makora wiki`)

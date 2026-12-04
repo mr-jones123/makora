@@ -53,6 +53,8 @@ export interface MemorySettings {
 	readonly autoDream?: boolean;
 	/** Sweep the project's changed sessions when a session closes, at most once a day per project; default false. */
 	readonly autoSweep?: boolean;
+	/** Send a pair the dreamer may have got wrong to the pstack judge tier, within the dream's budget; default true. */
+	readonly escalate?: boolean;
 	/** Before each message the user sends, add the claims of earlier sessions that bear on it; default true. */
 	readonly recall?: boolean;
 }
@@ -66,6 +68,7 @@ export interface MemoryConfig {
 	readonly dreamer: DreamerModel;
 	readonly autoDream: boolean;
 	readonly autoSweep: boolean;
+	readonly escalate: boolean;
 	readonly recall: boolean;
 }
 
@@ -173,6 +176,7 @@ export function openSettings(file: string): SettingsFile {
 				dreamer: parseDreamModel(memory.dreamModel ?? DEFAULT_DREAM_MODEL, url)!,
 				autoDream: memory.autoDream ?? false,
 				autoSweep: memory.autoSweep ?? false,
+				escalate: memory.escalate ?? true,
 				recall: memory.recall ?? true,
 			};
 		},
@@ -245,7 +249,8 @@ function parseSettings(raw: unknown): ParsedSettings {
 }
 
 function parseMemory(raw: Record<string, unknown>): MemorySettings {
-	const { vault, folder, ollamaUrl, embedModel, dreamBudgetUsd, dreamModel, autoDream, autoSweep, recall } = raw;
+	const { vault, folder, ollamaUrl, embedModel, dreamBudgetUsd, dreamModel, autoDream, autoSweep, escalate, recall } =
+		raw;
 	const text = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 	return {
 		...(text(vault) === undefined ? {} : { vault: text(vault) }),
@@ -260,6 +265,7 @@ function parseMemory(raw: Record<string, unknown>): MemorySettings {
 			: { dreamModel: dreamModel as string }),
 		...(typeof autoDream === "boolean" ? { autoDream } : {}),
 		...(typeof autoSweep === "boolean" ? { autoSweep } : {}),
+		...(typeof escalate === "boolean" ? { escalate } : {}),
 		...(typeof recall === "boolean" ? { recall } : {}),
 	};
 }

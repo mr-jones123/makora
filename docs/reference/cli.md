@@ -50,6 +50,11 @@ exits; a detached `makora dream-worker <id>` process runs it, logging to `~/.mak
 setup` waits for its checks and pulls, and prints what it found. `dream`, `wiki` and `wiki-setup` take `--fake` like a
 run. See [features/memory.md](../features/memory.md).
 
+`dream bench <file> [--limit n] [--escalate]` runs labelled pairs (chat examples in the dreamer's training format)
+through the dreamer, prints progress on stderr, and reports agreement, macro-F1, recall per relation and what escalation
+would catch; with `--escalate` it also labels the escalated pairs with the pstack judge tier and reports the scores
+and the cost. See [features/memory.md](../features/memory.md#escalation).
+
 `usage` reads a stored session without opening it for writing (a copy of its database, so a session open in another
 makora is read as it stands) and prints its report: turns and wall time, cells and failed or interrupted ones (as the
 python tool recorded them: sessions from before makora recorded interruptions count those cells as failed), helper
