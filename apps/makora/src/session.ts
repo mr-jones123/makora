@@ -32,6 +32,7 @@ import { createMemoryTool } from "./memory/tool.ts";
 import { openInBrowser } from "./open.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
+import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc } from "./repl/jobs.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
 import {
@@ -65,6 +66,8 @@ export interface MakoraSession {
 	readonly meta: SessionMeta;
 	/** The Python kernels of the session's conversations. */
 	readonly kernels: KernelManager;
+	/** The background jobs of the session's conversations. */
+	readonly jobs: JobRunner;
 	/** The session's git writes (commits, merges, worktrees, branch deletes), one at a time per repository. */
 	readonly git: GitWrites;
 	/** Notices so far, oldest first. */
@@ -157,6 +160,8 @@ async function open(
 	for (const warning of app.settings.warnings) notify(warning);
 	const dir = store.kind === "persistent" ? sessionDir(store.sessionsDir, meta.id) : undefined;
 	const gitWrites = new GitWrites();
+	// Before the try, so a failed open stops what its jobs started.
+	const jobs = new JobRunner(notify);
 	let kernels: KernelManager;
 	let repl: Repl;
 	let agents: Agents;
@@ -169,6 +174,7 @@ async function open(
 			snapshots: snapshotPolicy(app, meta, dir),
 			defaultCwd: meta.cwd,
 			images: app.images,
+			jobs,
 		});
 		const registry = createRegistry();
 		registry.install(createCodingTools({ images: app.images }));
@@ -176,6 +182,7 @@ async function open(
 		registry.install(repl.extension);
 		agents = createAgents({
 			kernels,
+			jobs,
 			git: gitWrites,
 			sessionId: meta.id,
 			defaultCwd: meta.cwd,
@@ -253,12 +260,16 @@ async function open(
 			(task) => task.record.conversationId === root.id,
 		);
 		if (unfinished.length > 0) notify(`Restored the session; resuming ${unfinished.length} unfinished task(s).`);
+		// Before the tasks resume: a resumed cell may leave a job running at once, and its record must be kept.
+		jobs.attach(jobStore(harness));
 		harness.resume();
+		await jobs.reportLost();
 
 		const model = (await root.agent(context)).model;
 		if (model !== undefined) current = update(current, { model: `${model.provider}/${model.modelId}` });
 	} catch (error) {
 		// The open failure is the error to report; a failing close must not replace it.
+		await jobs.close();
 		await harness.close(BACKGROUND_CONTEXT).catch(() => {});
 		await kernels.close();
 		lock?.release();
@@ -297,6 +308,7 @@ async function open(
 			return current;
 		},
 		kernels,
+		jobs,
 		git: gitWrites,
 		notices,
 		onNotice(listener) {
@@ -350,6 +362,7 @@ async function open(
 			const worktrees =
 				store.kind === "ephemeral" ? await sessionWorktrees(harness, meta.cwd, BACKGROUND_CONTEXT) : undefined;
 			try {
+				await jobs.close();
 				await harness.close(BACKGROUND_CONTEXT);
 			} finally {
 				await kernels.close();
@@ -366,6 +379,39 @@ async function open(
 				await autoDreamCommand(app, meta.cwd).catch(() => {});
 			}
 		},
+	};
+}
+
+/**
+ * The session's job records, in its `makora.jobs` document. A job that ended with no cell waiting reaches its
+ * conversation in the commit that records it: the root's as a follow-up, a subagent's through its anchor, as a message
+ * from its parent would. The record comes masked, like cell output.
+ */
+function jobStore(harness: Harness): JobStore {
+	return {
+		save: (record) =>
+			harness.commit(async (tx) => {
+				(await tx.doc(JobsDoc)).jobs[record.id] = record;
+			}, BACKGROUND_CONTEXT),
+		async tell(record, text) {
+			const conversation = await harness.conversation(record.conversationId, BACKGROUND_CONTEXT);
+			if (conversation === undefined) throw new Error(`its conversation ${record.conversationId} is gone`);
+			const self = await identityOf(harness, record.conversationId, BACKGROUND_CONTEXT);
+			const data = { id: record.id, command: record.command, status: record.state.kind, text };
+			await harness.commit(async (tx) => {
+				(await tx.doc(JobsDoc)).jobs[record.id] = record;
+				const input = {
+					content: text,
+					entry: { kind: JOB_RESULT_ENTRY, data },
+					requestId: `job-result:${record.id}`,
+				};
+				await admitInput(tx, { handle: conversation, self }, { ...input, from: "parent" }, "followUp");
+			}, BACKGROUND_CONTEXT);
+		},
+		running: async () =>
+			Object.values((await harness.snapshot(JobsDoc, BACKGROUND_CONTEXT))?.jobs ?? {}).filter(
+				(record) => record.state.kind === "running",
+			),
 	};
 }
 

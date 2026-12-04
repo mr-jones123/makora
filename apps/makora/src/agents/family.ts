@@ -152,20 +152,27 @@ export async function admitInput(
  * user, who decide that it may go on.
  */
 async function wakeRefusal(tx: Tx, record: AgentRecord, from: AgentInput["from"]): Promise<string | undefined> {
-	const { name, state, budget } = record;
+	const { name, state } = record;
 	if (state.kind === "stopped" && state.reason === "cost") {
 		const spent = state.detail === undefined ? "" : ` (${state.detail})`;
 		return `${name} was stopped for cost${spent} and takes no more input`;
 	}
-	if (budget.usd !== undefined) {
-		const spent = totalCost(await tx.doc(UsageDoc, record.conversationId));
-		if (spent >= budget.usd) {
-			return `${name} spent $${spent.toFixed(4)} of its $${budget.usd} budget and takes no more input`;
-		}
-	}
+	const spent = await spentBudget(tx, record);
+	if (spent !== undefined) return `${name} ${spent} and takes no more input`;
 	const limited = state.kind === "stopped" && state.reason === "time";
 	if (limited && from !== "parent" && from !== "user") {
 		return `${name} was stopped for ${state.reason}; only its parent or the user can wake it`;
 	}
 	return undefined;
+}
+
+/**
+ * "spent $X of its $Y budget" when `record`'s spend has reached its usd budget, else undefined: such a child is not run
+ * again, by a wake or by a retry after failed checks, since its cost limit is checked only after a tool round.
+ */
+export async function spentBudget(tx: Tx, record: AgentRecord): Promise<string | undefined> {
+	const { usd } = record.budget;
+	if (usd === undefined) return undefined;
+	const spent = totalCost(await tx.doc(UsageDoc, record.conversationId));
+	return spent >= usd ? `spent $${spent.toFixed(4)} of its $${usd} budget` : undefined;
 }

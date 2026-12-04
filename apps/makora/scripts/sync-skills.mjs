@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { extendVerifySteps } from "./skill-additions.mjs";
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)));
 const LOCK = "skills.lock.json";
@@ -380,6 +381,8 @@ function render(pins, previous, roots, vocabulary) {
 	for (const [key, using] of users) {
 		if (!adapter.includes(key)) problems.push(`Makora adapter has no row for ${key}, used by ${using.join(", ")}`);
 	}
+
+	problems.push(...extendVerifySteps(files, OUT));
 
 	const nmPath = `${OUT}/no-mistakes/SKILL.md`;
 	const nm = frontmatter(files.get(nmPath).bytes.toString("utf8"));

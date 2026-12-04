@@ -11,7 +11,7 @@ import {
 	type UserInput,
 } from "@earendil-works/pi-durable";
 import { lit, obj, oneOf, str, union } from "@earendil-works/pi-schema";
-import type { AgentMessageLog, AgentsDocument, StopReason } from "./types.ts";
+import type { AgentMessageLog, AgentsDocument, StopReason, Verdict } from "./types.ts";
 
 /**
  * An input that woke a finished child, kept until its anchor has a running slot and submits it. Its content, text or
@@ -34,6 +34,10 @@ export type AgentRuntime = {
 	readonly round: number;
 	/** The input that woke the finished child, while it is queued for a running slot. */
 	readonly held?: HeldInput;
+	/** What the child claimed with `finish(...)` in this run; the anchor moves it into the result and clears it. */
+	readonly verdict?: Verdict;
+	/** Which run of its task this is, counting the host's retries after failed checks; 1 when unset. */
+	readonly attempt?: number;
 };
 
 /** The parent's document: the `AgentsDocument` the dashboard reads, plus each child's runtime. */

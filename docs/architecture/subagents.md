@@ -226,6 +226,29 @@ head and diff stat, or the stop reason. The root gets it as a follow-up. A paren
 steer while it runs, or is woken by it once finished, so its own anchor watches that run. A parent that cannot take it
 (queued, removed, or finishing its run) keeps the result in the record, where `collect` and `agents.get` read it.
 
+### Judging a finished child
+
+`finish` (`src/agents/verdict.ts`) is a tool only a subagent may call. It validates the verdict (wire input: a
+`"passed"` one needs evidence) and stores it in the parent's `AgentsDoc` runtime entry for the child, in one commit,
+while the child runs. `spawn`'s `checks` are validated when it is called (`src/agents/checks.ts`, closed objects so a
+typo is refused) and kept in the child's record.
+
+`finishedResult` (`worktree.ts`), after committing what the child left uncommitted and before deleting its folder, calls
+`judgeChild` (`inspect.ts`): it lists the files the branch changed against its base commit (a review child's changes in
+its checkout; a shared child cannot be compared), runs each check in order (commands through `command.ts`, the setup
+command's runner), and compares the verdict's `changed_files` with those files. The `CheckReport` goes into the result
+with the verdict; `<agent_result>` adds a `check:` line and the failures. A crash while judging runs the judging
+again when the anchor resumes, so check commands should be safe to run twice. With `retry=N` (kept in the record) and a `checks_failed` outcome on run `attempt <= N`, `settle` does not record
+`done`, unless the child's spend reached its `usd` budget (`spentBudget`, the rule a wake follows): its cost limit is
+checked only after a tool round, so a retry would spend at least one more request. Otherwise, in the same commit it
+queues the child with a held input (the failures, as an `AGENT_MESSAGE_ENTRY` from `makora`), spends its verdict, counts the attempt (`runtime.attempt`) and goes to `queue`, the path an input that wakes
+a finished child takes. The anchor still holds its running slot, so `queue` passes straight to `start`, which submits the
+held input under a new round. The judging of each run is memoized by round, so a crash never runs the checks of one run
+twice, and the retry is one commit, so a crash either retries or reports. A retried run that ends without a cell has no
+folder (it was deleted after the last judging); `finishedResult` adds it again before running checks. The final result's
+`check.attempts` says how many runs were judged. No reviewer hop: the parent decides what to do with the outcome.
+The protocol is checked by the TLA+ spec `apps/makora/specs/agent-retry` (see `docs/development.md`).
+
 ## Messaging
 
 `await send(to, message)` (`src/agents/messaging.ts`) reaches the caller's parent (`"parent"`), a sibling or a direct

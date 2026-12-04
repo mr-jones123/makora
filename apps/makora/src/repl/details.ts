@@ -35,6 +35,33 @@ export type PythonDetails = {
 	readonly calls?: NestedCall[];
 	/** Calls past the first `MAX_RECORDED_CALLS`, counted but not listed. */
 	readonly moreCalls?: number;
+	/** What the cell's guards did, when they did anything. */
+	readonly guards?: CellGuards;
+	/** Ids of the jobs the cell left running in the background. */
+	readonly jobs?: string[];
+	/** Set when the kernel interrupted the cell: its timeout passed or its run was aborted. */
+	readonly interrupted?: true;
+	/**
+	 * While the cell runs: its `bash()` calls, which run as jobs rather than nested Durable calls, so the transcript
+	 * shows them beside the nested calls. The result's `calls` replace them.
+	 */
+	readonly liveBash?: LiveBashCall[];
+};
+
+/** A running cell's `bash()` call: where it falls among the cell's calls, and once done, how it ended. */
+export type LiveBashCall = {
+	readonly args: NestedCall["args"];
+	/** How many calls the cell had recorded when this one started: its place in the list. */
+	readonly position: number;
+	readonly startedAt: number;
+	readonly ended?: { readonly isError: boolean; readonly durationMs: number };
+};
+
+/** Per cell: values masked as secrets, writes and commands Loki refused, and Loki's notes in the result. */
+export type CellGuards = {
+	readonly secretsMasked?: number;
+	readonly lokiRefused?: number;
+	readonly lokiNotes?: number;
 };
 
 /** How many nested calls a result lists. */

@@ -1,0 +1,5 @@
+code OneJudgement=holds OneSubmission=holds NeverRunAfterStop=holds RetryWithinBudget=holds AttemptsBounded=holds OneReport=holds
+before_budget_fix OneJudgement=holds OneSubmission=holds NeverRunAfterStop=holds RetryWithinBudget=breaks AttemptsBounded=holds OneReport=holds
+broken_memo OneJudgement=breaks OneSubmission=holds NeverRunAfterStop=holds RetryWithinBudget=holds AttemptsBounded=holds OneReport=holds
+broken_settle OneJudgement=holds OneSubmission=holds NeverRunAfterStop=breaks RetryWithinBudget=holds AttemptsBounded=holds OneReport=holds
+broken_start OneJudgement=holds OneSubmission=holds NeverRunAfterStop=breaks RetryWithinBudget=holds AttemptsBounded=holds OneReport=holds

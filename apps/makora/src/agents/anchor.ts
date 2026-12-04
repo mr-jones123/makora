@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { GitWrites } from "../git/writes.ts";
 import type { KernelManager } from "../kernel/manager.ts";
+import type { JobRunner } from "../repl/jobs.ts";
 import { messageText } from "../transcript-rows.ts";
 import {
 	AgentControl,
@@ -32,23 +33,19 @@ import {
 	roundKeys,
 	WaitersDoc,
 } from "./docs.ts";
-import { AgentUnreachable, admitInput, identityOf, ROOT_NAME } from "./family.ts";
+import { AgentUnreachable, admitInput, identityOf, ROOT_NAME, spentBudget } from "./family.ts";
 import { AGENT_RESULT_ENTRY, type AgentResultData, agentBrief, agentResultText, setupNotice } from "./prompts.ts";
+import { type Final, type Finished, retryAfterChecks, settledState, withAttempts } from "./settled.ts";
 import { claimSlot, freeSlot } from "./slots.ts";
-import type { AgentRecord, AgentState, StopReason } from "./types.ts";
+import type { AgentRecord, AgentState } from "./types.ts";
 import { isOver, lineUpWake } from "./wait.ts";
-import {
-	type FolderRelease,
-	finishedResult,
-	type Preparation,
-	prepareAgent,
-	releaseAgentWorktree,
-	type SetupPolicy,
-} from "./worktree.ts";
+import { finishedResult, type Preparation, prepareAgent, type SetupPolicy } from "./worktree.ts";
 
 /** What the anchor needs from the session. */
 export type AnchorOptions = {
 	readonly kernels: KernelManager;
+	/** The session's background jobs: a stopped child's are stopped with it. */
+	readonly jobs: JobRunner;
 	/** The session's git writes, one at a time per repository. */
 	readonly git: GitWrites;
 	/** Children running at once in the session, read at each use. */
@@ -62,13 +59,6 @@ export type AnchorOptions = {
 
 /** The anchor's input: the child's name among its parent's children. */
 export type AnchorInput = { readonly name: string };
-
-/** How a round ended for the child. */
-type Final =
-	| { readonly kind: "done"; readonly answer: EntryId }
-	| { readonly kind: "stopped"; readonly reason: StopReason; readonly detail?: string }
-	/** A tool (stop, remove) already took the child out of the round and recorded why; only the bookkeeping is left. */
-	| { readonly kind: "taken" };
 
 type AnchorState =
 	/** Takes a running slot or queues for one: for the first run, and for each run an input wakes. */
@@ -94,6 +84,8 @@ type AnchorState =
 /** A preparation the child's transcript hears about. */
 type Noted = Exclude<Preparation, { readonly kind: "ready" }>;
 type Skipped = Extract<Preparation, { readonly kind: "skipped" }>;
+
+const NEVER_ABORTED = new AbortController().signal;
 
 type Runtime = TaskRuntime<AnchorInput, AnchorState, null, object>;
 type Next = NextTaskState<AnchorState, null>;
@@ -277,7 +269,7 @@ async function start(task: Task, runtime: Runtime, context: Context): Promise<vo
 		const doc = await tx.doc(AgentsDoc, runtime.conversationId);
 		const current = doc.agents[task.input.name]!;
 		if (current.state.kind !== "queued") return running({ phase: "release" });
-		const { anchor, round: previous, held } = doc.runtime[current.name]!;
+		const { anchor, round: previous, held, attempt } = doc.runtime[current.name]!;
 		const round = previous + 1;
 		const keys = roundKeys(round);
 		const notify = { taskId: task.id, key: keys.settled };
@@ -291,7 +283,8 @@ async function start(task: Task, runtime: Runtime, context: Context): Promise<vo
 			await child.submit(tx, { type: "input", ...held, whenBusy: "followUp", notify });
 		}
 		doc.agents[current.name] = { ...current, state: { kind: "running" } };
-		doc.runtime[current.name] = { anchor, round };
+		// A run the host retried after failed checks keeps its count until the child reports.
+		doc.runtime[current.name] = { anchor, round, ...(attempt === undefined ? {} : { attempt }) };
 		// Every run, first or woken, gets the whole of `minutes`; the spend in `usd` counts across runs.
 		const minutes = current.budget.minutes;
 		return {
@@ -359,77 +352,43 @@ async function settle(
 	context: Context,
 ): Promise<void> {
 	const { round, final } = checkpoint;
-	const record = await recordOf(task, runtime, context);
+	const doc = (await runtime.snapshot(AgentsDoc, runtime.conversationId, context))!;
+	const record = doc.agents[task.input.name]!;
 	const summary = final.kind === "done" ? await answerText(runtime, final.answer, context) : "";
-	const state = await settledState(record, final, summary, options, runtime.now());
+	const judgement = { verdict: doc.runtime[task.input.name]!.verdict, signal: context.abortSignal ?? NEVER_ABORTED };
+	// The checks may run long and the folder is deleted after them: a crash in between must not run them twice.
+	const finished = async (): Promise<Finished> => {
+		const key = `finished-${round}`;
+		const done = await runtime.memo<Finished>(key, context);
+		return done ?? runtime.memo(key, await finishedResult(record, summary, options.git, judgement), context);
+	};
+	const state = await settledState(record, final, options, runtime.now(), finished);
+	// Cut off by the session closing: settle again when it resumes, not with an error recorded.
+	context.abortSignal?.throwIfAborted();
 	await runtime.commit(async (tx) => {
 		const doc = await tx.doc(AgentsDoc, runtime.conversationId);
 		const name = task.input.name;
 		// Whoever moves the child out of `running` advances its round in the same commit.
 		if (state !== undefined && doc.runtime[name]!.round === round && doc.agents[name]!.state.kind === "running") {
-			setState(doc, name, state, round + 1);
+			const attempt = doc.runtime[name]!.attempt ?? 1;
+			let settled = state;
+			const check = state.kind === "done" ? state.result.check : undefined;
+			if (state.kind === "done" && check?.outcome === "checks_failed" && attempt <= (record.retry ?? 0)) {
+				const spent = await spentBudget(tx, record);
+				if (spent === undefined) {
+					retryAfterChecks(doc, { name, anchor: task.id }, check, attempt, round);
+					// The anchor keeps its running slot, so the queue hands it straight to `start` with the failures.
+					return running({ phase: "queue" });
+				}
+				settled = {
+					...state,
+					result: { ...state.result, check: { ...check, reason: `not retried: it ${spent}` } },
+				};
+			}
+			setState(doc, name, withAttempts(settled, attempt), round + 1);
 		}
 		return running({ phase: "notify", round, notified: false });
 	}, context);
-}
-
-/**
- * The state `final` records, or undefined when a tool recorded it already, once the child's kernel is stopped, a write
- * child's work is committed to its branch (a stopped one's too, so removing it later loses nothing), and its worktree
- * folder is deleted, the branch kept: finished children's checkouts held gigabytes nobody went back to, and an input
- * that wakes the child adds the folder again. A failure before the deletion stops the child with the error instead.
- */
-async function settledState(
-	record: AgentRecord,
-	final: Final,
-	summary: string,
-	options: AnchorOptions,
-	now: number,
-): Promise<AgentState | undefined> {
-	try {
-		// The child's kernel holds no state worth keeping: a later message restores it from its last snapshot.
-		await options.kernels.stop(record.conversationId);
-		switch (final.kind) {
-			case "taken":
-				// A removed child's folder goes with its removal; a stopped one is settled here. One woken since runs again
-				// in its folder.
-				if (record.state.kind === "stopped") {
-					const title = `${record.name}: unfinished work (stopped: ${record.state.reason})`;
-					keptNotice(record.name, await releaseAgentWorktree(record, title, "", options.git), options);
-				}
-				return undefined;
-			case "done": {
-				const { result, folder } = await finishedResult(record, summary, options.git);
-				keptNotice(record.name, folder, options);
-				return { kind: "done", result, at: now };
-			}
-			case "stopped": {
-				const title = `${record.name}: unfinished work (stopped: ${final.reason})`;
-				keptNotice(
-					record.name,
-					await releaseAgentWorktree(record, title, final.detail ?? "", options.git),
-					options,
-				);
-				return {
-					kind: "stopped",
-					reason: final.reason,
-					...(final.detail === undefined ? {} : { detail: final.detail }),
-					at: now,
-				};
-			}
-		}
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		return { kind: "stopped", reason: "error", detail: `could not record its result: ${message}`, at: now };
-	}
-}
-
-// A folder that could not be deleted leaves the result as it is: the work is on the branch already, and turning a done
-// child into a stopped one would hide a finished result over disk space. The user hears about it; `remove` or
-// `makora rm` deletes the folder later.
-function keptNotice(name: string, folder: FolderRelease, options: AnchorOptions): void {
-	if (folder.kind === "kept")
-		options.notify(`${name}: could not delete its worktree ${folder.folder}: ${folder.error}`);
 }
 
 // The answer entry belongs to the child, which the anchor's own entry reads cannot see; a commit can read any entry.
@@ -524,9 +483,12 @@ function rest(doc: Readonly<AgentsState>, name: string): Next {
 	};
 }
 
+// The verdict of the run that ended is in the result by now, or unused for a child that did not finish; the retry count
+// starts again for the next run an input wakes.
 function setState(doc: Draft<AgentsState>, name: string, state: AgentState, round: number): void {
+	const { verdict: _spent, attempt: _counted, ...own } = doc.runtime[name]!;
 	doc.agents[name] = { ...doc.agents[name]!, state };
-	doc.runtime[name] = { ...doc.runtime[name]!, round };
+	doc.runtime[name] = { ...own, round };
 }
 
 async function recordOf(task: Task, runtime: Runtime, context: Context): Promise<AgentRecord> {

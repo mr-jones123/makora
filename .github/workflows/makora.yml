@@ -59,3 +59,72 @@ jobs:
       - name: Test
         working-directory: apps/makora
         run: npm test
+
+  # Loki (github.com/alfredosdpiii/loki): its scan blocks new findings in the change against the base; its hygiene notes
+  # are shown as warnings, as Ultron treats them. Without .loki/loki.json on both sides the checks are skipped: Loki
+  # refuses a change that adds its own policy until that policy is on the base.
+  loki:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      LOKI_VERSION: 0.4.7
+      LOKI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Policy on the base
+        id: base
+        run: |
+          if [ -f .loki/loki.json ] && git cat-file -e "$LOKI_BASE:.loki/loki.json" 2>/dev/null; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The base has no .loki/loki.json yet; Loki checks start once the policy is on the base."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache loki
+        if: steps.base.outputs.ready == 'true'
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/loki
+          key: loki-guardrails-${{ env.LOKI_VERSION }}-${{ runner.os }}
+
+      - name: Install loki
+        if: steps.base.outputs.ready == 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo install loki-guardrails --version "$LOKI_VERSION" --locked
+
+      - name: Setup Python
+        if: steps.base.outputs.ready == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Setup Node.js
+        if: steps.base.outputs.ready == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+
+      # The analyzers Loki runs on changed files; without them it reports NOT CHECKED instead of failing.
+      - name: Install analyzers
+        if: steps.base.outputs.ready == 'true'
+        run: |
+          python -m pip install ruff==0.15.8
+          npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/oxlint" oxlint@1.83.0
+          echo "$RUNNER_TEMP/oxlint/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Loki scan
+        if: steps.base.outputs.ready == 'true'
+        run: loki scan --base "$LOKI_BASE"
+
+      - name: Loki hygiene
+        if: steps.base.outputs.ready == 'true'
+        run: |
+          loki hygiene --base "$LOKI_BASE" --json > "$RUNNER_TEMP/hygiene.json"
+          jq -r '.findings[] | "::warning::\(.)"' "$RUNNER_TEMP/hygiene.json"

@@ -47,6 +47,13 @@ export type FakeWait = { readonly wait: { readonly names: readonly string[]; rea
  * brief around the task picks nothing.
  */
 export const FAKE_SCRIPTS: readonly { readonly keyword: string; readonly cells: readonly (string | FakeWait)[] }[] = [
+	// A retried child that stays busy: a check that prints "dawdle" puts the word in the failures it is sent.
+	{ keyword: "dawdle", cells: ['await bash("sleep 600", yield_after=None)'] },
+	// The host's input after a child's checks failed (`spawn(..., retry=N)`): it finishes again.
+	{
+		keyword: "<checks_failed",
+		cells: ['await finish("passed", "fixed what the checks showed", evidence=["ran the checks again"])'],
+	},
 	// `/quiz`: publishes the bank a test or demo wrote to quiz-bank.json, and prints what makora answered.
 	{
 		keyword: '<skill name="session-quiz"',
@@ -97,7 +104,7 @@ export const FAKE_SCRIPTS: readonly { readonly keyword: string; readonly cells: 
 			'await write("CHANGES.md", "usage: makora --fake\\n")',
 		],
 	},
-	{ keyword: "doze", cells: ['print((await bash("sleep 600; echo rested")).output.strip())'] },
+	{ keyword: "doze", cells: ['print((await bash("sleep 600; echo rested", yield_after=None)).output.strip())'] },
 	{
 		keyword: "agents",
 		cells: [

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -13,6 +13,7 @@ import { AgentUnreachable, admitInput, identityOf } from "../src/agents/family.t
 import { AGENT_RESULT_ENTRY, type AgentResultData } from "../src/agents/prompts.ts";
 import type { AgentRecord } from "../src/agents/types.ts";
 import { openApp } from "../src/app.ts";
+import { JOB_RESULT_ENTRY, JobsDoc } from "../src/repl/jobs.ts";
 import { type MakoraSession, type OpenOptions, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
@@ -449,6 +450,87 @@ describe("subagents", () => {
 		}
 	});
 
+	it("stop the background jobs of a child that is stopped or removed, without telling or waking it", async () => {
+		const where = workspace();
+		const session = await open(where);
+		try {
+			// Each child leaves a job that would touch a file outside its folder 5 s on: one then keeps busy, one finishes.
+			const marks = dirname(where.repo);
+			const job = (mark: string) => `j = await bash("sleep 5; touch ${join(marks, mark)}", yield_after=0.1)`;
+			const task = (code: string) => JSON.stringify(`\`\`\`python\n${code}\n\`\`\``);
+			const busy = `${job("stopped")}\nawait bash("sleep 600", yield_after=None)`;
+			await cell(
+				session.root,
+				`await spawn("busy", ${task(busy)}, mode="review")\nawait spawn("quick", ${task(job("removed"))}, mode="review")`,
+			);
+			await until("quick to finish", async () =>
+				(await records(session, session.root.id)).quick?.state.kind === "done" ? true : undefined,
+			);
+			const children = await records(session, session.root.id);
+			const owners = new Set([children.busy!.conversationId, children.quick!.conversationId]);
+			await until("both jobs to run", async () => {
+				const jobs = Object.values((await session.harness.snapshot(JobsDoc, context))?.jobs ?? {});
+				return jobs.filter((each) => owners.has(each.conversationId)).length === 2 ? true : undefined;
+			});
+
+			await cell(session.root, 'await stop("busy")\nawait remove("quick")');
+			await sleep(6_000);
+			assert.equal(existsSync(join(marks, "stopped")), false, "the stopped child's job was stopped");
+			assert.equal(existsSync(join(marks, "removed")), false, "the removed child's job was stopped");
+			const jobs = Object.values((await session.harness.snapshot(JobsDoc, context))?.jobs ?? {});
+			assert.deepEqual(
+				jobs.filter((each) => owners.has(each.conversationId)).map((each) => each.state.kind),
+				["cancelled", "cancelled"],
+			);
+			const after = await records(session, session.root.id);
+			assert.deepEqual([after.busy?.state.kind, after.quick?.state.kind], ["stopped", "removed"]);
+			const busyEntries = await (await session.harness.conversation(after.busy!.conversationId, context))!.entries(
+				{},
+				200,
+				undefined,
+				context,
+			);
+			assert.equal(busyEntries.items.filter((entry) => entry.kind === JOB_RESULT_ENTRY).length, 0);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("wake a child that finished with a job running when the job ends, with its result", async () => {
+		const where = workspace();
+		const session = await open(where);
+		try {
+			const code = 'j = await bash("sleep 3; echo late", yield_after=0.1)';
+			await cell(
+				session.root,
+				`await spawn("finisher", ${JSON.stringify(`\`\`\`python\n${code}\n\`\`\``)}, mode="review")`,
+			);
+			const first = await until("the first run", async () => {
+				const record = (await records(session, session.root.id)).finisher;
+				return record?.state.kind === "done" ? record : undefined;
+			});
+			const roundOf = async () =>
+				(await session.harness.snapshot(AgentsDoc, session.root.id, context))!.runtime.finisher!.round;
+			const firstRound = await roundOf();
+			const child = (await session.harness.conversation(first.conversationId, context))!;
+			const told = await until("the job's result in the child", async () => {
+				const page = await child.entries({}, 200, undefined, context);
+				return page.items.find((entry) => entry.kind === JOB_RESULT_ENTRY);
+			});
+			assert.match(
+				messageText(told.model![0]!),
+				/<job_result id="job-\w+" status="done" exit="0">\n\$ sleep 3; echo late\nlate/,
+			);
+			// The result woke it for a second run, which settled as done again.
+			await until("the second run", async () => {
+				const record = (await records(session, session.root.id)).finisher;
+				return record?.state.kind === "done" && (await roundOf()) > firstRound ? true : undefined;
+			});
+		} finally {
+			await session.close();
+		}
+	});
+
 	it("deliver a reviewer's message to the writer as a sibling's agent_message, and refuse over-limit sends", async () => {
 		const where = workspace();
 		const session = await open(where);
@@ -509,7 +591,10 @@ describe("subagents", () => {
 		try {
 			await ask(session.root, "first-of");
 			const first = await lastResult(session.root, "wait_agents");
-			assert.match(first, /^quick: done\nThe `python` call finished\. Its output:\n\n```\nREADME: # demo\n```/m);
+			assert.match(
+				first,
+				/^quick: done\ncheck: unverified, it ended without calling finish\(\.\.\.\)\nThe `python` call finished\. Its output:\n\n```\nREADME: # demo\n```/m,
+			);
 			assert.match(first, /^slow: running$/m);
 			await settled(session, session.root, ["slow"]);
 			await session.root.waitForIdle(context);
@@ -1043,7 +1128,7 @@ describe("subagents when something goes wrong", () => {
 		const session = await open(where);
 		try {
 			const task =
-				'```python\nawait write("DRAFT.md", "half done\\n")\nprint((await bash("sleep 600")).output)\n```';
+				'```python\nawait write("DRAFT.md", "half done\\n")\nprint((await bash("sleep 600", yield_after=None)).output)\n```';
 			await cell(session.root, `await spawn("drafter", ${JSON.stringify(task)}, mode="write")`);
 			const drafter = (await records(session, session.root.id)).drafter!;
 			assert.ok(drafter.worktree.kind === "worktree" && drafter.worktree.branch !== undefined);

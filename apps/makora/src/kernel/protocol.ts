@@ -100,10 +100,36 @@ export type HostRequest = {
 	| { readonly method: "quiz"; readonly params: { readonly bank: unknown } }
 	| { readonly method: "memory"; readonly params: Readonly<Record<string, unknown>> }
 	| { readonly method: "show"; readonly params: { readonly data: string } }
+	| { readonly method: "job"; readonly params: JobRequest }
 );
 
+/**
+ * What `bash()` and a `Job` ask of the session's background jobs: start a command and wait up to `yield_after` seconds
+ * (no limit when null), wait on one, read or cancel one, or list the conversation's.
+ */
+export type JobRequest =
+	| {
+			readonly action: "start";
+			readonly command: string;
+			readonly timeout: number | null;
+			readonly yield_after: number | null;
+	  }
+	| { readonly action: "wait"; readonly id: string; readonly wait: number | null }
+	| { readonly action: "get" | "cancel"; readonly id: string }
+	| { readonly action: "list" };
+
 /** What a cell asks of its subagents through the `agents` host method. */
-export type AgentAction = "spawn" | "collect" | "send" | "merge" | "stop" | "remove" | "list" | "get" | "recent";
+export type AgentAction =
+	| "spawn"
+	| "collect"
+	| "send"
+	| "merge"
+	| "stop"
+	| "remove"
+	| "finish"
+	| "list"
+	| "get"
+	| "recent";
 
 /** How a cell ended. */
 export interface ExecuteResult {

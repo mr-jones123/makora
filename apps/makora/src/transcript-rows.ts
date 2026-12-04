@@ -9,7 +9,8 @@ import {
 	describeState,
 } from "./agents/prompts.ts";
 import { describeImage } from "./images.ts";
-import { pythonDetails } from "./repl/details.ts";
+import { type LiveBashCall, pythonDetails } from "./repl/details.ts";
+import { JOB_RESULT_ENTRY } from "./repl/jobs.ts";
 import type { NestedCell, ToolCell, ToolCellStatus } from "./tool-cell.ts";
 
 /** One row of a transcript, in display order. */
@@ -129,12 +130,26 @@ export function toolCellOf(
 						},
 		}),
 	);
+	const details = pythonDetails(slot?.details);
 	return {
 		...base,
 		status: slotStatus(slot, startedAt),
 		...(slot?.output === undefined ? {} : { output: slot.output }),
-		...cellFields(pythonDetails(slot?.details)?.kernel.cell, calls),
+		...cellFields(details?.kernel.cell, withLiveBash(calls, details?.liveBash ?? [])),
 	};
+}
+
+/** A running cell's nested calls with its `bash()` calls in their places: those run as jobs, not nested Durable calls. */
+function withLiveBash(nested: readonly NestedCell[], bash: readonly LiveBashCall[]): NestedCell[] {
+	const merged = [...nested];
+	for (const call of [...bash].sort((a, b) => a.position - b.position)) {
+		const status: ToolCellStatus =
+			call.ended === undefined
+				? { kind: "running", startedAt: call.startedAt }
+				: { kind: "done", isError: call.ended.isError, durationMs: call.ended.durationMs };
+		merged.splice(Math.min(call.position, merged.length), 0, { name: "bash", args: call.args, status });
+	}
+	return merged;
 }
 
 function cellFields(cell: number | undefined, nested: readonly NestedCell[]): Pick<ToolCell, "cell" | "nested"> {
@@ -167,6 +182,11 @@ function entryRows(
 			// Written by `send`.
 			const data = entry.data as AgentMessageData;
 			return [{ kind: "agent", key, title: `message from ${data.from} (${data.relationship})`, text: data.text }];
+		}
+		case JOB_RESULT_ENTRY: {
+			// Written by the session when a background job ends with no cell waiting on it.
+			const data = entry.data as { readonly id: string; readonly status: string; readonly text: string };
+			return [{ kind: "agent", key, title: `job ${data.id} · ${data.status}`, text: data.text }];
 		}
 		case "makora.notice": {
 			// Written by the anchor: how a child's worktree setup went, or that its command is not approved.

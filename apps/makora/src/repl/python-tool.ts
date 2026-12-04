@@ -20,16 +20,14 @@ import { describeImage, type ImageModel, imageModel, MAX_IMAGES, prepareImage } 
 import { describeExit, type Kernel } from "../kernel/kernel.ts";
 import type { KernelManager } from "../kernel/manager.ts";
 import type { AgentAction, ExecuteResult, HostRequest, SnapshotManifest } from "../kernel/protocol.ts";
-import {
-	type CellKernel,
-	type CellSnapshot,
-	MAX_RECORDED_CALLS,
-	type NestedCall,
-	type PythonDetails,
-	variableCount,
-} from "./details.ts";
+import { CallLog, checkWrites } from "./call-log.ts";
+import { type CellKernel, type CellSnapshot, type PythonDetails, variableCount } from "./details.ts";
 import { captureTree, changedFiles } from "./git-tree.ts";
 import { findRestorePoint, latestInput, type RestorePoint, recentEntries } from "./history.ts";
+import { answerJob, type CellJobs, startedJobs } from "./job-calls.ts";
+import type { JobRunner } from "./jobs.ts";
+import { type LokiCell, LokiSession } from "./loki.ts";
+import { SecretMasker } from "./secrets.ts";
 
 /** Whether and where cells are snapshotted. */
 export type SnapshotPolicy =
@@ -51,6 +49,8 @@ export interface PythonToolOptions {
 	readonly defaultCwd: string;
 	/** Prepares the images a cell shows the model. */
 	readonly images: ImageProcessor;
+	/** The session's background jobs, which run `bash()` commands. */
+	readonly jobs: JobRunner;
 }
 
 const PythonParameters = obj({
@@ -81,6 +81,7 @@ const CellCount = defineDoc<{ cells: number }>({
 export function createPythonTool(options: PythonToolOptions): ToolRegistration<typeof PythonParameters, PythonDetails> {
 	// The snapshot each conversation's kernel last saved or restored, the base its next snapshot compares against.
 	const latest = new Map<ConversationId, CellSnapshot>();
+	const loki = new LokiSession();
 	return defineTool({
 		name: "python",
 		description:
@@ -90,7 +91,7 @@ export function createPythonTool(options: PythonToolOptions): ToolRegistration<t
 		// One kernel runs one cell at a time.
 		executionMode: "sequential",
 		execute: (args, api, context) =>
-			runCell(args.code, (args.timeout ?? DEFAULT_TIMEOUT_S) * 1000, options, latest, api, context),
+			runCell(args.code, (args.timeout ?? DEFAULT_TIMEOUT_S) * 1000, options, latest, loki, api, context),
 	});
 }
 
@@ -99,6 +100,7 @@ async function runCell(
 	timeoutMs: number,
 	options: PythonToolOptions,
 	latest: Map<ConversationId, CellSnapshot>,
+	loki: LokiSession,
 	api: ToolExecutionApi<PythonDetails>,
 	context: Context,
 ): Promise<ToolExecutionResult<PythonDetails>> {
@@ -108,7 +110,8 @@ async function runCell(
 		return count.cells;
 	}, context);
 	const cwd = (await api.agent(context)).cwd ?? options.defaultCwd;
-	const output = new CellOutput(api);
+	const masker = new SecretMasker();
+	const output = new CellOutput(api, masker);
 	let { kernel, fresh } = await options.kernels.acquire(api.conversationId, cwd, context);
 	if (fresh) {
 		const prepared = await prepareKernel(kernel, cwd, options, latest, api, context).catch(async (error: unknown) => {
@@ -123,33 +126,61 @@ async function runCell(
 	}
 	const base: CellKernel = { cell, python: kernel.python, dill: kernel.dill, cwd: kernel.cwd };
 	await api.details({ kernel: base }, context);
-	const calls = new CallLog();
+	const calls = new CallLog(masker);
+	const guard = await loki.open(kernel.cwd);
+	const jobs: CellJobs = {
+		runner: options.jobs,
+		cwd: kernel.cwd,
+		started: [],
+		live: [],
+		publish: () => api.details({ kernel: base, liveBash: jobs.live }, context),
+	};
 	const outcome = await kernel.execute(
 		code,
 		timeoutMs,
 		{
 			stream: (_stream, text) => output.add(text),
-			hostRequest: (request) => answerHost(request, calls, output, options.images, api, context),
+			hostRequest: (request) => answerHost(request, calls, output, guard, jobs, options.images, api, context),
 		},
 		context,
 	);
+	await guard.finish();
 	if (outcome.kind === "died") {
 		const crash = outcome.stderr.trim();
 		const text = `kernel died (${describeExit(outcome.exit)}) during cell ${cell}${crash ? `\n${tail(crash, 2_000)}` : ""}`;
-		return { output: output.result(text), isError: true, details: { kernel: base, ...calls.details() } };
+		const content = output.result(text, guard.notes);
+		return {
+			output: content,
+			isError: true,
+			details: { kernel: base, ...calls.details(), ...guards(masker, guard), ...startedJobs(jobs) },
+		};
 	}
 	const result = outcome.value;
 	options.kernels.report(api.conversationId, { peakRssBytes: result.maxRssBytes });
 	const saved = await saveCell(kernel, cell, options, latest, api.conversationId);
+	const content = output.result(describeResult(cell, result, saved.problem), guard.notes);
 	return {
-		output: output.result(describeResult(cell, result, saved.problem)),
+		output: content,
 		isError: result.status !== "ok",
 		details: {
 			kernel: saved.tree === undefined ? base : { ...base, tree: saved.tree },
 			...(saved.snapshot === undefined ? {} : { snapshot: saved.snapshot }),
 			...calls.details(),
+			...guards(masker, guard),
+			...startedJobs(jobs),
+			...(result.status === "interrupted" ? { interrupted: true } : {}),
 		},
 	};
+}
+
+/** The cell's guard counts for its details; left out when nothing was masked, refused or noted. */
+function guards(masker: SecretMasker, loki: LokiCell): Pick<PythonDetails, "guards"> {
+	const counts = {
+		...(masker.masked === 0 ? {} : { secretsMasked: masker.masked }),
+		...(loki.refused === 0 ? {} : { lokiRefused: loki.refused }),
+		...(loki.notes.length === 0 ? {} : { lokiNotes: loki.notes.length }),
+	};
+	return Object.keys(counts).length === 0 ? {} : { guards: counts };
 }
 
 /**
@@ -270,6 +301,8 @@ async function answerHost(
 	request: HostRequest,
 	calls: CallLog,
 	output: CellOutput,
+	loki: LokiCell,
+	jobs: CellJobs,
 	images: ImageProcessor,
 	api: ToolExecutionApi,
 	context: Context,
@@ -279,6 +312,7 @@ async function answerHost(
 		case "tool": {
 			const { name } = request.params;
 			const args = request.params.args as JsonObject;
+			await checkWrites(name, args, loki, calls);
 			if (name === "read" && args.offset === undefined && args.limit === undefined) {
 				return readWhole(args, request.requestId, calls, api, context);
 			}
@@ -312,6 +346,8 @@ async function answerHost(
 		case "show":
 			// `data` is the kernel's base64, decoded and sniffed before Photon reads it.
 			return output.show(request.params.data, imageModel((await api.agent(context)).model, api.models), images);
+		case "job":
+			return answerJob(request.params, jobs, loki, calls, api.conversationId, context);
 	}
 }
 
@@ -323,6 +359,7 @@ const AGENT_TOOLS: Readonly<Record<AgentAction, (args: JsonObject) => readonly [
 	merge: (args) => ["merge", args],
 	stop: (args) => ["stop", args],
 	remove: (args) => ["remove", args],
+	finish: (args) => ["finish", args],
 	list: (args) => ["agents", { ...args, action: "list" }],
 	get: (args) => ["agents", { ...args, action: "get" }],
 	recent: (args) => ["agents", { ...args, action: "recent" }],
@@ -369,65 +406,43 @@ async function nestedTool(
 	context: Context,
 ): Promise<NestedToolExecutionResult> {
 	const result = await api.executeTool(name, args, context, { key });
-	calls.add({
-		name,
-		args: preview(args),
-		isError: result.isError,
-		...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
-	});
+	calls.add(name, args, result);
 	if (result.isError && result.structuredOutput === undefined) {
 		throw new Error(result.diagnostics.map((diagnostic) => diagnostic.message).join("\n") || `${name} failed`);
 	}
 	return result;
 }
 
-/** The nested calls of one cell, for its result's details. */
-class CallLog {
-	readonly #calls: NestedCall[] = [];
-	#more = 0;
-
-	add(call: NestedCall): void {
-		if (this.#calls.length < MAX_RECORDED_CALLS) this.#calls.push(call);
-		else this.#more++;
-	}
-
-	details(): Pick<PythonDetails, "calls" | "moreCalls"> {
-		if (this.#calls.length === 0) return {};
-		return this.#more === 0 ? { calls: this.#calls } : { calls: this.#calls, moreCalls: this.#more };
-	}
-}
-
-const PREVIEW_CHARS = 200;
-
-function preview(args: JsonObject): JsonObject {
-	return Object.fromEntries(
-		Object.entries(args).map(([key, value]) => [
-			key,
-			typeof value === "string" && value.length > PREVIEW_CHARS ? `${value.slice(0, PREVIEW_CHARS)}…` : value,
-		]),
-	);
-}
-
 const STREAM_TAIL = 16_000;
 
-/** A cell's output: streamed live through `api.output`, and kept as a bounded tail for the model with its images. */
+/**
+ * A cell's output, secrets masked: streamed live through `api.output`, and kept as a bounded tail for the model with
+ * its images.
+ */
 class CellOutput {
 	readonly #api: ToolExecutionApi<PythonDetails>;
+	readonly #masker: SecretMasker;
 	readonly #images: ImageContent[] = [];
 	#notice: string | undefined;
 	#text = "";
 	#omitted = 0;
 
-	constructor(api: ToolExecutionApi<PythonDetails>) {
+	constructor(api: ToolExecutionApi<PythonDetails>, masker: SecretMasker) {
 		this.#api = api;
+		this.#masker = masker;
 	}
 
 	notice(text: string): void {
-		this.#notice = text;
-		this.#api.output(`${text}\n`);
+		this.#notice = this.#masker.mask(text);
+		this.#api.output(`${this.#notice}\n`);
 	}
 
 	add(text: string): void {
+		this.#emit(this.#masker.stream(text));
+	}
+
+	#emit(text: string): void {
+		if (text === "") return;
 		this.#api.output(text);
 		this.#text += text;
 		if (this.#text.length > STREAM_TAIL * 2) {
@@ -458,12 +473,13 @@ class CellOutput {
 		this.add(`image · ${describeImage(shown.image)}${from}\n`);
 	}
 
-	/** The model's view: the notice, the output tail, then `ending`; then the images the cell showed. */
-	result(ending: string): ToolResultMessage["content"] {
+	/** The model's view: the notice, the output tail, `ending` and `notes`; then the images the cell showed. */
+	result(ending: string, notes: readonly string[]): ToolResultMessage["content"] {
+		this.#emit(this.#masker.flush());
 		let stream = this.#text.length > STREAM_TAIL ? this.#text.slice(-STREAM_TAIL) : this.#text;
 		const omitted = this.#omitted + (this.#text.length - stream.length);
 		if (omitted > 0) stream = `[${omitted} earlier characters of output omitted]\n${stream}`;
-		const text = [this.#notice, stream.trimEnd(), ending]
+		const text = [this.#notice, stream.trimEnd(), ...[ending, ...notes].map((part) => this.#masker.mask(part))]
 			.filter((part) => part !== undefined && part !== "")
 			.join("\n");
 		return [{ type: "text", text: text || "(no output)" }, ...this.#images];

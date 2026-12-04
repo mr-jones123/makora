@@ -1,14 +1,10 @@
 // Copying a session's turns into memory as episodes: a consistent snapshot of its session.sqlite, read with Durable,
 // one episode per message, so evidence still resolves after the session is deleted.
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
-import type { ConversationRecord, Cursor, EntryRecord } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import type { ConversationRecord, Cursor, EntryRecord, Page } from "@earendil-works/pi-durable";
+import { readSessionSnapshot, scanAll } from "../session-snapshot.ts";
 import { type SessionMeta, sessionDatabase } from "../sessions.ts";
 import { messageText } from "../transcript-rows.ts";
 import { type Project, projectOf } from "./project.ts";
@@ -75,62 +71,32 @@ export async function ingestClosedSession(home: string, sessionsDir: string, met
 }
 
 /** The episodes of the session database at `file`, every conversation, oldest message first. */
-export async function readSession(file: string): Promise<EpisodeDraft[]> {
-	// Durable's storage migrates on open, which a read-only open refuses, and the session may be open in another
-	// makora: VACUUM INTO copies a consistent snapshot from a live WAL database, and the copy is opened instead.
-	const dir = mkdtempSync(join(tmpdir(), "makora-memory-"));
-	const copy = join(dir, "session.sqlite");
-	try {
-		const source = new DatabaseSync(file, { readOnly: true });
-		try {
-			source.prepare("VACUUM INTO ?").run(copy);
-		} finally {
-			source.close();
+export function readSession(file: string): Promise<EpisodeDraft[]> {
+	return readSessionSnapshot(file, async (storage) => {
+		const drafts: EpisodeDraft[] = [];
+		for (const conversation of await scanAll((cursor) =>
+			storage.scanConversations({}, 100, cursor, BACKGROUND_CONTEXT),
+		)) {
+			drafts.push(
+				...(await conversationEpisodes(conversation, (cursor) =>
+					storage.scanEntries(
+						{ conversationId: conversation.id, order: "ascending" },
+						500,
+						cursor,
+						BACKGROUND_CONTEXT,
+					),
+				)),
+			);
 		}
-		const storage = await openNodeSqliteStorage(copy);
-		try {
-			const drafts: EpisodeDraft[] = [];
-			for (const conversation of await all((cursor) =>
-				storage.scanConversations({}, 100, cursor, BACKGROUND_CONTEXT),
-			)) {
-				drafts.push(
-					...(await conversationEpisodes(conversation, (cursor) =>
-						storage.scanEntries(
-							{ conversationId: conversation.id, order: "ascending" },
-							500,
-							cursor,
-							BACKGROUND_CONTEXT,
-						),
-					)),
-				);
-			}
-			return drafts;
-		} finally {
-			await storage.close(BACKGROUND_CONTEXT);
-		}
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-}
-
-type PageOf<T> = { readonly items: readonly T[]; readonly next?: Cursor };
-
-async function all<T>(page: (cursor: Cursor | undefined) => Promise<PageOf<T>>): Promise<T[]> {
-	const items: T[] = [];
-	let cursor: Cursor | undefined;
-	do {
-		const next = await page(cursor);
-		items.push(...next.items);
-		cursor = next.next;
-	} while (cursor !== undefined);
-	return items;
+		return drafts;
+	});
 }
 
 async function conversationEpisodes(
 	conversation: ConversationRecord,
-	page: (cursor: Cursor | undefined) => Promise<PageOf<EntryRecord>>,
+	page: (cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>,
 ): Promise<EpisodeDraft[]> {
-	const entries = await all(page);
+	const entries = await scanAll(page);
 	return entries.flatMap((entry) =>
 		(entry.model ?? []).flatMap((message) => {
 			const episode = episodeOf(message);

@@ -1,20 +1,27 @@
 // The `spawn` tool behind `await spawn(...)` in a cell: creates a child, its anchor and its record in one commit, or
 // returns the child of that name when it exists, so calling it again (after a crash, or by mistake) never duplicates.
 import { configure, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
-import { num, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
+import { int, num, obj, oneOf, opt, type Static, str, unknown } from "@earendil-works/pi-schema";
 import { type PstackConfig, spawnModel } from "../pstack.ts";
 import type { AnchorTask } from "./anchor.ts";
+import { ChecksSchema, parseChecks } from "./checks.ts";
 import { AgentSelfDoc, AgentsDoc, SELF_KEY } from "./docs.ts";
 import { identityOf, ROOT_NAME } from "./family.ts";
-import type { AgentBudget, AgentMode, AgentRecord } from "./types.ts";
+import type { AgentBudget, AgentCheck, AgentMode, AgentRecord } from "./types.ts";
 import { locateAgent, placeAgent, type WorktreeRoots } from "./worktree.ts";
 
 /** A child of the root has depth 1; a child at this depth may not spawn. */
 const MAX_DEPTH = 2;
 
+// Checks that compare the child's branch with its base.
+const GIT_CHECKS = new Set<AgentCheck["kind"]>(["changed_files_within", "no_new_dependencies"]);
+
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Names `send` reads as addresses, not as children.
 const RESERVED = new Set(["parent", "all", ROOT_NAME]);
+
+// Each retry is a whole run of the child: a few are worth it, more only spend its budget on the same failure.
+const MAX_RETRY = 3;
 
 const SpawnParameters = obj({
 	name: str({ description: "Lowercase letters, digits and dashes; unique among this conversation's children" }),
@@ -29,6 +36,15 @@ const SpawnParameters = obj({
 		}),
 	),
 	budget: opt(obj({ usd: opt(num()), minutes: opt(num()) })),
+	checks: opt(ChecksSchema),
+	retry: opt(
+		int({
+			minimum: 0,
+			maximum: MAX_RETRY,
+			description:
+				"How many times the host runs the child again, with the failures, when its checks fail; default 0",
+		}),
+	),
 });
 
 /** What `spawn` runs on. */
@@ -55,16 +71,8 @@ export function createSpawnTool(options: SpawnOptions): ToolRegistration<typeof 
 		async execute(args, api, context) {
 			const self = await identityOf(api, api.conversationId, context);
 			const depth = (self?.depth ?? 0) + 1;
-			if (depth > MAX_DEPTH) {
-				throw new Error(
-					`${self?.name} is a subagent at depth ${depth - 1}; only depths below ${MAX_DEPTH} may spawn`,
-				);
-			}
-			if (!NAME.test(args.name) || RESERVED.has(args.name)) {
-				throw new Error(
-					`Bad name ${JSON.stringify(args.name)}: use lowercase letters, digits and dashes, not ${[...RESERVED].join(", ")}`,
-				);
-			}
+			refuseSpawn(args.name, self?.name, depth);
+			const { checks, retry } = spawnChecks(args);
 			const existing = (await api.snapshot(AgentsDoc, api.conversationId, context))?.agents[args.name];
 			if (existing !== undefined) return result(existing);
 			const mode: AgentMode = args.mode;
@@ -84,10 +92,12 @@ export function createSpawnTool(options: SpawnOptions): ToolRegistration<typeof 
 				(mode === "review" ? args.ref : args.base) ?? "HEAD",
 				options.roots(),
 			);
-			const budget: AgentBudget = {
-				...(args.budget?.usd === undefined ? {} : { usd: args.budget.usd }),
-				...(args.budget?.minutes === undefined ? {} : { minutes: args.budget.minutes }),
-			};
+			if (placement.kind === "shared" && checks.some((check) => GIT_CHECKS.has(check.kind))) {
+				throw new Error(
+					`${placement.cwd} is not in a git repository, so changed_files_within and no_new_dependencies have nothing to compare`,
+				);
+			}
+			const budget = budgetOf(args.budget);
 			await api.commit(async (tx) => {
 				const doc = await tx.doc(AgentsDoc, api.conversationId);
 				// Two calls for one name (`asyncio.gather` in a cell) race here; the first commit's child stands.
@@ -122,6 +132,8 @@ export function createSpawnTool(options: SpawnOptions): ToolRegistration<typeof 
 					...(model === undefined ? {} : { model }),
 					worktree,
 					budget,
+					...(checks.length === 0 ? {} : { checks }),
+					...(retry === 0 ? {} : { retry }),
 					createdAt: api.now(),
 					state: { kind: "queued" },
 				};
@@ -132,6 +144,33 @@ export function createSpawnTool(options: SpawnOptions): ToolRegistration<typeof 
 		},
 	});
 	return tool;
+}
+
+/** Refuse a spawn past the depth limit, or under a name `send` reads as an address or that is not a plain slug. */
+function refuseSpawn(name: string, parent: string | undefined, depth: number): void {
+	if (depth > MAX_DEPTH) {
+		throw new Error(`${parent} is a subagent at depth ${depth - 1}; only depths below ${MAX_DEPTH} may spawn`);
+	}
+	if (!NAME.test(name) || RESERVED.has(name)) {
+		throw new Error(
+			`Bad name ${JSON.stringify(name)}: use lowercase letters, digits and dashes, not ${[...RESERVED].join(", ")}`,
+		);
+	}
+}
+
+/** The host checks a spawn asks for, and how often a child whose checks failed runs again; retry needs checks. */
+function spawnChecks(args: Static<typeof SpawnParameters>): { readonly checks: AgentCheck[]; readonly retry: number } {
+	const checks = args.checks === undefined ? [] : parseChecks(args.checks);
+	const retry = args.retry ?? 0;
+	if (retry > 0 && checks.length === 0) throw new Error("retry needs checks: it reruns a child whose checks failed");
+	return { checks, retry };
+}
+
+function budgetOf(given: Static<typeof SpawnParameters>["budget"]): AgentBudget {
+	return {
+		...(given?.usd === undefined ? {} : { usd: given.usd }),
+		...(given?.minutes === undefined ? {} : { minutes: given.minutes }),
+	};
 }
 
 function result(record: Readonly<AgentRecord>) {

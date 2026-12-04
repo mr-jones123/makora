@@ -1,5 +1,6 @@
 // Slash commands: the table the editor's autocomplete lists and the TUI dispatches typed commands through.
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -42,9 +43,10 @@ import {
 } from "../pstack.ts";
 import { quizRequest } from "../quiz/request.ts";
 import { reviewRequest } from "../review/request.ts";
-import { listSessions, type SessionMeta } from "../sessions.ts";
+import { listSessions, type SessionMeta, sessionDatabase } from "../sessions.ts";
 import { type Skill, skillMessage } from "../skills.ts";
 import { updatePlan } from "../update.ts";
+import { formatReport, sessionReport } from "../usage-report.ts";
 import type { Dialogs } from "./dialogs.ts";
 import { PICKER_HEIGHT_PERCENT, PICKER_MIN_WIDTH, PstackPicker } from "./pstack-picker.ts";
 import type { SessionFeed } from "./session-feed.ts";
@@ -100,6 +102,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 		description: "Review changes with review subagents: [range | #pr], the uncommitted changes by default",
 		run: review,
 	},
+	usage: { description: "Report this session: turns, cells, subagents, tokens and cost", run: usage },
 	compact: {
 		description: "Compact the context, with optional instructions",
 		run: async (host, args) => {
@@ -502,6 +505,15 @@ async function resume(host: CommandHost): Promise<void> {
 	if (sessions.length === 0) return host.info("No other sessions.");
 	const meta = await pickSession(host.dialogs, sessions);
 	if (meta !== undefined) await host.switchSession(meta);
+}
+
+/** Show the open session's report, read from a snapshot of its database as `makora usage` reads it. */
+async function usage(host: CommandHost): Promise<void> {
+	const { meta } = host.feed().session;
+	if (!existsSync(sessionDatabase(host.app.paths.sessions, meta.id))) {
+		return host.info("This session is ephemeral: it keeps no database to report on.");
+	}
+	host.info(formatReport(await sessionReport(host.app.paths.sessions, meta), tildify));
 }
 
 const PREVIEW_CHARS = 100;

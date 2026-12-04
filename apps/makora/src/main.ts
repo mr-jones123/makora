@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { registerLazyBedrockProvider } from "@earendil-works/pi-ai/lazy-bedrock-provider";
 import { registerLazyOAuthFlows } from "@earendil-works/pi-ai/lazy-oauth";
 import { openApp } from "./app.ts";
-import { parseCli, type SessionChoice, USAGE } from "./cli-args.ts";
+import { parseCli, type SessionChoice, USAGE, type UsageTarget } from "./cli-args.ts";
 import { describeBuild, INSTALL } from "./install.ts";
 import { ensurePythonEnv } from "./kernel/python-env.ts";
 import {
@@ -33,6 +33,7 @@ import {
 } from "./sessions.ts";
 import { runTui } from "./tui/run.ts";
 import { updatePlan } from "./update.ts";
+import { formatReport, formatReportLine, sessionReport } from "./usage-report.ts";
 
 // pi-ai loads OAuth flows and bedrock through variable import specifiers resolved next to its own files, which a
 // release bundle does not have; these loaders use literal imports, so the bundle carries them.
@@ -55,6 +56,8 @@ async function main(): Promise<number> {
 			return 2;
 		case "list":
 			return listCommand();
+		case "usage":
+			return usageCommand(command.target, command.json);
 		case "remove":
 			return removeCommand(command.id);
 		case "setup":
@@ -143,6 +146,36 @@ function listCommand(): number {
 		const updated = new Date(meta.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 		process.stdout.write(`${meta.id}  ${updated}  ${tildify(meta.cwd)}  ${meta.title ?? "(untitled)"}\n`);
 	}
+	return 0;
+}
+
+/** `makora usage`: one session's report, or one line per recent session; reads snapshots, never opens a session. */
+async function usageCommand(target: UsageTarget, json: boolean): Promise<number> {
+	const sessionsDir = homePaths(makoraHome()).sessions;
+	const cwd = process.cwd();
+	if (target.kind === "recent") {
+		const metas = listSessions(sessionsDir)
+			.filter((meta) => !target.here || meta.cwd === cwd)
+			.slice(0, target.count);
+		const reports = [];
+		for (const meta of metas) reports.push(await sessionReport(sessionsDir, meta));
+		const text = json
+			? JSON.stringify(reports, null, 2)
+			: reports.length === 0
+				? "No sessions."
+				: reports.map((report) => formatReportLine(report, tildify)).join("\n");
+		process.stdout.write(`${text}\n`);
+		return 0;
+	}
+	const meta = target.id === undefined ? latestSession(sessionsDir, cwd) : readSession(sessionsDir, target.id);
+	if (meta === undefined) {
+		process.stderr.write(
+			`makora: ${target.id === undefined ? `no session for ${tildify(cwd)}` : `no session ${target.id}`}\n`,
+		);
+		return 1;
+	}
+	const report = await sessionReport(sessionsDir, meta);
+	process.stdout.write(`${json ? JSON.stringify(report, null, 2) : formatReport(report, tildify)}\n`);
 	return 0;
 }
 

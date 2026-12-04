@@ -57,6 +57,12 @@ Binding for Chord v2 (`packages/chord/src/`) and its tests, when writing and whe
 - For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
 - Never commit unless the user asks.
 
+## Verifying makora
+
+- In `apps/makora`, a protocol whose steps are separate commits, with restarts or other actors able to land between them (subagent anchors and retries, jobs, waits), has a TLA+ spec in `apps/makora/specs/<name>/`: a `code.cfg` for the code as it is, one `broken_*.cfg` per safeguard showing its rule can fail, and an `expected` file (`docs/development.md`, section Specs). Change the spec with the protocol and run `npm run specs`.
+- Code that parses or transforms untrusted text (the secret masker, wire input) has a STITCH++ harness in `apps/makora/stitch/<name>/`; run its probe after changing that code (`apps/makora/stitch/README.md`).
+- A bug found by either lands with a failing test, or a spec config that breaks, before the fix.
+
 ## Dependency and Install Security
 
 - Treat npm dep and lockfile changes as reviewed code. Direct registry deps, including internal workspace deps, stay pinned to exact versions.

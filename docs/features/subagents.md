@@ -9,8 +9,9 @@ work on a change in parallel and merge it when it is good. Internals: [architect
 The model calls these helpers in its cells. You can ask for them in plain words ("review this in a subagent").
 
 ```python
-await spawn(name, task, mode="write", ref=None, base=None, model=None, budget=None)
+await spawn(name, task, mode="write", ref=None, base=None, model=None, budget=None, checks=None, retry=0)
 await collect(names, timeout=None)       # wait inside the cell; records by name
+await finish(status, summary, evidence=[...], changed_files=[...])   # in a child: its verdict, before its answer
 await send(to, message)                  # a child, a sibling, "parent", or "all"
 await merge(name)                        # a write child's branch into this tree
 await stop(name)                         # end its work, keep its transcript and branch
@@ -72,6 +73,72 @@ failed, is aborted and comes back as that error.
 A child the model is not waiting for reports back by itself: its result arrives in the parent's transcript as a `↩`
 row (`↩ fix-db · done`) and in the model's context as `<agent_result>`. A review child hands back its final answer. A
 write child hands back its summary, its branch head and a diff stat. A stopped child reports why it stopped.
+
+### Verdicts and host checks
+
+A child ends with a verdict before its final answer, and makora checks it instead of trusting it (a port of Ultron's
+checked sub-agent verdicts and host-run contracts):
+
+```python
+await finish("passed", "Fixed the off-by-one; tests pass.",
+             evidence=[{"command": "pytest -q tests/test_db.py", "result": "12 passed"},
+                       {"ref": "migrations/004.sql:7", "quote": "LIMIT 100"}],
+             changed_files=["migrations/004.sql", "tests/test_db.py"])
+```
+
+`status` is `"passed"`, `"failed"` or `"partial"`. `"passed"` without evidence raises in the child's cell, and so does
+`finish` in the root conversation. Calling it again replaces the verdict.
+
+When the child ends, before its folder is deleted, makora compares `changed_files` with what its branch actually
+changed, and runs the checks the parent gave `spawn`:
+
+```python
+await spawn("fix-db", "Fix the off-by-one in migrations/004.sql and add a test.", base="main",
+            checks=[{"run": "pytest -q tests/test_db.py", "expect": {"exit": 0}, "timeout_s": 300},
+                    {"changed_files_within": ["migrations/**", "tests/**"]},
+                    {"no_new_dependencies": True},
+                    {"files_exist": ["tests/test_db.py"]}])
+```
+
+| Check | Passes when |
+| --- | --- |
+| `{"run": cmd, "expect": ...}` | The command, run in the child's folder like the setup command (no provider credentials, `timeout_s`, 120 by default), exits as expected: `{"exit": N}` (0 by default), `{"stdout_contains": s}` or `"fail"` |
+| `{"changed_files_within": [globs]}` | Every changed file matches a glob (`**` crosses folders, a trailing `/` means everything below) |
+| `{"no_new_dependencies": True}` | No manifest or lockfile changed (`package.json`, lockfiles, `pyproject.toml`, `Cargo.toml`, `go.mod` and the like) |
+| `{"files_exist": [paths]}` | Each path exists in the child's folder |
+
+At most 16 checks; a malformed one is refused when `spawn` is called. `stdout_contains` searches all of the command's
+output as it comes, not only the tail a failure shows. A failure shows the output's last lines, secrets masked as in a
+cell. A command that exits leaving a process behind (a server started with `&`) is judged by its exit, and the process
+is killed, as are any a setup command leaves.
+
+With `retry=N` (1 to 3; it needs checks), a child whose checks failed is not reported yet: the host runs it again with
+the failures as its next input, from makora, in its own worktree on its branch:
+
+```text
+<checks_failed attempt="1" of="3">
+The host ran your checks on your work and these failed:
+- run `pytest -q tests/test_db.py` (expect exit 0): exit 1, expected 0; last output: ...
+Fix what they show, check it yourself, then call `finish(...)` again and give your final answer.
+</checks_failed>
+```
+
+It gets its time limit again for each run, and its spend in `usd` counts across runs. The parent gets one result at the
+end, `check: verified on attempt 2` or `check: checks failed after 3 attempts`. Only failed checks are retried: a
+contradicted or unverified claim, or a stopped child, is reported at once, and so is one that spent its `usd` budget
+(`check: checks failed; not retried: it spent $0.0597 of its $0.05 budget`); a child stopped during a retry says
+which run it was on (`stopped: time ... (attempt 2, after its checks failed)`). The outcome is in the child's result, in
+`<agent_result>` and in the dashboard's inspector:
+
+| Outcome | Means |
+| --- | --- |
+| `verified` | Every check passed and every claimed file changed |
+| `contradicted` | It claimed files its branch did not change (listed as "claimed but not changed") |
+| `unverified` | It never called `finish`, or there was nothing to compare against |
+| `checks_failed` | A check failed; each failure is named with its evidence (exit code, last output lines, offending files) |
+
+Files it changed but did not claim are listed as "changed but not claimed", for information. Trust a child's claim
+only when the outcome is `verified`.
 
 ## Budgets
 

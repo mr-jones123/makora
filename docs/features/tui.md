@@ -153,6 +153,7 @@ Every binding can be remapped in `~/.makora/keybindings.json` ([reference/config
 | `/quiz [rev-range \| all]` | Have the agent write a 10-question quiz on what this session's commits built and decided (or the range's, or the whole project's), saved as a self-scoring HTML page and opened in the browser ([quiz.md](quiz.md)) |
 | `/compact [instructions]` | Compact the context now |
 | `/diff` | Open the diff view of the active conversation's directory: changes, staging, commit history, ask about a line ([diff.md](diff.md)) |
+| `/usage` | Report this session: turns, cells, helper calls, subagents, tokens and cost per model, guards and background jobs ([cli.md](../reference/cli.md)) |
 | `/skill:<name> [args]` | Run a skill: its instructions plus your arguments become the message |
 | `/update` | Install the newest release and show the installer's report; the session keeps its version until makora restarts. A source checkout says to `git pull` instead ([reference/cli.md](../reference/cli.md)) |
 | `/quit` | Exit |

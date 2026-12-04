@@ -16,6 +16,7 @@ import { obj, str, unknown } from "@earendil-works/pi-schema";
 import type { GitWrites } from "../git/writes.ts";
 import type { KernelManager } from "../kernel/manager.ts";
 import { git, MAKORA_AUTHOR } from "../repl/git-tree.ts";
+import type { JobRunner } from "../repl/jobs.ts";
 import { AgentControl, AgentsDoc, roundKeys } from "./docs.ts";
 import { stateLines } from "./prompts.ts";
 import type { AgentRecord, StopReason } from "./types.ts";
@@ -36,8 +37,8 @@ const NameParameters = obj({ name: str({ description: "The child's name" }) });
 
 const BY_PARENT: StopCause = { reason: "user", detail: "stopped by its parent" };
 
-/** What removing a child stops and deletes with: the session's kernels, and its git writes, one at a time per repository. */
-export type ControlResources = { readonly kernels: KernelManager; readonly git: GitWrites };
+/** What removing a child stops and deletes with: the session's kernels and background jobs, and its git writes, one at a time per repository. */
+export type ControlResources = { readonly kernels: KernelManager; readonly jobs: JobRunner; readonly git: GitWrites };
 
 /** What the control tools run on. */
 export type ControlOptions = ControlResources & {
@@ -181,7 +182,8 @@ export async function stopAgent(
 		if (current.state.kind !== "queued" && current.state.kind !== "running") return;
 		const runtime = doc.runtime[name]!;
 		await tx.signal(runtime.anchor, AgentControl, roundKeys(runtime.round).control, { kind: "stop", ...cause });
-		doc.agents[name] = { ...current, state: { kind: "stopped", ...cause, at: api.now() } };
+		const attempts = runtime.attempt === undefined ? {} : { attempts: runtime.attempt };
+		doc.agents[name] = { ...current, state: { kind: "stopped", ...cause, ...attempts, at: api.now() } };
 		doc.runtime[name] = { anchor: runtime.anchor, round: runtime.round + 1 };
 	}, context);
 	await (await api.conversation(record.conversationId, context))?.abort(context);
@@ -208,6 +210,7 @@ export async function removeAgent(
 	const parentId = record.parentConversationId;
 	const stopped = await stopAgent(api, record, cause, context);
 	await resources.kernels.stop(record.conversationId);
+	await resources.jobs.stopFor(record.conversationId);
 	if (stopped.state.kind !== "removed") {
 		await removeAgentWorktree(record, stopped.state.kind === "merged", resources.git);
 	}

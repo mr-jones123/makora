@@ -32,7 +32,10 @@ Then `/login` to connect a provider. Details: [getting started](docs/getting-sta
 | --- | --- |
 | Durable sessions | SQLite sessions that resume after any crash; one writer per session; `--ephemeral` for none. [sessions](docs/features/sessions.md) |
 | Python REPL | The model works in a persistent kernel: `read`, `write`, `edit`, `bash`, `llm` from cells; variables and a git tree saved after each cell. [repl](docs/features/repl.md) |
-| Subagents | `spawn(name, task, mode="write" \| "review")`: own worktree, REPL and budget; messaging; `wait_agents`; work returns only through `merge`. [subagents](docs/features/subagents.md) |
+| Subagents | `spawn(name, task, mode="write" \| "review")`: own worktree, REPL and budget; messaging; `wait_agents`; work returns only through `merge`; a child's `finish(...)` verdict is checked against its branch, and `checks=` run host-side. [subagents](docs/features/subagents.md) |
+| Background jobs | A `bash()` command still running after 30 s runs on as the result's `.job`; a `<job_result>` message arrives when it ends. [repl](docs/features/repl.md#background-jobs) |
+| Guards | [Loki](https://github.com/alfredosdpiii/loki) checks the agent's writes and shell writes in repositories with a Loki policy; secrets in cell output are masked. [repl](docs/features/repl.md#loki-checks) |
+| `makora usage` | A session's turns, cells, subagents, tokens and cost per model, guards and jobs; `/usage` in the TUI. [cli](docs/reference/cli.md) |
 | Agents dashboard | Ctrl+A: every agent's state, budget, cells, messages and changes; open, diff, merge, stop, remove. [tui](docs/features/tui.md) |
 | `/fork` and `/diff` | Fork a conversation at an earlier point, with that point's variables and files; review changes by tab. [diff](docs/features/diff.md) |
 | `/quiz` | A self-scoring HTML quiz on what a session built and decided, with annotated diffs. [quiz](docs/features/quiz.md) |
@@ -80,6 +83,13 @@ self-evolution) are explained in [docs/vision.md](docs/vision.md) and [docs/deci
 
 The runtime, providers and TUI come from [pi](https://github.com/earendil-works/pi) by Mario Zechner and
 contributors (MIT).
+
+Several guards and tools come from [Ultron](https://github.com/alfredosdpiii/ultron-rs) (MIT), a fork of pi whose agent
+also works in a persistent Python REPL: Loki checks on the REPL's writes, secret masking of cell output (its rules,
+`secret-patterns.json`, are ported unchanged), background jobs for long commands, checked subagent verdicts with
+host-run checks, and the session usage report. The checks themselves are [Loki](https://github.com/alfredosdpiii/loki)'s
+(MIT): makora runs its `loki` CLI on the agent's writes, following Loki's own pi shim, and in CI. See
+[docs/decisions.md](docs/decisions.md) for what each port changed.
 
 ## License
 

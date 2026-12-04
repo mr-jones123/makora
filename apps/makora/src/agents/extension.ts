@@ -13,6 +13,7 @@ import {
 import type { GitWrites } from "../git/writes.ts";
 import type { KernelManager } from "../kernel/manager.ts";
 import type { PstackConfig } from "../pstack.ts";
+import type { JobRunner } from "../repl/jobs.ts";
 import { totalCost } from "../usage.ts";
 import { createAnchor } from "./anchor.ts";
 import { CostStop } from "./budget.ts";
@@ -22,12 +23,15 @@ import { identityOf } from "./family.ts";
 import { sendTool } from "./messaging.ts";
 import { agentsTool } from "./read.ts";
 import { createSpawnTool } from "./spawn.ts";
+import { finishTool } from "./verdict.ts";
 import { createWaitTools } from "./wait.ts";
 import { restoreAgentWorktree, type SetupPolicy, type WorktreeRoots } from "./worktree.ts";
 
 /** What the subagents of one session run on. */
 export type AgentsOptions = {
 	readonly kernels: KernelManager;
+	/** The session's background jobs, stopped with a child that is stopped or removed. */
+	readonly jobs: JobRunner;
 	/** The session's git writes, one at a time per repository. */
 	readonly git: GitWrites;
 	readonly sessionId: string;
@@ -52,6 +56,7 @@ export type Agents = { readonly extension: Extension; readonly waitAgents: ToolR
 export function createAgents(options: AgentsOptions): Agents {
 	const anchor = createAnchor({
 		kernels: options.kernels,
+		jobs: options.jobs,
 		git: options.git,
 		maxRunning: options.maxRunning,
 		setup: options.setup,
@@ -73,8 +78,14 @@ export function createAgents(options: AgentsOptions): Agents {
 			spawn,
 			waits.collect,
 			sendTool,
-			...createControlTools({ kernels: options.kernels, git: options.git, defaultCwd: options.defaultCwd }),
+			...createControlTools({
+				kernels: options.kernels,
+				jobs: options.jobs,
+				git: options.git,
+				defaultCwd: options.defaultCwd,
+			}),
 			agentsTool,
+			finishTool,
 			waits.waitAgents,
 		],
 		tasks: [anchor, CostStop],

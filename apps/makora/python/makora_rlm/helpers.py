@@ -26,21 +26,134 @@ class HostError(Exception):
     """A host request makora answered with an error, such as a failed tool call."""
 
 
-class BashResult:
-    """What `await bash(...)` returns: the combined output tail and the exit code."""
+class JobRunning(RuntimeError):
+    """Raised when a `BashResult` whose command still runs is asked for its full output or exit code."""
 
-    def __init__(self, output: str, exit_code: int, truncated: bool = False, full_output_path: str | None = None):
-        self.output = output
-        self.exit_code = exit_code
+
+class BashResult:
+    """What `await bash(...)` returns: the combined output tail and the exit code.
+
+    A command still running after `yield_after` seconds goes on as `.job`: then `.running` is True, printing the result
+    shows the output so far with a note, `.output_so_far` holds it, and `.output` and `.exit_code` raise `JobRunning`.
+    `await result.job.result()` waits for the command and gives its full `BashResult`."""
+
+    def __init__(
+        self,
+        output: str,
+        exit_code: int | None,
+        truncated: bool = False,
+        full_output_path: str | None = None,
+        job: Job | None = None,
+        waited: float | None = None,
+    ):
+        self.output_so_far = output
+        self._exit_code = exit_code
         self.truncated = truncated
         self.full_output_path = full_output_path
+        self.job = job
+        self._waited = waited
+
+    @property
+    def running(self) -> bool:
+        """Whether the command still runs, asked now; False for a command that had ended when `bash` returned."""
+        return self.job is not None and self.job.running
+
+    @property
+    def output(self) -> str:
+        if self.job is not None:
+            raise JobRunning(self._still_running())
+        return self.output_so_far
+
+    @property
+    def exit_code(self) -> int:
+        if self.job is not None or self._exit_code is None:
+            raise JobRunning(self._still_running())
+        return self._exit_code
+
+    def _still_running(self) -> str:
+        job = self.job.id if self.job is not None else "a job"
+        after = f" after {self._waited:g} s" if self._waited is not None else ""
+        return (
+            f"bash is still running as {job}{after}: `await <result>.job.result()` waits for it and gives its full "
+            "BashResult; with no cell waiting, its result arrives as a <job_result> message when it ends"
+        )
 
     def __str__(self) -> str:
-        return self.output if self.exit_code == 0 else f"{self.output.rstrip()}\n[exit code {self.exit_code}]"
+        if self.job is not None:
+            return f"{self.output_so_far.rstrip()}\n[{self._still_running()}]".lstrip("\n")
+        if self._exit_code == 0:
+            return self.output_so_far
+        return f"{self.output_so_far.rstrip()}\n[exit code {self._exit_code}]"
 
     def __repr__(self) -> str:
-        preview = self.output if len(self.output) <= 200 else f"{self.output[:200]}..."
-        return f"BashResult(exit_code={self.exit_code}, output={preview!r})"
+        text = self.output_so_far
+        preview = text if len(text) <= 200 else f"{text[:200]}..."
+        if self.job is not None:
+            return f"BashResult(running as {self.job.id}, output_so_far={preview!r})"
+        return f"BashResult(exit_code={self._exit_code}, output={preview!r})"
+
+
+class Job:
+    """A `bash()` command still running in the background: `await job.result()`, `job.running`, `await job.cancel()`."""
+
+    def __init__(self, host: Host, summary: dict[str, Any]):
+        self._host = host
+        self.id: str = summary["id"]
+        self.command: str = summary["command"]
+        self.status: str = summary["status"]
+
+    @property
+    def running(self) -> bool:
+        """Whether the command still runs, asked now."""
+        self.status = self._host.call_sync("job", {"action": "get", "id": self.id})["status"]
+        return self.status == "running"
+
+    async def result(self, wait: float | None = None) -> BashResult:
+        """Wait for the command to end (at most `wait` seconds; TimeoutError past it) and return its `BashResult`."""
+        reply = await self._host.call("job", {"action": "wait", "id": self.id, "wait": wait})
+        if reply["kind"] == "running":
+            raise TimeoutError(f"job {self.id} is still running after {wait} s")
+        return _job_reply(self._host, reply, None)
+
+    async def cancel(self) -> dict[str, Any]:
+        """Stop the command and its processes; returns the job's state."""
+        summary = await self._host.call("job", {"action": "cancel", "id": self.id})
+        self.status = summary["status"]
+        return summary
+
+    def __repr__(self) -> str:
+        return f"Job(id={self.id!r}, command={self.command!r}, status={self.status!r})"
+
+
+class Jobs:
+    """`jobs` in a cell: the background jobs of this conversation."""
+
+    def __init__(self, host: Host):
+        self._host = host
+
+    async def list(self) -> list[dict[str, Any]]:
+        """This conversation's background jobs, oldest first: id, command, status and exitCode once done."""
+        return await self._host.call("job", {"action": "list"})
+
+
+def _job_reply(host: Host, reply: dict[str, Any], waited: float | None) -> BashResult:
+    if reply["kind"] == "running":
+        so_far = reply.get("output", {})
+        return BashResult(
+            so_far.get("output", ""),
+            None,
+            bool(so_far.get("truncated", False)),
+            None,
+            Job(host, reply["job"]),
+            waited,
+        )
+    result = reply["result"]
+    return BashResult(
+        result.get("output", ""),
+        int(result.get("exitCode", 0)),
+        bool(result.get("truncated", False)),
+        result.get("fullOutputPath"),
+    )
 
 
 class Context:
@@ -218,15 +331,12 @@ def build(host: Host) -> dict[str, Any]:
             edits = [{"oldText": edits, "newText": new}]
         return await tool("edit", {"path": path, "edits": edits})
 
-    async def bash(command: str, timeout: float | None = None) -> BashResult:
-        """Run a shell command through Durable's `bash` tool; `timeout` in seconds."""
-        result = await tool("bash", {"command": command, "timeout": timeout})
-        return BashResult(
-            result.get("output", ""),
-            int(result.get("exitCode", 0)),
-            bool(result.get("truncated", False)),
-            result.get("fullOutputPath"),
-        )
+    async def bash(command: str, timeout: float | None = None, yield_after: float | None = 30) -> BashResult:
+        """Run a shell command; `timeout` in seconds stops it. One still running after `yield_after` seconds (None: wait
+        for it) goes on in the background: its `BashResult` has `.job`, its `.output` and `.exit_code` raise
+        `JobRunning`, and a `<job_result>` message comes when it ends unless a cell is awaiting `.job.result()` then."""
+        params = {"action": "start", "command": command, "timeout": timeout, "yield_after": yield_after}
+        return _job_reply(host, await host.call("job", params), yield_after)
 
     async def llm(prompt: str, schema: Any = None, model: str | None = None, timeout: float = 300) -> Any:
         """One model call; with a JSON Schema (or a pydantic model class) returns the checked JSON value, else text."""
@@ -248,11 +358,26 @@ def build(host: Host) -> dict[str, Any]:
         base: str | None = None,
         model: str | None = None,
         budget: dict[str, Any] | None = None,
+        checks: list[dict[str, Any]] | None = None,
+        retry: int = 0,
     ) -> dict[str, Any]:
         """Start a subagent in its own worktree and REPL and return its record at once; an existing name returns that
         child. `mode="review"` checks out `ref` detached; `mode="write"` works on a new branch from `base`. `budget`
-        takes `usd`, `minutes` and `turns`."""
-        args = {"name": name, "task": task, "mode": mode, "ref": ref, "base": base, "model": model, "budget": budget}
+        takes `usd` and `minutes`. `checks` (at most 16) are run by the host in the child's worktree when it ends:
+        `{"run": cmd, "expect": {"exit": 0} | {"stdout_contains": s} | "fail", "timeout_s": 120}`,
+        `{"changed_files_within": [globs]}`, `{"no_new_dependencies": True}`, `{"files_exist": [paths]}`. `retry` (0 to 3)
+        runs the child again with the failures when its checks fail, before it reports back."""
+        args = {
+            "name": name,
+            "task": task,
+            "mode": mode,
+            "ref": ref,
+            "base": base,
+            "model": model,
+            "budget": budget,
+            "checks": checks,
+            "retry": retry,
+        }
         return await _agents(host, "spawn", args)
 
     async def collect(names: list[str] | str, timeout: float | None = None) -> dict[str, dict[str, Any]]:
@@ -276,6 +401,19 @@ def build(host: Host) -> dict[str, Any]:
         """Stop the child and its children, and delete their worktrees (an unmerged write branch is kept)."""
         return await _agents(host, "remove", {"name": name})
 
+    async def finish(
+        status: str,
+        summary: str,
+        evidence: list[Any] | None = None,
+        changed_files: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Subagents only: state how your work ended before your final answer. `status` is "passed", "failed" or
+        "partial"; `evidence` items are strings, `{"ref": "path:line", "quote": "text"}` or `{"command": ..., "result":
+        ...}` ("passed" needs at least one); `changed_files` lists the files you changed. Your parent's host checks it
+        against your branch. Calling it again replaces the verdict."""
+        args = {"status": status, "summary": summary, "evidence": evidence, "changed_files": changed_files}
+        return await _agents(host, "finish", args)
+
     def show(image: Any) -> None:
         """Show the model `image` with this cell's result, so it sees the image next turn: a path, bytes, the value
         `await read(path)` returns for an image, or a PIL image. Makora shrinks it to the model's limits, keeps at most
@@ -290,6 +428,7 @@ def build(host: Host) -> dict[str, Any]:
         "merge": merge,
         "stop": stop,
         "remove": remove,
+        "finish": finish,
         "agents": Agents(host),
         "read": read,
         "write": write,
@@ -299,4 +438,7 @@ def build(host: Host) -> dict[str, Any]:
         "ctx": Context(host),
         "quiz": Quiz(host),
         "memory": Memory(host),
+        "HostError": HostError,
+        "JobRunning": JobRunning,
+        "jobs": Jobs(host),
     }
