@@ -627,7 +627,8 @@ describe("bounded memory", () => {
 		return Array.from({ length: count }, (_, index) => [{ id: `big${index}`, n: index, pad: "x".repeat(size) }]);
 	}
 
-	it("ends a batch at BATCH_BYTES, so a large history uploads in several slots", async () => {
+	// CPU-bound: 0.8 s on an idle machine, past vitest's default 5 s in a full run with every core busy.
+	it("ends a batch at BATCH_BYTES, so a large history uploads in several slots", { timeout: 30_000 }, async () => {
 		const store = await remote();
 		const laptop = device("laptop", store);
 		// 24 commits of ~1 MB: about three batches of BATCH_BYTES (8 MB).
