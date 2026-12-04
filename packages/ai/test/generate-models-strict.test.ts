@@ -67,7 +67,15 @@ describe("strict model generation", () => {
 
 		const result = spawnSync(
 			process.execPath,
-			["--import", pathToFileURL(preloadPath).href, "catalog/generate.ts", "--strict"],
+			[
+				"--import",
+				pathToFileURL(preloadPath).href,
+				"catalog/generate.ts",
+				"--strict",
+				"--refresh-sources",
+				"--sources",
+				join(fixtureRoot, "sources.json.gz"),
+			],
 			{
 				cwd: isolatedPackageRoot,
 				encoding: "utf8",

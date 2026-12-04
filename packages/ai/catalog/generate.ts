@@ -34,7 +34,7 @@ import type {
 import { buildCatalog, type ProviderCatalog } from "./build.ts";
 import { PROVIDERS } from "./providers/index.ts";
 import { type CatalogSources, loadCatalogSources } from "./sources/index.ts";
-import { readPinnedSources, writePinnedSources } from "./sources/pinned.ts";
+import { PINNED_SOURCES_PATH, readPinnedSources, writePinnedSources } from "./sources/pinned.ts";
 
 /** A catalog entry with its model type spelled out. */
 type CatalogEntry = AnyModel & { type: ModelType };
@@ -48,6 +48,8 @@ interface GeneratorOptions {
 	dataOnly: boolean;
 	jsonOnly: boolean;
 	jsonOutputDir: string | undefined;
+	/** The pinned sources file to build from, or with `--refresh-sources` to write; default the committed one. */
+	sourcesPath: string;
 	pretty: boolean;
 }
 
@@ -61,7 +63,18 @@ const FLAGS: Readonly<Record<string, GeneratorFlag>> = {
 	"--pretty": "pretty",
 };
 
-function readGeneratorOptions(args: string[]): GeneratorOptions {
+type GeneratorPath = "jsonOutputDir" | "sourcesPath";
+
+const PATH_OPTIONS: Readonly<Record<string, { readonly key: GeneratorPath; readonly what: string }>> = {
+	"--json-output": { key: "jsonOutputDir", what: "a directory" },
+	"--sources": { key: "sourcesPath", what: "a file" },
+};
+
+/** The flags and path options in `args`, in any order. */
+function readArgs(args: readonly string[]): {
+	flags: Record<GeneratorFlag, boolean>;
+	paths: Partial<Record<GeneratorPath, string>>;
+} {
 	const flags: Record<GeneratorFlag, boolean> = {
 		strict: false,
 		refreshSources: false,
@@ -69,8 +82,7 @@ function readGeneratorOptions(args: string[]): GeneratorOptions {
 		jsonOnly: false,
 		pretty: false,
 	};
-	let jsonOutputDir: string | undefined;
-
+	const paths: Partial<Record<GeneratorPath, string>> = {};
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index] ?? "";
 		const flag = Object.hasOwn(FLAGS, arg) ? FLAGS[arg] : undefined;
@@ -78,19 +90,22 @@ function readGeneratorOptions(args: string[]): GeneratorOptions {
 			flags[flag] = true;
 			continue;
 		}
-		if (arg === "--json-output") {
-			const value = args[++index];
-			if (!value) throw new Error("--json-output requires a directory");
-			jsonOutputDir = resolve(value);
-			continue;
-		}
-		throw new Error(`Unknown argument: ${arg}`);
+		const path = Object.hasOwn(PATH_OPTIONS, arg) ? PATH_OPTIONS[arg] : undefined;
+		if (path === undefined) throw new Error(`Unknown argument: ${arg}`);
+		const value = args[++index];
+		if (!value) throw new Error(`${arg} requires ${path.what}`);
+		paths[path.key] = resolve(value);
 	}
+	return { flags, paths };
+}
 
+function readGeneratorOptions(args: string[]): GeneratorOptions {
+	const { flags, paths } = readArgs(args);
+	const { jsonOutputDir, sourcesPath = PINNED_SOURCES_PATH } = paths;
 	if (flags.jsonOnly && !jsonOutputDir) throw new Error("--json-only requires --json-output");
 	if (flags.dataOnly && (flags.jsonOnly || jsonOutputDir))
 		throw new Error("--data-only cannot be combined with JSON catalog output");
-	return { ...flags, jsonOutputDir };
+	return { ...flags, jsonOutputDir, sourcesPath };
 }
 
 /** Key models by id, keeping the first entry per id, sorted by id. */
@@ -102,12 +117,12 @@ function sortedById<T extends { id: string }>(models: readonly T[]): [string, T]
 
 /**
  * The sources the catalog builds from: the pinned ones, or with `--refresh-sources` the live ones, then pinned for every
- * later build (strictly fetched: a partial fetch is never pinned).
+ * later build (`generate-models` refreshes with `--strict`, so a partial fetch is never pinned).
  */
 async function catalogSources(options: GeneratorOptions): Promise<CatalogSources> {
-	if (!options.refreshSources) return readPinnedSources();
-	const sources = await loadCatalogSources(true);
-	writePinnedSources(sources);
+	if (!options.refreshSources) return readPinnedSources(options.sourcesPath);
+	const sources = await loadCatalogSources(options.strict);
+	writePinnedSources(sources, options.sourcesPath);
 	return sources;
 }
 
