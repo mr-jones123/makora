@@ -117,7 +117,8 @@ describe("OutputBuffer skipped output", () => {
 		}
 	});
 
-	it("matches the full stream for every legal skip pattern", () => {
+	// CPU-bound: 0.7 s on an idle machine, past vitest's default 5 s on a loaded one.
+	it("matches the full stream for every legal skip pattern", { timeout: 30_000 }, () => {
 		for (let seed = 1; seed <= 3000; seed++) checkSeed(seed);
 	});
 
