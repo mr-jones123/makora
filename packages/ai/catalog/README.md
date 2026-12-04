@@ -1,6 +1,9 @@
 # Model catalog
 
-`node catalog/generate.ts` (`npm run generate-models`) fetches upstream catalogs and writes the built-in model catalog:
+`node catalog/generate.ts` (`npm run generate-models`) builds the built-in model catalog from the pinned upstream
+sources in `catalog/sources.json.gz` and fetches nothing, so every build of a commit gives the same models and an
+upstream change cannot fail an unrelated test run. `npm run generate-models -- --refresh-sources` fetches the live
+upstream catalogs instead and pins them; run it on purpose and commit the snapshot with the regenerated files. It writes:
 
 - `src/providers/data/<provider>.json`: model values, grouped by API (gitignored)
 - `src/providers/<provider>.models.ts` and `src/models.generated.ts`: typed wrappers (committed)
@@ -10,7 +13,8 @@
 
 | Path | Contents |
 | --- | --- |
-| `sources/` | Upstream fetchers. `models-dev.ts` normalizes the [models.dev v2](https://models.dev/experimental/v2.0/api.json) catalog; OpenRouter, Vercel AI Gateway, NVIDIA NIM, and Radius have their own modules. All sources are fetched before anything is built. |
+| `sources/` | Upstream fetchers. `models-dev.ts` normalizes the [models.dev v2](https://models.dev/experimental/v2.0/api.json) catalog; OpenRouter, Vercel AI Gateway, NVIDIA NIM, and Radius have their own modules. All sources are fetched before anything is built, and only with `--refresh-sources`. `pinned.ts` reads and writes the snapshot. |
+| `sources.json.gz` | The pinned upstream sources every build reads (about 1 MB; models.dev is most of it). |
 | `providers/<id>.ts` | One file per built-in provider: where its models come from, its API and base URL, compat defaults, corrections, and models upstream does not list. Register new files in `providers/index.ts`. |
 | `families/` | Facts about a model family that hold on every host, such as Claude effort levels or GPT-6 thinking levels. They apply to every provider's models. |
 | `define.ts` | `defineProvider()` and the helpers provider files use. |

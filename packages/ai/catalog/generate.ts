@@ -33,7 +33,8 @@ import type {
 } from "../src/types.ts";
 import { buildCatalog, type ProviderCatalog } from "./build.ts";
 import { PROVIDERS } from "./providers/index.ts";
-import { loadCatalogSources } from "./sources/index.ts";
+import { type CatalogSources, loadCatalogSources } from "./sources/index.ts";
+import { readPinnedSources, writePinnedSources } from "./sources/pinned.ts";
 
 /** A catalog entry with its model type spelled out. */
 type CatalogEntry = AnyModel & { type: ModelType };
@@ -42,35 +43,39 @@ const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 interface GeneratorOptions {
 	strict: boolean;
+	/** Fetch the live upstream sources and pin them, instead of building from the pinned ones. */
+	refreshSources: boolean;
 	dataOnly: boolean;
 	jsonOnly: boolean;
 	jsonOutputDir: string | undefined;
 	pretty: boolean;
 }
 
+type GeneratorFlag = "strict" | "refreshSources" | "dataOnly" | "jsonOnly" | "pretty";
+
+const FLAGS: Readonly<Record<string, GeneratorFlag>> = {
+	"--strict": "strict",
+	"--refresh-sources": "refreshSources",
+	"--data-only": "dataOnly",
+	"--json-only": "jsonOnly",
+	"--pretty": "pretty",
+};
+
 function readGeneratorOptions(args: string[]): GeneratorOptions {
-	let strict = false;
-	let dataOnly = false;
-	let jsonOnly = false;
+	const flags: Record<GeneratorFlag, boolean> = {
+		strict: false,
+		refreshSources: false,
+		dataOnly: false,
+		jsonOnly: false,
+		pretty: false,
+	};
 	let jsonOutputDir: string | undefined;
-	let pretty = false;
 
 	for (let index = 0; index < args.length; index++) {
-		const arg = args[index];
-		if (arg === "--strict") {
-			strict = true;
-			continue;
-		}
-		if (arg === "--data-only") {
-			dataOnly = true;
-			continue;
-		}
-		if (arg === "--json-only") {
-			jsonOnly = true;
-			continue;
-		}
-		if (arg === "--pretty") {
-			pretty = true;
+		const arg = args[index] ?? "";
+		const flag = Object.hasOwn(FLAGS, arg) ? FLAGS[arg] : undefined;
+		if (flag !== undefined) {
+			flags[flag] = true;
 			continue;
 		}
 		if (arg === "--json-output") {
@@ -82,10 +87,10 @@ function readGeneratorOptions(args: string[]): GeneratorOptions {
 		throw new Error(`Unknown argument: ${arg}`);
 	}
 
-	if (jsonOnly && !jsonOutputDir) throw new Error("--json-only requires --json-output");
-	if (dataOnly && (jsonOnly || jsonOutputDir))
+	if (flags.jsonOnly && !jsonOutputDir) throw new Error("--json-only requires --json-output");
+	if (flags.dataOnly && (flags.jsonOnly || jsonOutputDir))
 		throw new Error("--data-only cannot be combined with JSON catalog output");
-	return { strict, dataOnly, jsonOnly, jsonOutputDir, pretty };
+	return { ...flags, jsonOutputDir };
 }
 
 /** Key models by id, keeping the first entry per id, sorted by id. */
@@ -95,8 +100,19 @@ function sortedById<T extends { id: string }>(models: readonly T[]): [string, T]
 	return [...byId].sort(([left], [right]) => left.localeCompare(right));
 }
 
+/**
+ * The sources the catalog builds from: the pinned ones, or with `--refresh-sources` the live ones, then pinned for every
+ * later build (strictly fetched: a partial fetch is never pinned).
+ */
+async function catalogSources(options: GeneratorOptions): Promise<CatalogSources> {
+	if (!options.refreshSources) return readPinnedSources();
+	const sources = await loadCatalogSources(true);
+	writePinnedSources(sources);
+	return sources;
+}
+
 async function generateModels(generatorOptions: GeneratorOptions): Promise<void> {
-	const sources = await loadCatalogSources(generatorOptions.strict);
+	const sources = await catalogSources(generatorOptions);
 	const catalogs = buildCatalog(PROVIDERS, sources, generatorOptions.strict);
 	// Providers without any models are left out, as if they did not exist.
 	const providers: Record<string, ProviderCatalog> = Object.fromEntries(
