@@ -367,6 +367,14 @@ The first dream makora had, kept: it reads transcripts instead of saved claims (
 - **Cost**: a ceiling per run, checked against an estimate before it starts; the run records what it spent.
   Anthropic's cookbook dream cost about $8 for 50 long sessions (about 12 MB) and $0.36 for 11 small ones.
 
+### Use
+
+`reads` logs each claim a search or a recall returns (the brief logs nothing, so it cannot keep itself in place).
+`recentReads` counts them over the last 90 days: the brief orders by them within its tiers. `isUnused` marks an
+observed `proposed` claim created more than 90 days ago with no read in that window; the brief and recall skip it, and
+a consolidation's report lists the project's unused claims. It is computed, not stored: `claims.status` is a checked
+column, and memory recreates the store on any schema change.
+
 ### Pointers
 
 The python tool records the paths of a cell's successful `write` and `edit` calls (`CallLog.written`) and, after the
@@ -465,7 +473,7 @@ Rendering:
 - **The user's notes vault as a source.** The trust order puts the user's own notes first, but dreams do not read a
   notes vault yet.
 - **Unverified claims.** A proposed claim whose quote was never found stays; a dream could drop it.
-- **Pruning.** `reads` logs every claim a search returns; dreams do not yet drop claims nothing reads.
+- **Pruning.** An unused claim falls out of the brief and recall (`src/memory/use.ts`); nothing deletes it yet.
 - **Sweep prompts.** `memory-1` is a first version: general guidance and the model's judgment, as the article found
   works better than rules such as "record only failures". It needs tuning on real sessions, and every claim version
   records the prompt version that wrote it.

@@ -372,3 +372,8 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
 - **A write to a file a claim is about names the claim (2026-12-04).** After a cell's `write()` or `edit()` changes a
   file a live claim is anchored to, the cell's result names the claim once per conversation. Only those calls: they
   carry their path, and a diff of the tree after every cell would cost a git walk per cell.
+- **Reads rank the brief, and unused claims fall out of it (2026-12-04).** Within the brief's tiers, claims read more
+  by search or recall in the last 90 days come first. An observed, unconfirmed claim older than 90 days with no read
+  in 90 days is left out of the brief and recall and listed in a consolidation's report; it is not deleted, and what
+  the user said or confirmed never expires. Computed rather than stored, since a new status would change the schema
+  and memory recreates the store on a schema change.

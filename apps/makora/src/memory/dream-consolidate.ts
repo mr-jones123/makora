@@ -15,6 +15,7 @@ import {
 import type { EmbedConfig } from "./embed.ts";
 import { embedPendingClaims, ftsQuery } from "./search.ts";
 import { type ClaimRow, type MemoryStore, selectClaims } from "./store.ts";
+import { isUnused, recentReads } from "./use.ts";
 
 /** What a consolidation needs: the dreamer, and the stronger model a pair it may have got wrong goes to. */
 export interface ConsolidateWork {
@@ -57,6 +58,9 @@ type Plan = {
 	readonly conflicts: readonly Conflict[];
 	readonly group: { readonly like: number; readonly subject: number; readonly title: string } | undefined;
 };
+
+// The live claims of a project and the global ones.
+const LIVE = "c.status IN ('confirmed', 'proposed') AND (c.project IS NULL OR c.project = ?)";
 
 // The claims a consolidation of a project takes: its own and global ones, live, not consolidated yet.
 const WAITING =
@@ -109,6 +113,8 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 	}
 	run.step("checking code anchors");
 	const stale = await checkAnchors(store, dream.project, dream.cwd);
+	const reads = recentReads(store, run.now());
+	const unused = selectClaims(store.db, LIVE, dream.project).filter((claim) => isUnused(claim, reads, run.now()));
 	const tally = ["same", "refines", "update", "conflict", "group", "distinct"]
 		.map((name) => `${counts.get(name) ?? 0} ${TALLY_NAMES[name]}`)
 		.join(", ");
@@ -124,6 +130,10 @@ export async function consolidateDream(run: DreamRun, work: ConsolidateWork): Pr
 		...listed(
 			`Pairs the dreamer may have got wrong, labelled again by ${work.escalate?.name ?? "a stronger model"} (${escalated.length}):`,
 			escalated,
+		),
+		...listed(
+			`Unused: observed, unconfirmed, and read by no session in 90 days; left out of the brief and recall (${unused.length}):`,
+			unused.map((claim) => `#${claim.id} "${clip(claim.statement, 60)}"`),
 		),
 		...listed(
 			`Code changed since these claims were saved; check them (${stale.length}):`,

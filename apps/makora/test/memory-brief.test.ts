@@ -15,6 +15,9 @@ import { createSession } from "../src/sessions.ts";
 
 const context = BACKGROUND_CONTEXT;
 const PROJECT = { id: "github.com/me/demo", name: "demo" };
+const DAY = 86_400_000;
+// A moment inside the 90 days of the claims saved at small times, so none of them is unused.
+const NOW = 100;
 
 /** A store holding the projects the claims below belong to. */
 function memory(): MemoryStore {
@@ -61,7 +64,7 @@ describe("the memory brief", () => {
 		store.db
 			.prepare("UPDATE claims SET status = 'possibly-outdated', superseded_by = ? WHERE id = ?")
 			.run(fact, outdated);
-		const { text: brief, ids } = memoryBrief(store, PROJECT)!;
+		const { text: brief, ids } = memoryBrief(store, PROJECT, NOW)!;
 		store.close();
 		const lines = brief.split("\n").filter((line) => line.startsWith("- "));
 		assert.deepEqual(lines, [
@@ -80,13 +83,31 @@ describe("the memory brief", () => {
 	it("keeps at most 12 claims, and gives nothing for a project without claims", () => {
 		const store = memory();
 		for (let index = 0; index < 20; index++) save(store, `Rule number ${index}.`, { at: index });
-		const lines = memoryBrief(store, PROJECT)!
+		const lines = memoryBrief(store, PROJECT, NOW)!
 			.text.split("\n")
 			.filter((line) => line.startsWith("- "));
 		assert.equal(lines.length, 12);
 		assert.equal(lines[0], `- Rule number 19. (fact; #20)`);
-		assert.equal(memoryBrief(store, { id: "github.com/me/empty", name: "empty" }), undefined);
+		assert.equal(memoryBrief(store, { id: "github.com/me/empty", name: "empty" }, NOW), undefined);
 		store.close();
+	});
+
+	it("ranks what sessions read more above what they read less, and leaves out unused observed claims", () => {
+		const store = memory();
+		const now = 200 * DAY;
+		const quiet = save(store, "The cache lives in ~/.cache/demo.", { at: 150 * DAY });
+		const read = save(store, "Run the tests with npm test.", { at: 140 * DAY });
+		const unused = save(store, "Logs go to /var/log/demo.", { at: 10 * DAY });
+		const oldButRead = save(store, "Builds use esbuild.", { at: 10 * DAY });
+		const oldButSaid = save(store, "Never push on Fridays.", { at: 10 * DAY, saidByUser: true });
+		const log = store.db.prepare("INSERT INTO reads (claim, at) VALUES (?, ?)");
+		for (const at of [190, 191, 192]) log.run(read, at * DAY);
+		log.run(oldButRead, 180 * DAY);
+		log.run(unused, 20 * DAY);
+		const { ids } = memoryBrief(store, PROJECT, now)!;
+		store.close();
+		assert.deepEqual(ids, [oldButSaid, read, oldButRead, quiet]);
+		assert.ok(!ids.includes(unused), "observed, older than 90 days, read only long ago");
 	});
 
 	it("starts a session's context with the brief, and creates no store when there is none", async () => {

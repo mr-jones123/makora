@@ -157,7 +157,8 @@ About you:
 ```
 
 It lists at most 12 live claims of the project and your global ones: those you said or confirmed first, then
-decisions, preferences and facts, newest first. Merged and possibly outdated claims are left out. It is read once per
+decisions, preferences and facts, within each the ones sessions read most in the last 90 days (by search or recall),
+then the newest. Merged and possibly outdated claims are left out. It is read once per
 session and working folder, so the prompt stays the same through the session; a claim saved meanwhile shows in the
 next session. A home without a memory store gets no brief.
 
@@ -178,6 +179,12 @@ count). At most three, and none the brief already shows. The recall is stored in
 `memory · #13`), so a restart or a later request sees the same thing and the prompt cache holds; it is never copied back
 into memory. A recalled claim counts as read, like a search result. Recall applies to what you type into the main
 conversation; `memory.recall: false` turns it off.
+
+## Unused claims
+
+A claim an agent observed and nobody confirmed, older than 90 days, that no search or recall returned in 90 days, is
+unused: it is left out of the brief and recall, but stays in search and the wiki, and a consolidation's report lists
+it. What you said or confirmed never becomes unused. Nothing is deleted.
 
 ## Pointers
 
@@ -262,5 +269,4 @@ first time a session saves, closes, searches memory, or `/dream` runs. A store w
 emptied and recreated. Every table, column and what a row is: [the schema](../../apps/makora/docs/memory.md#schema).
 Settings are in [configuration.md](../reference/configuration.md#settingsjson-fields).
 
-Not built yet: reading your own notes vault as a source, pruning claims nothing reads, and dropping proposed claims
-whose quote was never found.
+Not built yet: reading your own notes vault as a source, and dropping proposed claims whose quote was never found.

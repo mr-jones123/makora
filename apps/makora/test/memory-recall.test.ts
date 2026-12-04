@@ -28,8 +28,12 @@ function memory(file = ":memory:", project = PROJECT): MemoryStore {
 	return store;
 }
 
-function save(store: MemoryStore, statement: string, more: Partial<SaveRequest> & { project?: string } = {}): number {
-	const { project = PROJECT.id, ...request } = more;
+function save(
+	store: MemoryStore,
+	statement: string,
+	more: Partial<SaveRequest> & { project?: string; at?: number } = {},
+): number {
+	const { project = PROJECT.id, at = 1, ...request } = more;
 	return saveClaim(
 		store,
 		{
@@ -43,7 +47,7 @@ function save(store: MemoryStore, statement: string, more: Partial<SaveRequest> 
 			userAsked: false,
 			...request,
 		},
-		{ project, session: undefined, commit: "", now: 1 },
+		{ project, session: undefined, commit: "", now: at },
 	).id;
 }
 
@@ -65,6 +69,22 @@ describe("recall by words", () => {
 		assert.deepEqual(
 			reads.map((row) => ({ ...row })),
 			[{ claim: tests, at: 5 }],
+		);
+		store.close();
+	});
+
+	it("recalls no unused claim: observed, older than 90 days, unread in that time", async () => {
+		const store = memory();
+		const tests = save(store, "Run the tests with npm test before pushing.");
+		const day = 86_400_000;
+		const late = (message: string, now: number) =>
+			recallClaims(store, PROJECT, message, { exclude: new Set(), embed: NO_OLLAMA, now });
+		assert.deepEqual(await late("How should I run the tests?", 100 * day), []);
+		store.db.prepare("INSERT INTO reads (claim, at) VALUES (?, ?)").run(tests, 50 * day);
+		assert.deepEqual(
+			(await late("How should I run the tests?", 100 * day)).map((claim) => claim.id),
+			[tests],
+			"read within 90 days",
 		);
 		store.close();
 	});
@@ -138,7 +158,7 @@ describe("recall in a session", () => {
 		// Twelve things the user said fill the brief; the observed claim about tests is left to recall.
 		for (let index = 0; index < 12; index++)
 			save(store, `House rule ${index}.`, { project: project.id, saidByUser: true });
-		const tests = save(store, "Run the tests with npm test before pushing.", { project: project.id });
+		const tests = save(store, "Run the tests with npm test before pushing.", { project: project.id, at: Date.now() });
 		store.close();
 
 		const session = await openSession(app, createSession(app.paths.sessions, repo), {}, context);

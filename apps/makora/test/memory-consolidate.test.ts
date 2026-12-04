@@ -358,6 +358,17 @@ describe("a consolidation dream", () => {
 		assert.equal(claim(old).status, "proposed");
 	});
 
+	it("lists the project's unused claims in its report", async () => {
+		const unused = save("The cache lives in /tmp.", DAY);
+		const { report } = await consolidate(() => reply("distinct"));
+		assert.match(
+			report,
+			new RegExp(
+				`Unused: observed, unconfirmed, and read by no session in 90 days[^\\n]*\\(1\\):\\n- #${unused} "The cache lives in /tmp\\."`,
+			),
+		);
+	});
+
 	it("moves a distinct claim next to a very close one under its subject", async () => {
 		const old = save("The cache lives in ~/.cache/demo.", DAY);
 		const next = save("Cache files are named by hash.", 2 * DAY, { subject: "Naming" });

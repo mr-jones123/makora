@@ -7,6 +7,7 @@ import type { EmbedConfig } from "./embed.ts";
 import { embed, vectorBytes } from "./embed.ts";
 import type { Project } from "./project.ts";
 import { type ClaimRow, type MemoryStore, selectClaims, vectorModel } from "./store.ts";
+import { isUnused, recentReads } from "./use.ts";
 
 /** The entry kind of a recall in a transcript. */
 export const RECALL_ENTRY = "makora.recall";
@@ -31,7 +32,7 @@ const MIN_SHARED_WORDS = 2;
 
 /**
  * The live claims of `project` and the user's that bear on `message`, closest first, at most 3, without those in
- * `options.exclude`. Logged as read, as a search's results are.
+ * `options.exclude` and unused ones (`isUnused`). Logged as read, as a search's results are.
  */
 export async function recallClaims(
 	store: MemoryStore,
@@ -41,9 +42,11 @@ export async function recallClaims(
 ): Promise<ClaimRow[]> {
 	const near = await nearClaims(store, project, message, options.embed);
 	const worded = wordedClaims(store, project, message);
+	const reads = recentReads(store, options.now);
 	const chosen: ClaimRow[] = [];
 	for (const claim of [...near, ...worded]) {
 		if (options.exclude.has(claim.id) || chosen.some((each) => each.id === claim.id)) continue;
+		if (isUnused(claim, reads, options.now)) continue;
 		chosen.push(claim);
 		if (chosen.length === MAX_CLAIMS) break;
 	}

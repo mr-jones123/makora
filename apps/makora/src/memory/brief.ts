@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { type Project, projectOf } from "./project.ts";
 import { type ClaimKind, type ClaimRow, type MemoryStore, memoryPath, openMemory, selectClaims } from "./store.ts";
+import { isUnused, recentReads } from "./use.ts";
 
 // The brief rides in every request of the session: a dozen claims say what matters without crowding the context.
 const MAX_CLAIMS = 12;
@@ -11,16 +12,21 @@ const MAX_CLAIMS = 12;
 export type Brief = { readonly text: string; readonly ids: readonly number[] };
 
 /**
- * The brief for `project`: its live claims and the user's global ones, those the user said or confirmed first, then
- * decisions, preferences and facts, newest first, at most 12; undefined when memory holds none.
+ * The brief for `project` at `now`: its live claims and the user's global ones, those the user said or confirmed
+ * first, then decisions, preferences and facts, the most read lately first, then the newest; at most 12, without unused
+ * ones (`isUnused`). Undefined when memory holds none.
  */
-export function memoryBrief(store: MemoryStore, project: Project): Brief | undefined {
+export function memoryBrief(store: MemoryStore, project: Project, now: number): Brief | undefined {
 	const live = selectClaims(
 		store.db,
 		"c.status IN ('confirmed', 'proposed') AND (c.project IS NULL OR c.project = ?)",
 		project.id,
 	);
-	const chosen = [...live].sort(byStrength).slice(0, MAX_CLAIMS);
+	const reads = recentReads(store, now);
+	const chosen = live
+		.filter((claim) => !isUnused(claim, reads, now))
+		.sort((a, b) => byStrength(a, b, reads))
+		.slice(0, MAX_CLAIMS);
 	if (chosen.length === 0) return undefined;
 	const own = chosen.filter((claim) => claim.project !== null);
 	const user = chosen.filter((claim) => claim.project === null);
@@ -52,7 +58,7 @@ async function readBrief(home: string, cwd: string): Promise<Brief | undefined> 
 	const project = await projectOf(cwd);
 	const store = openMemory(file);
 	try {
-		return memoryBrief(store, project);
+		return memoryBrief(store, project, Date.now());
 	} finally {
 		store.close();
 	}
@@ -60,11 +66,13 @@ async function readBrief(home: string, cwd: string): Promise<Brief | undefined> 
 
 const KIND_ORDER: Readonly<Record<ClaimKind, number>> = { decision: 0, preference: 1, fact: 2 };
 
-// What the user said or confirmed outranks what an agent observed; then decisions, which steer work most; then the newest.
-function byStrength(a: ClaimRow, b: ClaimRow): number {
+// What the user said or confirmed outranks what an agent observed; then decisions, which steer work most; then what
+// sessions read most lately, which is what they needed; then the newest.
+function byStrength(a: ClaimRow, b: ClaimRow, reads: ReadonlyMap<number, number>): number {
 	return (
 		Number(isUsers(b)) - Number(isUsers(a)) ||
 		KIND_ORDER[a.kind] - KIND_ORDER[b.kind] ||
+		(reads.get(b.id) ?? 0) - (reads.get(a.id) ?? 0) ||
 		b.updatedAt - a.updatedAt ||
 		b.id - a.id
 	);
