@@ -360,3 +360,7 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   brief's, are stored as a `makora.recall` entry just before it. Stored, not injected per request, so restarts and
   later requests see the same prompt. A threshold rather than the top three: search ORs every word and vectors always
   return something, so an unthresholded recall would add noise to every message. On by default (`memory.recall`).
+- **Automatic sweeps are daily and opt-in (2026-12-04).** With `memory.autoSweep` on, a session close starts a sweep of
+  the project's changed sessions when no sweep of the project started in the last 24 hours. Off by default: a sweep
+  spends money on the pstack tiers without the user asking. Once a day on close needs no scheduler and bounds the spend
+  to one `memory.dreamBudgetUsd` a day per project.

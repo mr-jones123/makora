@@ -20,7 +20,10 @@ embedding model when they are missing (a few GB, once), labels one test pair, an
 does the same in the TUI.
 
 Then work as usual. To consolidate what sessions saved, run `/dream`, or set `memory.autoDream` to `true` and every
-session close starts a consolidation in the background when saved claims wait for one.
+session close starts a consolidation in the background when saved claims wait for one. To turn sessions into claims without
+saving by hand, set `memory.autoSweep` to `true`: a session close then starts a sweep of the project's changed sessions
+when none started in the last 24 hours, so automatic sweeps spend at most `memory.dreamBudgetUsd` a day per project. A
+due sweep goes first; the consolidation of what it made follows at a later close.
 
 ## Saving
 
