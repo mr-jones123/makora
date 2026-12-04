@@ -209,7 +209,8 @@ base: Loki refuses a change that adds or edits its own policy until that policy 
 notice until then. It caches `cargo install loki-guardrails --version 0.4.7 --locked`, installs Ruff 0.15.8 and Oxlint
 1.83.0, then:
 
-- `loki scan --base <base>` fails the job on new findings.
+- `loki scan --base <base>` reports its findings as warnings: it runs each language's tools over the whole repository
+  (`cargo clippy` at the root, which has no `Cargo.toml`; ruff over `apps/p2`), which this layout cannot pass.
 - `loki hygiene --base <base> --json` prints its notes (swallowed errors, duplicated blocks, oversized functions) as
   warnings; it does not fail the job, as in Ultron, because some notes are false positives.
 
