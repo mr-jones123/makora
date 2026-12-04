@@ -6,16 +6,21 @@ descriptions of model-invocable skills and reads a skill's file when a task matc
 
 ## Bundled skills
 
-Makora ships 64 skills in `apps/makora/skills`, generated from pinned upstream sources:
+Makora ships 69 skills in `apps/makora/skills`, generated from pinned upstream sources:
 
 | Group | Skills | Source |
 | --- | --- | --- |
 | pstack | `poteto-mode` and its playbooks, `how`, `why`, `interrogate`, `swarm`, `arena`, `architect`, `figure-it-out`, `show-me-your-work`, `teach`, `technical-writing`, … and 24 `principle-*` skills | `cursor/plugins` (pstack) |
 | Companions | `deslop`, `control-cli`, `control-ui`, `verify-this` | `cursor/plugins` (cursor-team-kit) |
 | no-mistakes | `no-mistakes` | `kunchenguid/no-mistakes` |
-| Makora overlays | `makora-adapter` (maps Cursor terms to makora), `create-skill`, `session-quiz` (what `/quiz` runs; [quiz.md](quiz.md)) | `apps/makora/skills-src` |
+| Makora overlays | `makora-adapter` (maps Cursor terms to makora), `create-skill`, `review`, `verify-rules`, `session-quiz` (what `/quiz` runs; [quiz.md](quiz.md)), `stitch-fuzz` (fuzzing with STITCH++) | `apps/makora/skills-src` |
 
-Most pstack skills are user-invoked only (`disable-model-invocation: true`); 8 of the 64 are offered to the model.
+Most pstack skills are user-invoked only (`disable-model-invocation: true`); 10 of the 69 are offered to the model.
+
+The sync extends the verify step of the bug-fix and feature playbooks: a change to a state machine, a retry or lock
+path, a race or a stateful API gets a TLA+ model checked failing then passing (`create-formal-verification-skill`),
+and a change to code that parses or transforms input gets a STITCH++ run (`stitch-fuzz`), each crash a failing test
+before its fix. A repin fails the sync when upstream reworded the sentence the addition follows.
 
 pstack was written for Cursor. Each pstack skill that uses a Cursor term starts with a line pointing to
 `makora-adapter`, which maps those terms to what makora has today: the `python` tool and its helpers (`await
