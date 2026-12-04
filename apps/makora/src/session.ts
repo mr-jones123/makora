@@ -66,6 +66,8 @@ export interface MakoraSession {
 	readonly meta: SessionMeta;
 	/** The Python kernels of the session's conversations. */
 	readonly kernels: KernelManager;
+	/** The background jobs of the session's conversations. */
+	readonly jobs: JobRunner;
 	/** The session's git writes (commits, merges, worktrees, branch deletes), one at a time per repository. */
 	readonly git: GitWrites;
 	/** Notices so far, oldest first. */
@@ -180,6 +182,7 @@ async function open(
 		registry.install(repl.extension);
 		agents = createAgents({
 			kernels,
+			jobs,
 			git: gitWrites,
 			sessionId: meta.id,
 			defaultCwd: meta.cwd,
@@ -305,6 +308,7 @@ async function open(
 			return current;
 		},
 		kernels,
+		jobs,
 		git: gitWrites,
 		notices,
 		onNotice(listener) {

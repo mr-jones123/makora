@@ -87,6 +87,8 @@ type LiveJob = {
 	waiters: number;
 	/** Kept running past its cell's wait: recorded, listed, and its conversation told when it ends. */
 	background: boolean;
+	/** Stopped with its conversation's agent or its session: recorded, never told, so it wakes nobody. */
+	quiet: boolean;
 };
 
 /** The jobs of one session, and the records that outlive its process. */
@@ -96,7 +98,6 @@ export class JobRunner {
 	// Ended background jobs to tell their conversations once a store is attached.
 	readonly #untold: JobRecord[] = [];
 	#store: JobStore | undefined;
-	#closed = false;
 
 	/** The jobs of a session; `notify` tells the user what cannot be recorded or delivered. */
 	constructor(notify: (message: string) => void) {
@@ -145,6 +146,7 @@ export class JobRunner {
 			ended: Promise.resolve(),
 			waiters: 0,
 			background: false,
+			quiet: false,
 		};
 		live.ended = env
 			.exec(
@@ -248,11 +250,25 @@ export class JobRunner {
 			.map((live) => live.record);
 	}
 
+	/**
+	 * Stop the running jobs of `conversationId` and the processes they started, without telling it: its agent was
+	 * stopped or removed, and a job's result would wake it again.
+	 */
+	async stopFor(conversationId: ConversationId): Promise<void> {
+		await this.#stopQuietly((live) => live.record.conversationId === conversationId);
+	}
+
 	/** Stop every running job without telling anyone: the session is closing. */
 	async close(): Promise<void> {
-		this.#closed = true;
-		const running = [...this.#jobs.values()].filter((live) => live.record.state.kind === "running");
-		for (const live of running) live.cancel();
+		await this.#stopQuietly(() => true);
+	}
+
+	async #stopQuietly(which: (live: LiveJob) => boolean): Promise<void> {
+		const running = [...this.#jobs.values()].filter((live) => live.record.state.kind === "running" && which(live));
+		for (const live of running) {
+			live.quiet = true;
+			live.cancel();
+		}
 		await Promise.all(running.map((live) => live.ended));
 	}
 
@@ -271,7 +287,7 @@ export class JobRunner {
 		live.record = { ...live.record, state };
 		if (!live.background) return;
 		// A cell waiting on the job takes its result; otherwise the conversation hears of it.
-		if (live.waiters === 0 && !this.#closed) await this.#tell(live.record);
+		if (live.waiters === 0 && !live.quiet) await this.#tell(live.record);
 		else await this.#save(live.record);
 	}
 

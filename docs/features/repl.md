@@ -113,7 +113,8 @@ $ npm test
 It starts a run when the conversation is idle, and waits for the current run otherwise; a subagent's job wakes it as a
 message from its parent would. The transcript shows it as `job job-3f2a91c0 · done`. A job a crashed or killed makora
 left running is reported with `status="lost"` when the session opens again: its command ended with that process.
-Closing a session stops its running jobs.
+Closing a session stops its running jobs, and stopping or removing a subagent stops its jobs without telling it,
+so their results do not wake it again; a finished subagent's jobs run on and wake it when they end.
 
 ## Loki checks
 

@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { GitWrites } from "../git/writes.ts";
 import type { KernelManager } from "../kernel/manager.ts";
+import type { JobRunner } from "../repl/jobs.ts";
 import { messageText } from "../transcript-rows.ts";
 import {
 	AgentControl,
@@ -58,6 +59,8 @@ import {
 /** What the anchor needs from the session. */
 export type AnchorOptions = {
 	readonly kernels: KernelManager;
+	/** The session's background jobs: a stopped child's are stopped with it. */
+	readonly jobs: JobRunner;
 	/** The session's git writes, one at a time per repository. */
 	readonly git: GitWrites;
 	/** Children running at once in the session, read at each use. */
@@ -462,6 +465,8 @@ async function settledState(
 	try {
 		// The child's kernel holds no state worth keeping: a later message restores it from its last snapshot.
 		await options.kernels.stop(record.conversationId);
+		// A finished child's jobs run on and wake it with their results; a stopped or removed one's stop with it.
+		if (final.kind !== "done") await options.jobs.stopFor(record.conversationId);
 		switch (final.kind) {
 			case "taken":
 				// A removed child's folder goes with its removal; a stopped one is settled here. One woken since runs again

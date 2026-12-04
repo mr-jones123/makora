@@ -180,7 +180,9 @@ fails (a removed child) becomes a session notice and the record is written alone
 session's tasks resume, since a resumed cell may detach a job at once. When the session opens, a record still
 `running` that is not one of this process's jobs is from a process that ended: it is reported as `lost` the same way.
 Closing a session cancels
-its running jobs without delivering them. An interrupted cell that is still waiting on its command's first
+its running jobs without delivering them, and so does stopping or removing a subagent for that subagent's jobs
+(`JobRunner.stopFor`, from the anchor's settle and `removeAgent`): a delivered result would wake the child again. A
+finished child's jobs run on, and their results wake it. An interrupted cell that is still waiting on its command's first
 `yield_after` seconds cancels it, as Durable aborts a nested `bash`.
 
 ## Loki checks
