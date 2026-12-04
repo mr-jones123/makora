@@ -343,3 +343,8 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   a tool round, so the retry spent at least one more request. Such a child is now reported as not retried, as a wake
   refuses one. everystate rather than TLC: one native binary from npm, no Java. Source: Ultron's `specs/` and its
   `check.sh` (MIT).
+- **Loki's scan in CI is advisory (2026-12-04).** Overrides the entry that made `loki scan --base` the gate: the scan runs
+  each language's tools over the whole repository, not only the change (`cargo clippy` at the root, where only
+  `packages/env/daemon` has a `Cargo.toml`; ruff over `apps/p2`'s unformatted Python), so every PR failed once the base
+  had `.loki/loki.json`. Its findings are warnings now. Gating on `loki hook --file` over the PR's changed files is the
+  next step; it also refuses a change to `.loki/loki.json`, which a policy change needs a way around.
