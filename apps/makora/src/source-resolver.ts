@@ -1,3 +1,4 @@
+// Resolves `@earendil-works/*` imports to their package sources when makora runs from a checkout.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { extname, relative, resolve, sep } from "node:path";
