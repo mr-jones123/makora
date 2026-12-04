@@ -1,7 +1,6 @@
 // A subagent's files: where its worktree goes (review checkouts under the review root, write branches under the write
 // root), adding it again when it went missing, the project's setup command once the user approved it, committing a
 // write child's work, deleting the folder once a run settles, and removing the worktree.
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +8,9 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { GitWrites } from "../git/writes.ts";
 import { git, MAKORA_AUTHOR } from "../repl/git-tree.ts";
 import { addWorktree, findRepo, type RepoPlace, removeWorktree, worktreePath } from "../worktrees.ts";
-import type { AgentMode, AgentRecord, AgentResult, AgentWorktree } from "./types.ts";
+import { runCommand } from "./command.ts";
+import { type Judgement, judgeChild, type Observed } from "./inspect.ts";
+import type { AgentMode, AgentRecord, AgentResult, AgentWorktree, CheckReport } from "./types.ts";
 
 /** The worktree roots, resolved from the settings and their defaults. */
 export type WorktreeRoots = { readonly review: string; readonly write: string };
@@ -220,81 +221,28 @@ function projectSetupCommand(repository: string): string | undefined {
 	}
 }
 
-/** The setup output a notice keeps: its end, where the error is. */
-const OUTPUT_LIMIT = 64 * 1024;
-
 /**
- * Run `command` with `sh -c` in `cwd` and the trimmed environment, in a process group of its own so a kill reaches what
- * it started: after `minutes`, or once `signal` aborts.
+ * Run the setup `command` in `cwd` (see `runCommand`), killed after `minutes` or once `signal` aborts. The preparation
+ * keeps the command and its output for the notice.
  */
-function runSetup(command: string, cwd: string, minutes: number, signal: AbortSignal): Promise<Preparation> {
-	return new Promise((resolve) => {
-		const child = spawn("sh", ["-c", command], { cwd, env: setupEnv(), detached: true, stdio: "pipe" });
-		child.stdin.end();
-		let output = "";
-		const append = (chunk: Buffer): void => {
-			output = (output + chunk.toString()).slice(-OUTPUT_LIMIT);
-		};
-		child.stdout.on("data", append);
-		child.stderr.on("data", append);
-		let killed: string | undefined;
-		const kill = (why: string): void => {
-			if (killed !== undefined || child.pid === undefined) return;
-			killed = why;
-			try {
-				process.kill(-child.pid, "SIGKILL");
-			} catch {
-				// The group exited already.
-			}
-		};
-		const timer = setTimeout(
-			() => kill(`worktree setup timed out after ${minutes} minute${minutes === 1 ? "" : "s"}`),
-			minutes * 60_000,
-		);
-		const onAbort = (): void => kill(STOPPED.detail);
-		signal.addEventListener("abort", onAbort, { once: true });
-		const finish = (code: number | null, error?: Error): void => {
-			clearTimeout(timer);
-			signal.removeEventListener("abort", onAbort);
-			const text = `$ ${command}\n${output}${error === undefined ? "" : error.message}`.trimEnd();
-			if (killed !== undefined) resolve({ kind: "failed", detail: killed, output: `${text}\n${killed}` });
-			else if (code === 0) resolve({ kind: "ran", output: text });
-			else resolve({ kind: "failed", detail: "worktree setup failed", output: text });
-		};
-		child.on("error", (error) => finish(null, error));
-		child.on("close", (code) => finish(code));
-		// A killed command's own children may hold its output open; its exit is the end then.
-		child.on("exit", (code) => {
-			if (killed !== undefined) finish(code);
-		});
-		if (signal.aborted) onAbort();
-	});
-}
-
-// Credentials a setup command has no use for: anything named like a key, token or secret, and what pi-ai reads for
-// provider auth under other names.
-const SECRET_NAME = /(_API_KEY|_TOKEN|_SECRET)$/;
-const PROVIDER_AUTH = new Set([
-	"AWS_ACCESS_KEY_ID",
-	"AWS_SECRET_ACCESS_KEY",
-	"AWS_BEARER_TOKEN_BEDROCK",
-	"AWS_PROFILE",
-	"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
-	"AWS_CONTAINER_CREDENTIALS_FULL_URI",
-	"AWS_WEB_IDENTITY_TOKEN_FILE",
-	"GOOGLE_APPLICATION_CREDENTIALS",
-	"ANTHROPIC_FEDERATION_RULE_ID",
-	"ANTHROPIC_IDENTITY_TOKEN_FILE",
-	"ANTHROPIC_ORGANIZATION_ID",
-	"ANTHROPIC_SERVICE_ACCOUNT_ID",
-	"ANTHROPIC_WORKSPACE_ID",
-]);
-
-/** makora's environment without provider credentials. */
-function setupEnv(): NodeJS.ProcessEnv {
-	return Object.fromEntries(
-		Object.entries(process.env).filter(([name]) => !SECRET_NAME.test(name) && !PROVIDER_AUTH.has(name)),
-	);
+async function runSetup(command: string, cwd: string, minutes: number, signal: AbortSignal): Promise<Preparation> {
+	const outcome = await runCommand(command, cwd, minutes * 60_000, signal);
+	const text = (extra: string): string => `$ ${command}\n${outcome.output}${extra}`.trimEnd();
+	switch (outcome.kind) {
+		case "killed": {
+			const detail =
+				outcome.why === "aborted"
+					? STOPPED.detail
+					: `worktree setup timed out after ${minutes} minute${minutes === 1 ? "" : "s"}`;
+			return { kind: "failed", detail, output: `${text("")}\n${detail}` };
+		}
+		case "unstarted":
+			return { kind: "failed", detail: "worktree setup failed", output: text(outcome.error) };
+		case "exited":
+			return outcome.code === 0
+				? { kind: "ran", output: text("") }
+				: { kind: "failed", detail: "worktree setup failed", output: text("") };
+	}
 }
 
 /** What became of a settled child's worktree folder: deleted, or none to delete; or kept, since deleting it failed. */
@@ -305,31 +253,71 @@ export type FolderRelease =
 const RELEASED: FolderRelease = { kind: "released" };
 
 /**
- * What a finished child hands back, and its worktree folder deleted. A write child's uncommitted changes are committed
- * to its branch first, so a rerun after a crash finds nothing left to commit and returns the same head, read from the
- * branch since the folder may be gone by then.
+ * What a finished child hands back, judged by the host (`judgeChild`), and its worktree folder deleted. A write child's
+ * uncommitted changes are committed to its branch first, so a rerun after a crash finds nothing left to commit and
+ * returns the same head, read from the branch since the folder may be gone by then. The host-run checks run in the
+ * folder outside the queue, so a long test run does not hold up other git writes of the repository.
  */
 export async function finishedResult(
 	record: AgentRecord,
 	summary: string,
 	writes: GitWrites,
+	judgement: Judgement,
 ): Promise<{ readonly result: AgentResult; readonly folder: FolderRelease }> {
 	const { worktree } = record;
-	if (worktree.kind === "shared") return { result: { mode: "shared", summary }, folder: RELEASED };
+	if (worktree.kind === "shared") {
+		const observed: Observed = { kind: "unobservable", reason: "it shares its parent's folder, outside git" };
+		const check = await judgeChild(record, observed, judgement);
+		return { result: { mode: "shared", summary, ...judged(judgement, check) }, folder: RELEASED };
+	}
 	const title = summary.split("\n").find((line) => line.trim() !== "") ?? "work";
 	const place = (await repositoryPlace(worktree)) ?? worktree.repository;
-	// One queued write from the commit through the deletion, so a merge or removal cannot come in between.
-	return writes.run(place, async () => {
+	// One queued write for the commit and what is read from the branch, so a merge or removal cannot come in between.
+	const settled = await writes.run(place, async () => {
 		await commitUncommitted(record, `${record.name}: ${title.slice(0, 72)}`, summary);
 		const { branch } = worktree;
 		// Only a write worktree has a branch.
-		if (branch === undefined)
-			return { result: { mode: "review", summary }, folder: await deleteFolder(worktree, place) };
+		if (branch === undefined) return { kind: "review", observed: await observeCheckout(worktree) } as const;
 		const headCommit = await git(place, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
-		const stat = await diffStat(place, worktree.baseCommit, headCommit);
-		const result: AgentResult = { mode: "write", summary, headCommit, diffStat: stat };
-		return { result, folder: await deleteFolder(worktree, place) };
+		const changed = await changedBetween(place, worktree.baseCommit, headCommit);
+		const diff = await diffStat(place, worktree.baseCommit, headCommit);
+		return { kind: "write", headCommit, diff, observed: { kind: "files", changed } } as const;
 	});
+	// A run the host retried may end without a cell, which would have brought its deleted folder back: the checks need it.
+	if (record.checks !== undefined) await ensureAgentWorktree(worktree, writes);
+	const check = await judgeChild(record, settled.observed, judgement);
+	// A closing session aborts the checks: stop before the folder goes, so the next run starts again from the folder.
+	judgement.signal.throwIfAborted();
+	const folder = await writes.run(place, () => deleteFolder(worktree, place));
+	const extra = judged(judgement, check);
+	if (settled.kind === "review") return { result: { mode: "review", summary, ...extra }, folder };
+	const { headCommit, diff } = settled;
+	return { result: { mode: "write", summary, headCommit, diffStat: diff, ...extra }, folder };
+}
+
+function judged(judgement: Judgement, check: CheckReport) {
+	return { ...(judgement.verdict === undefined ? {} : { verdict: judgement.verdict }), check };
+}
+
+/** What a review child changed in its checkout, against the commit it started at: tracked changes and new files. */
+async function observeCheckout(worktree: Worktree): Promise<Observed> {
+	if (!existsSync(worktree.root)) {
+		return { kind: "unobservable", reason: "its checkout was deleted before the host looked at it" };
+	}
+	const [tracked, added] = await Promise.all([
+		git(worktree.root, ["diff", "--name-only", "--no-renames", "-z", worktree.baseCommit]),
+		git(worktree.root, ["ls-files", "--others", "--exclude-standard", "-z"]),
+	]);
+	return { kind: "files", changed: [...new Set([...splitZ(tracked), ...splitZ(added)])] };
+}
+
+/** The files that differ between `base` and `head`, as paths from the repository's top. */
+async function changedBetween(place: string, base: string, head: string): Promise<string[]> {
+	return splitZ(await git(place, ["diff", "--name-only", "--no-renames", "-z", base, head]));
+}
+
+function splitZ(output: string): string[] {
+	return output.split("\0").filter((path) => path !== "");
 }
 
 /**

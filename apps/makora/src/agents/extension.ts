@@ -22,6 +22,7 @@ import { identityOf } from "./family.ts";
 import { sendTool } from "./messaging.ts";
 import { agentsTool } from "./read.ts";
 import { createSpawnTool } from "./spawn.ts";
+import { finishTool } from "./verdict.ts";
 import { createWaitTools } from "./wait.ts";
 import { restoreAgentWorktree, type SetupPolicy, type WorktreeRoots } from "./worktree.ts";
 
@@ -75,6 +76,7 @@ export function createAgents(options: AgentsOptions): Agents {
 			sendTool,
 			...createControlTools({ kernels: options.kernels, git: options.git, defaultCwd: options.defaultCwd }),
 			agentsTool,
+			finishTool,
 			waits.waitAgents,
 		],
 		tasks: [anchor, CostStop],

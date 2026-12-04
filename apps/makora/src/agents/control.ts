@@ -181,7 +181,8 @@ export async function stopAgent(
 		if (current.state.kind !== "queued" && current.state.kind !== "running") return;
 		const runtime = doc.runtime[name]!;
 		await tx.signal(runtime.anchor, AgentControl, roundKeys(runtime.round).control, { kind: "stop", ...cause });
-		doc.agents[name] = { ...current, state: { kind: "stopped", ...cause, at: api.now() } };
+		const attempts = runtime.attempt === undefined ? {} : { attempts: runtime.attempt };
+		doc.agents[name] = { ...current, state: { kind: "stopped", ...cause, ...attempts, at: api.now() } };
 		doc.runtime[name] = { anchor: runtime.anchor, round: runtime.round + 1 };
 	}, context);
 	await (await api.conversation(record.conversationId, context))?.abort(context);

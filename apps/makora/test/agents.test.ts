@@ -509,7 +509,10 @@ describe("subagents", () => {
 		try {
 			await ask(session.root, "first-of");
 			const first = await lastResult(session.root, "wait_agents");
-			assert.match(first, /^quick: done\nThe `python` call finished\. Its output:\n\n```\nREADME: # demo\n```/m);
+			assert.match(
+				first,
+				/^quick: done\ncheck: unverified, it ended without calling finish\(\.\.\.\)\nThe `python` call finished\. Its output:\n\n```\nREADME: # demo\n```/m,
+			);
 			assert.match(first, /^slow: running$/m);
 			await settled(session, session.root, ["slow"]);
 			await session.root.waitForIdle(context);
@@ -1043,7 +1046,7 @@ describe("subagents when something goes wrong", () => {
 		const session = await open(where);
 		try {
 			const task =
-				'```python\nawait write("DRAFT.md", "half done\\n")\nprint((await bash("sleep 600")).output)\n```';
+				'```python\nawait write("DRAFT.md", "half done\\n")\nprint((await bash("sleep 600", yield_after=None)).output)\n```';
 			await cell(session.root, `await spawn("drafter", ${JSON.stringify(task)}, mode="write")`);
 			const drafter = (await records(session, session.root.id)).drafter!;
 			assert.ok(drafter.worktree.kind === "worktree" && drafter.worktree.branch !== undefined);

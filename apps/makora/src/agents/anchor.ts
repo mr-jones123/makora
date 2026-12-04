@@ -32,10 +32,19 @@ import {
 	roundKeys,
 	WaitersDoc,
 } from "./docs.ts";
-import { AgentUnreachable, admitInput, identityOf, ROOT_NAME } from "./family.ts";
-import { AGENT_RESULT_ENTRY, type AgentResultData, agentBrief, agentResultText, setupNotice } from "./prompts.ts";
+import { AgentUnreachable, admitInput, identityOf, ROOT_NAME, spentBudget } from "./family.ts";
+import {
+	AGENT_MESSAGE_ENTRY,
+	AGENT_RESULT_ENTRY,
+	type AgentMessageData,
+	type AgentResultData,
+	agentBrief,
+	agentResultText,
+	checksFailedText,
+	setupNotice,
+} from "./prompts.ts";
 import { claimSlot, freeSlot } from "./slots.ts";
-import type { AgentRecord, AgentState, StopReason } from "./types.ts";
+import type { AgentRecord, AgentState, CheckReport, StopReason } from "./types.ts";
 import { isOver, lineUpWake } from "./wait.ts";
 import {
 	type FolderRelease,
@@ -94,6 +103,11 @@ type AnchorState =
 /** A preparation the child's transcript hears about. */
 type Noted = Exclude<Preparation, { readonly kind: "ready" }>;
 type Skipped = Extract<Preparation, { readonly kind: "skipped" }>;
+
+/** What `finishedResult` hands back; memoized, so it is the JSON a task keeps. */
+type Finished = Awaited<ReturnType<typeof finishedResult>>;
+
+const NEVER_ABORTED = new AbortController().signal;
 
 type Runtime = TaskRuntime<AnchorInput, AnchorState, null, object>;
 type Next = NextTaskState<AnchorState, null>;
@@ -277,7 +291,7 @@ async function start(task: Task, runtime: Runtime, context: Context): Promise<vo
 		const doc = await tx.doc(AgentsDoc, runtime.conversationId);
 		const current = doc.agents[task.input.name]!;
 		if (current.state.kind !== "queued") return running({ phase: "release" });
-		const { anchor, round: previous, held } = doc.runtime[current.name]!;
+		const { anchor, round: previous, held, attempt } = doc.runtime[current.name]!;
 		const round = previous + 1;
 		const keys = roundKeys(round);
 		const notify = { taskId: task.id, key: keys.settled };
@@ -291,7 +305,8 @@ async function start(task: Task, runtime: Runtime, context: Context): Promise<vo
 			await child.submit(tx, { type: "input", ...held, whenBusy: "followUp", notify });
 		}
 		doc.agents[current.name] = { ...current, state: { kind: "running" } };
-		doc.runtime[current.name] = { anchor, round };
+		// A run the host retried after failed checks keeps its count until the child reports.
+		doc.runtime[current.name] = { anchor, round, ...(attempt === undefined ? {} : { attempt }) };
 		// Every run, first or woken, gets the whole of `minutes`; the spend in `usd` counts across runs.
 		const minutes = current.budget.minutes;
 		return {
@@ -359,18 +374,76 @@ async function settle(
 	context: Context,
 ): Promise<void> {
 	const { round, final } = checkpoint;
-	const record = await recordOf(task, runtime, context);
+	const doc = (await runtime.snapshot(AgentsDoc, runtime.conversationId, context))!;
+	const record = doc.agents[task.input.name]!;
 	const summary = final.kind === "done" ? await answerText(runtime, final.answer, context) : "";
-	const state = await settledState(record, final, summary, options, runtime.now());
+	const judgement = { verdict: doc.runtime[task.input.name]!.verdict, signal: context.abortSignal ?? NEVER_ABORTED };
+	// The checks may run long and the folder is deleted after them: a crash in between must not run them twice.
+	const finished = async (): Promise<Finished> => {
+		const key = `finished-${round}`;
+		const done = await runtime.memo<Finished>(key, context);
+		return done ?? runtime.memo(key, await finishedResult(record, summary, options.git, judgement), context);
+	};
+	const state = await settledState(record, final, options, runtime.now(), finished);
+	// Cut off by the session closing: settle again when it resumes, not with an error recorded.
+	context.abortSignal?.throwIfAborted();
 	await runtime.commit(async (tx) => {
 		const doc = await tx.doc(AgentsDoc, runtime.conversationId);
 		const name = task.input.name;
 		// Whoever moves the child out of `running` advances its round in the same commit.
 		if (state !== undefined && doc.runtime[name]!.round === round && doc.agents[name]!.state.kind === "running") {
-			setState(doc, name, state, round + 1);
+			const attempt = doc.runtime[name]!.attempt ?? 1;
+			let settled = state;
+			const check = state.kind === "done" ? state.result.check : undefined;
+			if (state.kind === "done" && check?.outcome === "checks_failed" && attempt <= (record.retry ?? 0)) {
+				const spent = await spentBudget(tx, record);
+				if (spent === undefined) {
+					retryAfterChecks(doc, task, check, attempt, round);
+					// The anchor keeps its running slot, so the queue hands it straight to `start` with the failures.
+					return running({ phase: "queue" });
+				}
+				settled = {
+					...state,
+					result: { ...state.result, check: { ...check, reason: `not retried: it ${spent}` } },
+				};
+			}
+			setState(doc, name, withAttempts(settled, attempt), round + 1);
 		}
 		return running({ phase: "notify", round, notified: false });
 	}, context);
+}
+
+/**
+ * Run the child again instead of reporting it: queued with the failed checks as its next input, its verdict spent, as
+ * an input that wakes a finished child would queue it. Its folder comes back before its next cell.
+ */
+function retryAfterChecks(
+	doc: Draft<AgentsState>,
+	task: Task,
+	check: CheckReport,
+	attempt: number,
+	round: number,
+): void {
+	const name = task.input.name;
+	const { verdict: _spent, ...own } = doc.runtime[name]!;
+	const record = doc.agents[name]!;
+	const text = checksFailedText(check, attempt, (record.retry ?? 0) + 1);
+	const data: AgentMessageData = { from: "makora", relationship: "parent", text };
+	doc.agents[name] = { ...record, state: { kind: "queued" } };
+	doc.runtime[name] = {
+		...own,
+		round: round + 1,
+		attempt: attempt + 1,
+		held: { content: text, entry: { kind: AGENT_MESSAGE_ENTRY, data }, requestId: `agent-retry:${task.id}:${round}` },
+	};
+}
+
+/** The state a run settles with, saying which run it was when the host had retried it. */
+function withAttempts(state: AgentState, attempt: number): AgentState {
+	if (attempt === 1) return state;
+	if (state.kind === "stopped") return { ...state, attempts: attempt };
+	if (state.kind !== "done" || state.result.check === undefined) return state;
+	return { ...state, result: { ...state.result, check: { ...state.result.check, attempts: attempt } } };
 }
 
 /**
@@ -382,9 +455,9 @@ async function settle(
 async function settledState(
 	record: AgentRecord,
 	final: Final,
-	summary: string,
 	options: AnchorOptions,
 	now: number,
+	finished: () => Promise<Finished>,
 ): Promise<AgentState | undefined> {
 	try {
 		// The child's kernel holds no state worth keeping: a later message restores it from its last snapshot.
@@ -399,7 +472,7 @@ async function settledState(
 				}
 				return undefined;
 			case "done": {
-				const { result, folder } = await finishedResult(record, summary, options.git);
+				const { result, folder } = await finished();
 				keptNotice(record.name, folder, options);
 				return { kind: "done", result, at: now };
 			}
@@ -524,9 +597,12 @@ function rest(doc: Readonly<AgentsState>, name: string): Next {
 	};
 }
 
+// The verdict of the run that ended is in the result by now, or unused for a child that did not finish; the retry count
+// starts again for the next run an input wakes.
 function setState(doc: Draft<AgentsState>, name: string, state: AgentState, round: number): void {
+	const { verdict: _spent, attempt: _counted, ...own } = doc.runtime[name]!;
 	doc.agents[name] = { ...doc.agents[name]!, state };
-	doc.runtime[name] = { ...doc.runtime[name]!, round };
+	doc.runtime[name] = { ...own, round };
 }
 
 async function recordOf(task: Task, runtime: Runtime, context: Context): Promise<AgentRecord> {
