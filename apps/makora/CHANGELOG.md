@@ -2,6 +2,13 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs` in the release PR; do not edit by hand.
 
+## [0.9.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.0) - 2026-12-04
+
+### Features
+
+- **makora:** hide skills from the slash menu and show the version in the top bar ([95d53d7](https://github.com/mr-jones123/makora/commit/95d53d7e448566e0f10dd114ef04122e4928e95c))
+- **makora:** route messages to playbooks and index makora's own skills ([ab7efda](https://github.com/mr-jones123/makora/commit/ab7efda9f9eaa27ecd3684571de2b859055293a3))
+
 ## [0.8.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.8.0) - 2026-12-04
 
 ### Features
