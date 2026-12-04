@@ -1,0 +1,17 @@
+# STITCH++ project for makora's secret masker (src/repl/secrets.ts). `node prepare.mjs` writes lib/ (the bundle, its
+# package.json and keys.json) and harness/data/; see ../README.md.
+[project]
+stitch_version = "0.2.0"
+name = "makora-secrets"
+language = "javascript"
+
+[source]
+path = "lib"
+
+[javascript]
+include = ["makora-secrets"]
+
+[fuzz]
+timeout_ms = 2000
+max_nodes = 24
+jobs = 1
