@@ -4,6 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { SECRET_RULES_DIGEST, SecretMasker } from "../repl/secrets.ts";
 import { loadVec } from "./vec.ts";
 
 /** An open memory database. */
@@ -81,7 +82,62 @@ export function openMemory(file: string): MemoryStore {
 	resetOtherSchema(db);
 	db.exec("PRAGMA foreign_keys = ON");
 	db.exec(SCHEMA);
+	maskStored(db);
 	return { db, vec, close: () => db.close() };
+}
+
+// The text columns that hold what sessions said, or what was derived from it.
+const MASKED_COLUMNS = [
+	["sessions", "title"],
+	["episodes", "text"],
+	["subjects", "title"],
+	["claims", "statement"],
+	["claim_versions", "statement"],
+	["evidence", "quote"],
+	["conflicts", "reason"],
+	["dreams", "report"],
+	["dreams", "staged"],
+] as const;
+
+/**
+ * Mask the secrets of rows kept from before memory masked them, or under other rules: once per rules digest, with
+ * secure_delete on and the full-text indexes rebuilt, then a WAL checkpoint, so no raw secret stays in the files.
+ */
+function maskStored(db: DatabaseSync): void {
+	const done = db.prepare("SELECT value FROM meta WHERE key = 'masked'").get() as { value: string } | undefined;
+	if (done?.value === SECRET_RULES_DIGEST) return;
+	const masker = new SecretMasker();
+	db.exec("PRAGMA secure_delete = ON");
+	db.exec("BEGIN IMMEDIATE");
+	try {
+		const changed = new Set<string>();
+		for (const [table, column] of MASKED_COLUMNS) {
+			const rows = db
+				.prepare(`SELECT rowid AS id, "${column}" AS value FROM ${table} WHERE "${column}" IS NOT NULL`)
+				.all() as {
+				id: number;
+				value: string;
+			}[];
+			const update = db.prepare(`UPDATE ${table} SET "${column}" = ? WHERE rowid = ?`);
+			for (const row of rows) {
+				const masked = masker.mask(row.value);
+				if (masked === row.value) continue;
+				update.run(masked, row.id);
+				changed.add(table);
+			}
+		}
+		// A full-text index keeps the old tokens of a changed row until its segments merge; a rebuild drops them.
+		if (changed.has("episodes")) db.exec("INSERT INTO episodes_fts (episodes_fts) VALUES ('rebuild')");
+		if (changed.has("claims")) db.exec("INSERT INTO claims_fts (claims_fts) VALUES ('rebuild')");
+		db.prepare(
+			"INSERT INTO meta (key, value) VALUES ('masked', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+		).run(SECRET_RULES_DIGEST);
+		db.exec("COMMIT");
+	} catch (error) {
+		db.exec("ROLLBACK");
+		throw error;
+	}
+	db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
 }
 
 // Drops every table when the stored schema version is not this one. Under BEGIN IMMEDIATE, so two processes opening

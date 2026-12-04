@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { SecretMasker } from "../repl/secrets.ts";
 import type { ClaimKind, ClaimStatus, MemoryStore, MergeKind, Polarity } from "./store.ts";
 
 /** The version of the page layout and frontmatter; a render with a newer one rewrites the Bases. */
@@ -115,7 +116,9 @@ export function renderWiki(data: WikiData, folder: string): Map<string, string> 
 		if (page !== undefined) pages.set(`${links.dirOf(scope)}/index.md`, page);
 	}
 	pages.set("index.md", topIndex(data, links, pages.has("global/index.md")));
-	return pages;
+	// Rows are masked when stored; a page is masked again so one written another way still shows no secret.
+	const masker = new SecretMasker();
+	return new Map([...pages].map(([path, content]) => [path, masker.mask(content)]));
 }
 
 /** Where each page is, and how a page links to another. */

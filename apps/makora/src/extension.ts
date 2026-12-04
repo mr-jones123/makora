@@ -37,7 +37,11 @@ const PSTACK_ENTRY = "poteto-mode";
  * The makora extension for the home at `paths`; sections are rendered from the conversation's cwd and the `pstack`
  * choices at each request.
  */
-export function makoraExtension(paths: HomePaths, pstack: () => PstackConfig) {
+export function makoraExtension(
+	paths: HomePaths,
+	pstack: () => PstackConfig,
+	brief: (cwd: string) => Promise<string | undefined>,
+) {
 	return defineExtension({
 		name: "makora",
 		sections: [
@@ -53,6 +57,7 @@ export function makoraExtension(paths: HomePaths, pstack: () => PstackConfig) {
 				if (listed === undefined || !skills.some((skill) => skill.name === PSTACK_ENTRY)) return listed;
 				return `${listed}\n\n${renderPstackRoles(pstack())}`;
 			}),
+			section("memory_brief", (input) => (input.env === undefined ? undefined : brief(input.env.cwd))),
 		],
 	});
 }

@@ -1,6 +1,7 @@
 // One open session: its lock, its Durable harness over `session.sqlite` (or memory, when ephemeral), its root
 // conversation, the Python kernels of its conversations, its git writes, and its quiz tool. An ephemeral session removes
 // its worktrees when it closes.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { uuidv7 } from "@earendil-works/pi-ai";
@@ -8,6 +9,7 @@ import {
 	type Conversation,
 	createRegistry,
 	defineExtension,
+	type EntryDraft,
 	Harness,
 	MemoryStorage,
 	type ModelRef,
@@ -26,8 +28,13 @@ import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.t
 import { makoraExtension } from "./extension.ts";
 import { GitWrites } from "./git/writes.ts";
 import { KernelManager } from "./kernel/manager.ts";
+import { type Brief, sessionBriefs } from "./memory/brief.ts";
 import { autoDreamCommand } from "./memory/commands.ts";
 import { ingestClosedSession } from "./memory/ingest.ts";
+import { sessionPointers } from "./memory/pointers.ts";
+import { projectOf } from "./memory/project.ts";
+import { RECALL_ENTRY, type RecallData, recallClaims, recallText } from "./memory/recall.ts";
+import { memoryPath, openMemory } from "./memory/store.ts";
 import { createMemoryTool } from "./memory/tool.ts";
 import { openInBrowser } from "./open.ts";
 import { createQuizTool } from "./quiz/publish.ts";
@@ -162,6 +169,7 @@ async function open(
 	const gitWrites = new GitWrites();
 	// Before the try, so a failed open stops what its jobs started.
 	const jobs = new JobRunner(notify);
+	const briefs = sessionBriefs(app.paths.home);
 	let kernels: KernelManager;
 	let repl: Repl;
 	let agents: Agents;
@@ -175,10 +183,17 @@ async function open(
 			defaultCwd: meta.cwd,
 			images: app.images,
 			jobs,
+			pointers: sessionPointers(app.paths.home, () => app.settings.memory.recall),
 		});
 		const registry = createRegistry();
 		registry.install(createCodingTools({ images: app.images }));
-		registry.install(makoraExtension(app.paths, () => app.settings.pstack));
+		registry.install(
+			makoraExtension(
+				app.paths,
+				() => app.settings.pstack,
+				async (cwd) => (await briefs(cwd))?.text,
+			),
+		);
 		registry.install(repl.extension);
 		agents = createAgents({
 			kernels,
@@ -317,10 +332,23 @@ async function open(
 		},
 		async submit(conversation, input, submitContext, whenBusy = "followUp") {
 			const self = await identityOf(harness, conversation.id, submitContext);
+			const text =
+				typeof input === "string"
+					? input
+					: input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 			let submission: Submission | undefined;
-			if (self === undefined)
+			if (self === undefined) {
+				const recall = app.settings.memory.recall
+					? await recallEntry(app, briefs, conversation, text, submitContext).catch((error: unknown) => {
+							notify(`Memory recall failed: ${error instanceof Error ? error.message : String(error)}`);
+							return undefined;
+						})
+					: undefined;
+				// The recall first, then the message: a commit admits one submission, and a recall a crash leaves without its
+				// message only shows claims.
+				if (recall !== undefined) await conversation.submit({ type: "write", entry: recall }, submitContext);
 				submission = await conversation.submit({ type: "input", content: input, whenBusy }, submitContext);
-			else {
+			} else {
 				// A subagent's input is admitted through its anchor, so the run it starts is watched and recorded.
 				const id = await harness.commit(
 					(tx) =>
@@ -336,10 +364,6 @@ async function open(
 				if (id !== undefined && submission === undefined)
 					throw new Error(`The input to ${self.name} was not admitted`);
 			}
-			const text =
-				typeof input === "string"
-					? input
-					: input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 			if (current.title === undefined) {
 				const first = titleOf(text);
 				if (first !== undefined) current = update(current, { title: first, titleSource: "first-line" });
@@ -413,6 +437,36 @@ function jobStore(harness: Harness): JobStore {
 				(record) => record.state.kind === "running",
 			),
 	};
+}
+
+/**
+ * The recall entry for the user's `text` in `conversation`: the claims of earlier sessions that bear on it and are not
+ * in the session's brief. Undefined without a memory store or when nothing is close enough.
+ */
+async function recallEntry(
+	app: MakoraApp,
+	briefs: (cwd: string) => Promise<Brief | undefined>,
+	conversation: Conversation,
+	text: string,
+	context: Context,
+): Promise<EntryDraft | undefined> {
+	const file = memoryPath(app.paths.home);
+	if (text.trim() === "" || !existsSync(file)) return undefined;
+	const cwd = (await conversation.agent(context)).cwd;
+	if (cwd === undefined) return undefined;
+	const exclude = new Set((await briefs(cwd))?.ids ?? []);
+	const project = await projectOf(cwd);
+	const store = openMemory(file);
+	try {
+		const now = Date.now();
+		const claims = await recallClaims(store, project, text, { exclude, embed: app.settings.memory.embed, now });
+		if (claims.length === 0) return undefined;
+		const shown = recallText(claims);
+		const data: RecallData = { claims: claims.map((claim) => claim.id), text: shown };
+		return { kind: RECALL_ENTRY, model: [{ role: "user", content: shown, timestamp: now }], data };
+	} finally {
+		store.close();
+	}
 }
 
 function setupPolicy(app: MakoraApp, options: OpenOptions): SetupPolicy {

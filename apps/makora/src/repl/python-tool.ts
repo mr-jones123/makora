@@ -1,6 +1,7 @@
 // The `python` tool: runs one cell in the conversation's kernel, answers the kernel's host requests through Durable,
 // and returns the result with references to the cell's snapshot and worktree tree, which Durable commits with it.
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonRepresentation } from "@earendil-works/chord/json";
 import type { ImageContent, ToolResultMessage } from "@earendil-works/pi-ai";
@@ -20,6 +21,7 @@ import { describeImage, type ImageModel, imageModel, MAX_IMAGES, prepareImage } 
 import { describeExit, type Kernel } from "../kernel/kernel.ts";
 import type { KernelManager } from "../kernel/manager.ts";
 import type { AgentAction, ExecuteResult, HostRequest, SnapshotManifest } from "../kernel/protocol.ts";
+import type { Pointers } from "../memory/pointers.ts";
 import { CallLog, checkWrites } from "./call-log.ts";
 import { type CellKernel, type CellSnapshot, type PythonDetails, variableCount } from "./details.ts";
 import { captureTree, changedFiles } from "./git-tree.ts";
@@ -51,6 +53,8 @@ export interface PythonToolOptions {
 	readonly images: ImageProcessor;
 	/** The session's background jobs, which run `bash()` commands. */
 	readonly jobs: JobRunner;
+	/** Lines naming the claims of memory about the files a cell wrote. */
+	readonly pointers: Pointers;
 }
 
 const PythonParameters = obj({
@@ -158,7 +162,14 @@ async function runCell(
 	const result = outcome.value;
 	options.kernels.report(api.conversationId, { peakRssBytes: result.maxRssBytes });
 	const saved = await saveCell(kernel, cell, options, latest, api.conversationId);
-	const content = output.result(describeResult(cell, result, saved.problem), guard.notes);
+	const files = calls.written.map((path) => resolve(kernel.cwd, path));
+	// A memory that cannot be read costs the pointers, never the cell: the note says so.
+	const pointed = await options
+		.pointers(kernel.cwd, files, api.conversationId)
+		.catch((error: unknown) => [
+			`[memory] could not look up the claims about the files this cell changed: ${error instanceof Error ? error.message : String(error)}`,
+		]);
+	const content = output.result(describeResult(cell, result, saved.problem), [...guard.notes, ...pointed]);
 	return {
 		output: content,
 		isError: result.status !== "ok",
@@ -316,7 +327,10 @@ async function answerHost(
 			if (name === "read" && args.offset === undefined && args.limit === undefined) {
 				return readWhole(args, request.requestId, calls, api, context);
 			}
-			return (await nestedTool(name, args, request.requestId, calls, api, context)).structuredOutput ?? "";
+			const done = await nestedTool(name, args, request.requestId, calls, api, context);
+			// Durable's schema accepted the arguments of a call that ran, so a write's path is a string.
+			if ((name === "write" || name === "edit") && typeof args.path === "string") calls.wrote(args.path);
+			return done.structuredOutput ?? "";
 		}
 		case "llm":
 			return (

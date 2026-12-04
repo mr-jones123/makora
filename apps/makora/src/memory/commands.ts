@@ -1,11 +1,13 @@
 // Memory's commands, shared by the command line and the TUI: starting, watching and canceling a dream, running one as
 // the worker process, setting up the wiki and rendering it. Each returns the text to show.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { defaultModel, type MakoraApp } from "../app.ts";
 import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { clampThinking, type Tier } from "../pstack.ts";
+import { benchReport, readBenchPairs, runBench } from "./bench.ts";
 import {
 	cancelDream,
 	type DreamKind,
@@ -18,7 +20,7 @@ import {
 } from "./dream.ts";
 import { dreamWaiting } from "./dream-consolidate.ts";
 import { setupDreamer } from "./dream-setup.ts";
-import type { DreamModel } from "./dream-sweep.ts";
+import { type DreamModel, sweepWaiting } from "./dream-sweep.ts";
 import {
 	type DreamerModel,
 	dreamModelName,
@@ -27,8 +29,8 @@ import {
 	parseDreamModel,
 	registryLabeler,
 } from "./dreamer.ts";
-import { projectOf } from "./project.ts";
-import { memoryPath, openMemory } from "./store.ts";
+import { type Project, projectOf } from "./project.ts";
+import { type MemoryStore, memoryPath, openMemory } from "./store.ts";
 import { renderWiki, wikiData, writeWiki } from "./wiki.ts";
 import { setupWiki } from "./wiki-setup.ts";
 
@@ -85,28 +87,84 @@ export async function dreamSetupCommand(app: MakoraApp): Promise<string> {
 }
 
 /**
- * With `memory.autoDream` on, start a consolidation in the background for the project of `cwd` when claims wait for
- * one and no dream is running. Returns what it did, or undefined when it did nothing.
+ * When a session of `cwd`'s project closes, start in the background the dream `closingDream` picks, if any and no dream
+ * is running. Returns what it did, or undefined when it did nothing.
  */
 export async function autoDreamCommand(app: MakoraApp, cwd: string): Promise<string | undefined> {
-	if (!app.settings.memory.autoDream) return undefined;
+	const { autoSweep, autoDream, dreamBudgetUsd } = app.settings.memory;
+	if (!autoSweep && !autoDream) return undefined;
 	const project = await projectOf(cwd);
 	const store = openMemory(memoryPath(app.paths.home));
 	try {
-		if (!dreamWaiting(store, project.id)) return undefined;
+		const kind = await closingDream(store, app.paths.sessions, project, { autoSweep, autoDream }, Date.now());
+		if (kind === undefined) return undefined;
+		const model = kind === "consolidate" ? dreamModelName(dreamerOf(app)) : undefined;
 		const start = startDream(store, app.paths.home, {
 			project,
 			cwd,
-			budgetUsd: app.settings.memory.dreamBudgetUsd,
-			kind: "consolidate",
-			model: dreamModelName(dreamerOf(app)),
+			budgetUsd: dreamBudgetUsd,
+			kind,
+			...(model === undefined ? {} : { model }),
 		});
 		if (start.kind === "busy") return undefined;
 		spawnDreamWorker(app.paths.home, start.id, app.fake);
-		return `Dream ${start.id} started to consolidate ${project.name}'s saved claims.`;
+		return kind === "sweep"
+			? `Dream ${start.id} started to sweep ${project.name}'s recent sessions (at most once a day).`
+			: `Dream ${start.id} started to consolidate ${project.name}'s saved claims.`;
 	} finally {
 		store.close();
 	}
+}
+
+// A sweep spends on the pstack tiers without the user asking: once a day per project bounds it to one budget a day.
+const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The dream a closing session starts: with `autoSweep`, a sweep when a session of the project changed since the last
+ * dream read it and no sweep of the project started in the last 24 hours; else with `autoDream`, a consolidation when
+ * claims wait for one; else none.
+ */
+export async function closingDream(
+	store: MemoryStore,
+	sessionsDir: string,
+	project: Project,
+	memory: { readonly autoSweep: boolean; readonly autoDream: boolean },
+	now: number,
+): Promise<DreamKind | undefined> {
+	if (memory.autoSweep) {
+		const last = store.db
+			.prepare("SELECT max(created_at) AS at FROM dreams WHERE kind = 'sweep' AND project = ?")
+			.get(project.id) as { at: number | null };
+		const rested = last.at === null || now - last.at >= SWEEP_INTERVAL_MS;
+		if (rested && (await sweepWaiting(store, sessionsDir, project.id))) return "sweep";
+	}
+	if (memory.autoDream && dreamWaiting(store, project.id)) return "consolidate";
+	return undefined;
+}
+
+/**
+ * `makora dream bench <file>`: run the labelled pairs in `file` through the dreamer, and with `escalate` the pairs its
+ * odds send on through the pstack judge tier, and report how each did.
+ */
+export async function dreamBenchCommand(
+	app: MakoraApp,
+	file: string,
+	options: { readonly limit: number | undefined; readonly escalate: boolean },
+): Promise<string> {
+	const { pairs, skipped } = readBenchPairs(readFileSync(file, "utf8"));
+	const chosen = options.limit === undefined ? pairs : pairs.slice(0, options.limit);
+	if (chosen.length === 0) return `No labelled pair in ${file}.`;
+	const dreamer = dreamerOf(app);
+	const labeler = labelerOf(app, dreamer);
+	if (typeof labeler === "string") return `The dreamer is not ready: ${labeler}.`;
+	const judge = options.escalate ? await tierModel(app, "judge") : undefined;
+	if (options.escalate && judge === undefined) return "No judge model: log in to a provider or set one with /pstack.";
+	const escalate = judge === undefined ? undefined : registryLabeler(app.models, judge.model);
+	const { rows, cost } = await runBench(chosen, labeler, escalate, (done) => {
+		if (done % 25 === 0 || done === chosen.length) process.stderr.write(`${done} of ${chosen.length} pairs\n`);
+	});
+	const report = benchReport(rows, { dreamer: dreamModelName(dreamer), judge: judge?.model.id }, cost);
+	return skipped.length === 0 ? report : `${report}\nSkipped lines that are not labelled pairs: ${skipped.join(", ")}`;
 }
 
 /** `/dream status [id]`: dream `id`, or the newest. */
@@ -202,7 +260,15 @@ async function dreamWork(app: MakoraApp, dream: DreamRow): Promise<DreamWork | s
 	if (dream.kind === "consolidate") {
 		const named = dream.model === null ? undefined : parseDreamModel(dream.model, app.settings.memory.embed.url);
 		const labeler = labelerOf(app, named ?? dreamerOf(app));
-		return typeof labeler === "string" ? labeler : { kind: "consolidate", labeler };
+		if (typeof labeler === "string") return labeler;
+		const judge = app.settings.memory.escalate ? await tierModel(app, "judge") : undefined;
+		return judge === undefined
+			? { kind: "consolidate", labeler }
+			: {
+					kind: "consolidate",
+					labeler,
+					escalate: { labeler: registryLabeler(app.models, judge.model), name: judge.model.id },
+				};
 	}
 	const analyzer = await tierModel(app, "code");
 	const organizer = await tierModel(app, "judge");
