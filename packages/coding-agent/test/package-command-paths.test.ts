@@ -164,6 +164,8 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 			return undefined as never;
 		}) as typeof process.exit);
 		process.env[ENV_AGENT_DIR] = agentDir;
+		// The developer's own ~/.agents/skills would fill the config lists the tests read.
+		vi.stubEnv("HOME", tempDir);
 		process.chdir(projectDir);
 	});
 

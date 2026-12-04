@@ -97,6 +97,8 @@ describe("SQLite telemetry span and propagation conformance", () => {
 describe("SQLite telemetry buffering and aggregation", () => {
 	it("orders spans started in the same millisecond as they started: a trace's first span, siblings (slice 9)", async () => {
 		vi.spyOn(Date, "now").mockReturnValue(20_001);
+		// Frozen too: past 10 ms of real time telemetryNow re-anchors to the frozen wall clock and steps back.
+		vi.spyOn(performance, "now").mockReturnValue(500);
 		await using f = await fixture();
 		await f.telemetry.startSpan({ name: "root" }, async (span) => {
 			for (let index = 0; index < 11; index++) await span.startSpan({ name: `child ${index}` }, () => {});
