@@ -173,6 +173,15 @@ ollama pull embeddinggemma-2
 Without Ollama, search ranks by words alone and says so; a dream embeds what it could not the next time Ollama is up.
 Changing `memory.embedModel` embeds everything again, since vectors of two models cannot be compared.
 
+## Secrets
+
+Memory keeps what the model and the transcript saw, and they never see a secret: a key in a session's turns (what you
+typed, a cell's code, a command's output) is stored as `[REDACTED:<kind>]`, with the rules that mask REPL output
+([repl.md](repl.md#secret-masking)). `memory.save` masks its statement, subject and quote, so a quote of a masked turn
+still matches it, and the wiki masks every page again before writing it. A store kept from before masking, or under
+older rules, is masked when it opens: once per set of rules, with the full-text indexes rebuilt and SQLite's
+`secure_delete` on, so no raw secret stays in `memory.sqlite`.
+
 ## Where memory lives
 
 `~/.makora/memory/memory.sqlite` holds everything; the wiki is rendered from it and never read back. It is made the

@@ -343,3 +343,7 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   a tool round, so the retry spent at least one more request. Such a child is now reported as not retried, as a wake
   refuses one. everystate rather than TLC: one native binary from npm, no Java. Source: Ultron's `specs/` and its
   `check.sh` (MIT).
+- **Memory keeps no secrets (2026-12-04).** Session turns copied into memory, saved claims and their quotes, and wiki
+  pages are masked with the REPL's rules; a store kept from before is masked when it opens, once per set of rules,
+  with `secure_delete` on and the full-text indexes rebuilt, so no raw key stays in the file. Masking at the store,
+  not only on display: a dream sends episodes to a model on the judge tier, and the wiki is a folder of plain files.

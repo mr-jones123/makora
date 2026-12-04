@@ -227,7 +227,18 @@ Example: `/…/vault/makora`, `.makora-wiki`, `fdb147e4…`; one row per page.
 | --- | --- |
 | `key`, `value` | `schema`: the schema version; `vectors`: the model and size of the stored vectors, such as `embeddinggemma-2:768` |
 
-#### Search indexes
+#### Secrets
+
+Every text column that holds what a session said, or what was derived from it, is masked with the REPL's
+`SecretMasker`: episodes at ingest, a claim's statement, subject and quote in `saveClaim`, and each wiki page in
+`renderWiki`. `openMemory` masks rows kept from before (`sessions.title`, `episodes.text`, `subjects.title`,
+`claims.statement`, `claim_versions.statement`, `evidence.quote`, `conflicts.reason`, `dreams.report`,
+`dreams.staged`) once per `SECRET_RULES_DIGEST`, recorded in `meta` under `masked`: in one transaction with
+`secure_delete` on, rebuilding `episodes_fts` and `claims_fts` (FTS5 keeps a changed row's old tokens until its
+segments merge), then `wal_checkpoint(TRUNCATE)`. Embeddings of the old text are left: they cannot be read back as
+text. A dream's models only see masked episodes.
+
+### Search indexes
 
 | Table | Columns |
 | --- | --- |

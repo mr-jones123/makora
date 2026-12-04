@@ -1,7 +1,11 @@
 // Secret masking for what a cell sends to the model and the transcript: a value one of the rules in
 // `secret-patterns.json` matches becomes `[REDACTED:<kind>]`. The rules and the matching are ported from Ultron (MIT):
 // ultron-rs `packages/coding-agent/src/ultron/rlm/secret-patterns.json` and `crates/host/src/secrets.rs`.
+import { createHash } from "node:crypto";
 import patterns from "./secret-patterns.json" with { type: "json" };
+
+/** A digest of the rules: text masked under other rules is masked again (memory's stored rows). */
+export const SECRET_RULES_DIGEST = createHash("sha256").update(JSON.stringify(patterns)).digest("hex").slice(0, 16);
 
 /** Masks the text of one cell and counts the values it replaced. */
 export class SecretMasker {

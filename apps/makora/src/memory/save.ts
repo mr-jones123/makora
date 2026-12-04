@@ -1,6 +1,7 @@
 // Saving a claim from a session: `memory.save(...)` in a cell. Saving owns a claim's text; a later dream only relates
 // it to other claims. The quote backing it is looked up in the session's turns, copied into memory just before.
 import type { DatabaseSync } from "node:sqlite";
+import { SecretMasker } from "../repl/secrets.ts";
 import { normalizeQuote, subjectFor } from "./dream-ops.ts";
 import type { ClaimKind, ClaimOrigin, ClaimSource, ClaimStatus, MemoryStore } from "./store.ts";
 
@@ -53,8 +54,17 @@ const KIND_SUBJECTS: Readonly<Record<ClaimKind, string>> = {
  * episodes, else kept with no episode and so marked missing), and its anchors. A claim the user asked for is confirmed
  * and the user's own; any other is the agent's proposal.
  */
-export function saveClaim(store: MemoryStore, request: SaveRequest, context: SaveContext): Saved {
+export function saveClaim(store: MemoryStore, given: SaveRequest, context: SaveContext): Saved {
 	const { db } = store;
+	// Masked like the turns it was said in, so a quote of a masked turn still matches it.
+	const masker = new SecretMasker();
+	const mask = (text: string | undefined) => (text === undefined ? undefined : masker.mask(text));
+	const request = {
+		...given,
+		statement: masker.mask(given.statement),
+		subject: mask(given.subject),
+		quote: mask(given.quote),
+	};
 	const origin: ClaimOrigin = request.userAsked ? "user" : "agent";
 	const source: ClaimSource = request.saidByUser || request.userAsked ? "user" : "observed";
 	const status: ClaimStatus = request.userAsked ? "confirmed" : "proposed";
