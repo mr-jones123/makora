@@ -9,11 +9,20 @@ export type SessionChoice =
 	/** `id` absent: let the user pick. */
 	| { readonly kind: "resume"; readonly id?: string };
 
+/** Which sessions `makora usage` reports on. */
+export type UsageTarget =
+	/** `id` absent: the latest session of the current directory. */
+	| { readonly kind: "session"; readonly id?: string }
+	/** The `count` most recently updated sessions, of the current directory only when `here`. */
+	| { readonly kind: "recent"; readonly count: number; readonly here: boolean };
+
 /** What the command line asks for. */
 export type CliCommand =
 	| { readonly kind: "help" }
 	| { readonly kind: "version" }
 	| { readonly kind: "list" }
+	/** Report what one session did, or one line per recent session. */
+	| { readonly kind: "usage"; readonly target: UsageTarget; readonly json: boolean }
 	/** Delete a stored session with its worktrees. */
 	| { readonly kind: "remove"; readonly id: string }
 	/** Build the Python environment kernels run in, so the first session does not wait for it. */
@@ -51,6 +60,9 @@ export const USAGE = `Usage:
   makora --continue            latest session of this directory
   makora --resume [id]         resume a session (pick one when no id)
   makora ls                    list sessions
+  makora usage [id] [--json]   report a session's turns, cells, subagents, tokens and cost (default: latest here)
+  makora usage --last <n> [--here] [--json]
+                               one line per recent session, all directories or only this one
   makora rm <id>               delete a session, its worktrees, and its branches without work
   makora -p "<prompt>"         print mode: answer one prompt and exit
   makora update                update to the latest release
@@ -73,8 +85,8 @@ Options:
 
 /** Parse makora's arguments (without `node` and the script); `fakeEnv` is the value of `MAKORA_FAKE`. */
 export function parseCli(argv: readonly string[], fakeEnv: string | undefined): CliCommand {
-	const memory = parseMemoryCommand(argv, fakeEnv === "1");
-	if (memory !== undefined) return memory;
+	const named = parseUsage(argv) ?? parseMemoryCommand(argv, fakeEnv === "1");
+	if (named !== undefined) return named;
 	let session: SessionChoice = { kind: "new" };
 	let prompt: string | undefined;
 	let fake = fakeEnv === "1";
@@ -149,6 +161,41 @@ export function parseCli(argv: readonly string[], fakeEnv: string | undefined): 
 		...(prompt === undefined ? {} : { prompt }),
 		...(model === undefined ? {} : { model }),
 	};
+}
+
+/** `makora usage [id] [--json] [--last N [--here]]`, or undefined when `argv` is not a `usage` command. */
+function parseUsage(argv: readonly string[]): CliCommand | undefined {
+	if (argv[0] !== "usage") return undefined;
+	const flags = usageFlags(argv.slice(1));
+	if (typeof flags === "string") return { kind: "error", message: flags };
+	const { id, last, here, json } = flags;
+	if (last === undefined) {
+		return here
+			? { kind: "error", message: "`usage --here` goes with --last" }
+			: { kind: "usage", target: { kind: "session", ...(id === undefined ? {} : { id }) }, json };
+	}
+	return id === undefined
+		? { kind: "usage", target: { kind: "recent", count: last, here }, json }
+		: { kind: "error", message: "`usage --last` takes no session id" };
+}
+
+type UsageFlags = { id?: string; last?: number; here: boolean; json: boolean };
+
+// The flags of `usage`, or what is wrong with them.
+function usageFlags(args: readonly string[]): UsageFlags | string {
+	const flags: UsageFlags = { here: false, json: false };
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index]!;
+		if (arg === "--json") flags.json = true;
+		else if (arg === "--here") flags.here = true;
+		else if (arg === "--last") {
+			const next = args[++index];
+			if (next === undefined || !/^[1-9]\d*$/.test(next)) return "`usage --last` needs a positive number";
+			flags.last = Number(next);
+		} else if (!arg.startsWith("-") && flags.id === undefined) flags.id = arg;
+		else return `\`usage\` does not take ${arg}`;
+	}
+	return flags;
 }
 
 const MEMORY_COMMANDS = new Set(["dream", "dream-worker", "wiki", "wiki-setup"]);
