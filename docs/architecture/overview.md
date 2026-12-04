@@ -17,6 +17,12 @@ flowchart TB
     AG --> WTS[worktrees.ts]
     H --> QZ[makora-quiz extension: quiz_publish]
     H --> MEM[makora-memory extension: memory]
+    SESSION --> ROUTE[playbook-route.ts: playbook before a message]
+    SESSION --> RECALL[memory/recall.ts: claims before a message]
+    EXT --> BRIEF[memory/brief.ts and the skill index]
+    REPL --> JOBS[repl/jobs.ts: background jobs]
+    REPL --> LOKI[repl/loki.ts: Loki checks]
+    REPL --> MASK[repl/secrets.ts: secret masking]
     CLI --> DREAM[memory/dream.ts worker: dream-worker]
     H --> MODELS[pi-ai Models]
     REPL --> TOOLS[CodingTools: read, write, edit, bash]
@@ -29,6 +35,10 @@ flowchart TB
   REPL --> BLOBS[(sessions/id/blobs)]
   AUTH --> AJ[(auth.json)]
   TOOLS --> FS[project files, shell]
+  LOKI --> LOKICLI[loki CLI]
+  RECALL --> MEMDB[(memory/memory.sqlite)]
+  BRIEF --> MEMDB
+  MEM --> MEMDB
   GIT --> REPO[project git repository]
   WTS --> WT[(subagent and fork worktrees)]
   MODELS --> API[model providers]

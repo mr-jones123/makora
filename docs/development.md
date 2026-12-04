@@ -22,7 +22,7 @@ Makora runs TypeScript directly: Node strips types, and `src/source.ts` maps `@e
 sources through the root `tsconfig.json` paths, so nothing needs building.
 
 ```sh
-npm install --ignore-scripts && npm run hydrate:model-data   # once
+npm install --ignore-scripts && npm run hydrate:model-data   # once; the model catalog, from the pinned snapshot
 cd apps/makora
 npm start -- --fake                                          # or the linked `makora` command
 ```
@@ -106,6 +106,23 @@ PATH line. `test/version.test.ts` checks `--version` and `update` from the sourc
 cover the commit parser, the bump, the changelog and the pending release; `test/release-repo.test.ts` runs the plan
 and `commit-lint.mjs` in a temporary git repository with a tag, a merged branch carrying a non-conventional commit,
 and a commit only in another app.
+
+### The model catalog
+
+The model catalog builds from upstream sources pinned in `packages/ai/catalog/sources.json.gz` (models.dev,
+OpenRouter, Vercel AI Gateway, NVIDIA NIM, Radius); `hydrate:model-data`, `generate:models` and every build fetch
+nothing, so an upstream change cannot fail an unrelated pull request. New models come only on purpose:
+
+```mermaid
+flowchart LR
+  UP[upstream catalogs] -->|"cd packages/ai && npm run generate-models -- --refresh-sources (strict)"| SNAP[(catalog/sources.json.gz)]
+  SNAP -->|every build, no network| GEN[catalog/generate.ts]
+  GEN --> TS[src/providers/*.models.ts, models.generated.ts]
+  GEN --> DATA[src/providers/data/*.json, gitignored]
+```
+
+Commit the snapshot with the regenerated files. Tests that feed the generator mocked upstream data pass
+`--refresh-sources --sources <temp file>`, so they never touch the committed snapshot.
 
 ## Releases
 
