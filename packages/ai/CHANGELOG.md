@@ -9,6 +9,7 @@
 
 ### Changed
 
+- The model catalog builds from pinned upstream sources (`catalog/sources.json.gz`) and fetches nothing; `generate-models -- --refresh-sources` fetches and pins new ones
 - Anthropic message threads are now on by default for any provider whose baseUrl is on api.anthropic.com, not only the `anthropic` provider ([#11987](https://github.com/earendil-works/pi/issues/11987))
 
 ## [1.5.2] - 2026-11-10
