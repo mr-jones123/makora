@@ -2,6 +2,23 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs` in the release PR; do not edit by hand.
 
+## [0.8.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.8.0) - 2026-12-04
+
+### Features
+
+- **makora:** rank the brief by use and leave unused claims out ([2cc5755](https://github.com/mr-jones123/makora/commit/2cc57552b87215beda961e486c2cdbf5f14fbdad))
+- **makora:** name the claims about a file a cell writes ([e18f18f](https://github.com/mr-jones123/makora/commit/e18f18fcb9c9e68f7bd47e209fbaed165544152a))
+- **makora:** escalate unsure dreamer labels and bench the dreamer ([a81632d](https://github.com/mr-jones123/makora/commit/a81632dd4b19dfdeeca2346c60038ea675911882))
+- **makora:** sweep sessions into memory when one closes, once a day ([f573762](https://github.com/mr-jones123/makora/commit/f5737628b3c19eefd3da57c8bd4e0144b318698d))
+- **makora:** recall the claims that bear on each message ([3ab2c86](https://github.com/mr-jones123/makora/commit/3ab2c86c11fcf503d141320dbda4cdaac6fec10c))
+- **makora:** start each session with a memory brief ([c32218c](https://github.com/mr-jones123/makora/commit/c32218c64eb727024f52a1a7ee80db690e0f014d))
+- **makora:** apply every dreamer label in a consolidation ([0d3ae3a](https://github.com/mr-jones123/makora/commit/0d3ae3a467275d7dd8386f2b26b2c302a346ad53))
+- **makora:** keep secrets out of memory ([96b7665](https://github.com/mr-jones123/makora/commit/96b7665de467b56a0f49a04a114019a95d5159fa))
+
+### Fixes
+
+- **makora:** harden memory's bench, pointers, brief and odds parsing ([8db3c4a](https://github.com/mr-jones123/makora/commit/8db3c4a2aa2d8b86fd312bdc09307bb43de07f99))
+
 ## [0.7.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.7.0) - 2026-12-04
 
 ### Features
