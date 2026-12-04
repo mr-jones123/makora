@@ -302,8 +302,12 @@ and not consolidated, oldest first:
 2. **Labels**: the dreamer gets each pair, OLD the candidate and NEW the claim, rendered exactly as its training data
    (`pairMessage` in `src/memory/dreamer.ts`), and answers `{"relation", "reason"}`. A reply that does not parse counts
    as `distinct` and is listed in the report.
-3. **Choice**: priority `same` > `refines` > `updates` > `contradicts`; ties go to the most similar candidate. Trust
-   rule: `refines` or `updates` from an observed claim onto a user one becomes `contradicts`.
+3. **Plan**: each pair's label applies (`decide`, `effectOf`). The merge is the strongest `same`, else `refines`; ties
+   go to the most similar candidate. Every `updates` pair marks its older claim `possibly-outdated` with
+   `superseded_by` the claim that stays live (the merge target, or the claim), and every `contradicts` pair opens a
+   conflict between its older claim and that live claim, unless one is open between them. The merge target is not also
+   updated or contradicted. Trust rule per pair: `refines` or `updates` from an observed claim onto a user one becomes
+   `contradicts`. Grouping happens only when no label applied.
 4. **Apply**, in one transaction per claim: `same`/`refines` set the new claim's `merged_into` and `merge_kind` (status
    `merged`), its evidence staying on its own row; `updates` makes the old claim `possibly-outdated` with
    `superseded_by` the new one; `contradicts` adds a `conflicts` row; when every candidate is `distinct` and the top

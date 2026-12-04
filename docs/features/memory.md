@@ -77,17 +77,21 @@ For each claim not consolidated yet, oldest first:
 2. **Labels**: the dreamer reads each pair (the older claim, the new one, their kinds, dates and quotes) and answers
    one of `same`, `refines`, `updates`, `contradicts` or `distinct`. An answer that does not parse counts as
    `distinct` and is listed in the report.
-3. **Decision**: the strongest label wins, `same` over `refines` over `updates` over `contradicts`:
+3. **Decision**: every pair's label applies. A claim merges into at most one older claim, the strongest `same`
+   (else `refines`); every older claim it updates or contradicts is changed with respect to the claim that stays live,
+   the one it merged into or itself:
 
    | Label | What changes |
    | --- | --- |
    | `same` | The new claim is merged into the old one; the wiki shows the old one "confirmed N times", with both quotes |
    | `refines` | The new claim is merged into the old one; the wiki keeps the old claim's wording as the headline, adds a "newest wording" line, and folds the wordings in between |
-   | `updates` | The old claim becomes `possibly-outdated`, pointing at the new one; both stay |
-   | `contradicts` | A conflict is opened between them; both stay |
+   | `updates` | The old claim becomes `possibly-outdated`, pointing at the claim that stays live; both stay |
+   | `contradicts` | A conflict is opened between the old claim and the claim that stays live; both stay |
    | all `distinct` | Nothing, except that a claim very close to another (0.75) moves to that claim's subject page |
 
-   An observed claim never refines or updates a claim you said: that becomes a conflict.
+   An observed claim never refines or updates a claim you said: that pair becomes a conflict. Said again and
+   updating another, a claim is merged and the other one marked outdated: before, only the strongest label applied, so
+   the update was lost.
 
 Claims are never rewritten: a dream only sets how rows relate. Each claim's decision is saved as it is made, so a
 canceled dream keeps what it finished and the next one continues.

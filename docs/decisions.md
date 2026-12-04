@@ -347,3 +347,7 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   pages are masked with the REPL's rules; a store kept from before is masked when it opens, once per set of rules,
   with `secure_delete` on and the full-text indexes rebuilt, so no raw key stays in the file. Masking at the store,
   not only on display: a dream sends episodes to a model on the judge tier, and the wiki is a folder of plain files.
+- **Every dreamer label applies (2026-12-04).** A consolidation used only the strongest label of a claim's candidates,
+  so a claim said again (same as A) that also updated B left B current. Each pair's label now applies: one merge at
+  most, the strongest, and every update and contradiction against the claim that stays live. The trust rule holds per
+  pair.

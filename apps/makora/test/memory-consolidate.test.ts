@@ -238,16 +238,40 @@ describe("a consolidation dream", () => {
 		assert.match(report, /the user said the older one/);
 	});
 
-	it("takes the strongest label of all candidates: same over updates over distinct", async () => {
+	it("applies every pair's label: merges into the same claim and marks the updated one outdated by it", async () => {
 		const first = save("The cache lives in /tmp.", DAY);
 		const second = save("The cache lives in ~/.cache/demo.", 2 * DAY);
 		const next = save("The cache lives in ~/.cache/demo, said again.", 3 * DAY);
-		await consolidate((message) => {
+		const { report } = await consolidate((message) => {
 			if (!message.includes("said again")) return reply("distinct");
 			return reply(message.includes("OLD (fact, observed, 1970-01-02") ? "updates" : "same");
 		});
 		assert.deepEqual([claim(next).mergedInto, claim(next).mergeKind], [second, "same"]);
-		assert.equal(claim(first).status, "proposed", "the weaker updates label is not applied");
+		assert.deepEqual([claim(first).status, claim(first).supersededBy], ["possibly-outdated", second]);
+		assert.match(report, new RegExp(`#${next} "[^"]*": same as #${second}, merged into it; updates #${first}`));
+	});
+
+	it("opens a conflict for each contradicted claim with the claim that stays live, and keeps the trust rule per pair", async () => {
+		const said = save("The cache lives in /tmp.", DAY, { saidByUser: true });
+		const other = save("The cache lives in /var/cache.", DAY + 1);
+		const next = save("The cache lives in ~/.cache/demo.", 2 * DAY);
+		await consolidate((message) => {
+			if (!message.includes("~/.cache/demo")) return reply("distinct");
+			return reply(message.includes("/tmp") ? "updates" : "contradicts", "two locations");
+		});
+		assert.deepEqual(
+			[claim(said).status, claim(said).supersededBy],
+			["proposed", null],
+			"an observed claim updates nothing the user said",
+		);
+		const conflicts = store.db.prepare("SELECT claim, other FROM conflicts ORDER BY claim").all();
+		assert.deepEqual(
+			conflicts.map((row) => ({ ...row })),
+			[
+				{ claim: said, other: next },
+				{ claim: other, other: next },
+			],
+		);
 	});
 
 	it("moves a distinct claim next to a very close one under its subject", async () => {
