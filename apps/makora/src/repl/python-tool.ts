@@ -19,19 +19,13 @@ import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { describeImage, type ImageModel, imageModel, MAX_IMAGES, prepareImage } from "../images.ts";
 import { describeExit, type Kernel } from "../kernel/kernel.ts";
 import type { KernelManager } from "../kernel/manager.ts";
-import type { AgentAction, ExecuteResult, HostRequest, JobRequest, SnapshotManifest } from "../kernel/protocol.ts";
-import {
-	type CellKernel,
-	type CellSnapshot,
-	type LiveBashCall,
-	MAX_RECORDED_CALLS,
-	type NestedCall,
-	type PythonDetails,
-	variableCount,
-} from "./details.ts";
+import type { AgentAction, ExecuteResult, HostRequest, SnapshotManifest } from "../kernel/protocol.ts";
+import { CallLog, checkWrites } from "./call-log.ts";
+import { type CellKernel, type CellSnapshot, type PythonDetails, variableCount } from "./details.ts";
 import { captureTree, changedFiles } from "./git-tree.ts";
 import { findRestorePoint, latestInput, type RestorePoint, recentEntries } from "./history.ts";
-import type { JobRecord, JobRunner } from "./jobs.ts";
+import { answerJob, type CellJobs, startedJobs } from "./job-calls.ts";
+import type { JobRunner } from "./jobs.ts";
 import { type LokiCell, LokiSession } from "./loki.ts";
 import { SecretMasker } from "./secrets.ts";
 
@@ -177,11 +171,6 @@ async function runCell(
 			...(result.status === "interrupted" ? { interrupted: true } : {}),
 		},
 	};
-}
-
-/** The jobs a cell left running in the background, for its details. */
-function startedJobs(jobs: CellJobs): Pick<PythonDetails, "jobs"> {
-	return jobs.started.length === 0 ? {} : { jobs: jobs.started };
 }
 
 /** The cell's guard counts for its details; left out when nothing was masked, refused or noted. */
@@ -362,122 +351,6 @@ async function answerHost(
 	}
 }
 
-/**
- * A cell's view of the session's jobs: where its commands run, the ids of those it left running, and its `bash()` calls
- * so far, which `publish` puts in the cell's running details for the transcript.
- */
-type CellJobs = {
-	readonly runner: JobRunner;
-	readonly cwd: string;
-	readonly started: string[];
-	readonly live: LiveBashCall[];
-	readonly publish: () => Promise<void>;
-};
-
-/**
- * `bash()` and its jobs. A command runs as a job; when it ends within `yield_after` seconds the cell gets its result as
- * Durable's `bash` tool gives it, and otherwise a job that runs on in the background. `request` is the kernel's, wire
- * input.
- */
-async function answerJob(
-	request: JobRequest,
-	jobs: CellJobs,
-	loki: LokiCell,
-	calls: CallLog,
-	conversationId: ConversationId,
-	context: Context,
-): Promise<unknown> {
-	const { runner } = jobs;
-	const signal = context.abortSignal;
-	switch (request.action) {
-		case "start": {
-			if (typeof request.command !== "string" || request.command.trim() === "")
-				throw new Error("bash needs a command");
-			const timeout = seconds(request.timeout, "timeout");
-			const args: JsonObject = { command: request.command, ...(timeout === undefined ? {} : { timeout }) };
-			await checkWrites("bash", args, loki, calls);
-			const shown = calls.preview(args);
-			const startedAt = Date.now();
-			const slot = jobs.live.push({ args: shown, position: calls.size, startedAt }) - 1;
-			await jobs.publish();
-			const started = runner.start(conversationId, request.command, jobs.cwd, timeout);
-			const waited = await runner.wait(started.id, seconds(request.yield_after, "yield_after"), signal);
-			let record = waited.record;
-			if (waited.kind === "running") {
-				// Detaching returns a job that ended meanwhile as ended, so its result is the cell's, not lost between the two.
-				record = signal?.aborted === true ? await runner.cancel(started.id) : await runner.detach(started.id);
-			}
-			const { state } = record;
-			const ended = {
-				isError: state.kind === "done" ? state.result.exitCode !== 0 : state.kind !== "running",
-				durationMs: Date.now() - startedAt,
-			};
-			calls.record("bash", shown, ended);
-			jobs.live[slot] = { ...jobs.live[slot]!, ended };
-			if (signal?.aborted !== true) await jobs.publish();
-			if (state.kind !== "running") return endedJob(record);
-			jobs.started.push(record.id);
-			return { kind: "running", job: jobSummary(record), output: runner.outputSoFar(record.id) };
-		}
-		case "wait": {
-			const waited = await runner.wait(request.id, seconds(request.wait, "wait"), signal);
-			if (waited.kind === "ended") return endedJob(waited.record);
-			return { kind: "running", job: jobSummary(waited.record), output: runner.outputSoFar(request.id) };
-		}
-		case "get":
-			return jobSummary(runner.get(request.id));
-		case "cancel":
-			return jobSummary(await runner.cancel(request.id));
-		case "list":
-			return runner.list(conversationId).map(jobSummary);
-	}
-}
-
-/** A number of seconds from the kernel, or undefined for none. */
-function seconds(value: number | null, name: string): number | undefined {
-	if (value === null) return undefined;
-	if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-		throw new Error(`${name} must be a number of seconds, not ${JSON.stringify(value)}`);
-	}
-	return value;
-}
-
-/** An ended job as `bash()` returns it: its result, or the error a failed or cancelled command raises in the cell. */
-function endedJob(record: JobRecord): unknown {
-	const { state } = record;
-	switch (state.kind) {
-		case "done":
-			return { kind: "ended", result: state.result };
-		case "failed":
-			throw new Error(state.message);
-		case "cancelled":
-			throw new Error(`job ${record.id} was cancelled`);
-		case "lost":
-			throw new Error(`job ${record.id} was lost: makora stopped while it ran`);
-		case "running":
-			throw new Error(`job ${record.id} is still running`);
-	}
-}
-
-/** What a cell sees of a job: its id, command and state. */
-function jobSummary(record: JobRecord): JsonObject {
-	const { state } = record;
-	return {
-		id: record.id,
-		command: record.command,
-		status: state.kind,
-		...(state.kind === "done" ? { exitCode: state.result.exitCode } : {}),
-	};
-}
-
-/** Raise Loki's refusal of nested call `name` in the cell, recorded as a failed call that never ran. */
-async function checkWrites(name: string, args: JsonObject, loki: LokiCell, calls: CallLog): Promise<void> {
-	const verdict = await loki.check(name, args);
-	if (verdict.kind === "run") return;
-	calls.add(name, args, { isError: true });
-	throw new Error(verdict.message);
-}
-
 // Each subagent action is one nested call of an agents tool; reads share the `agents` tool.
 const AGENT_TOOLS: Readonly<Record<AgentAction, (args: JsonObject) => readonly [string, JsonObject]>> = {
 	spawn: (args) => ["spawn", args],
@@ -538,64 +411,6 @@ async function nestedTool(
 		throw new Error(result.diagnostics.map((diagnostic) => diagnostic.message).join("\n") || `${name} failed`);
 	}
 	return result;
-}
-
-/** How a recorded call ended. */
-type CallResult = { readonly isError: boolean; readonly durationMs?: number };
-
-/** The nested calls of one cell, for its result's details, with their arguments masked and cut to previews. */
-class CallLog {
-	readonly #masker: SecretMasker;
-	readonly #calls: NestedCall[] = [];
-	#more = 0;
-
-	constructor(masker: SecretMasker) {
-		this.#masker = masker;
-	}
-
-	/** How many calls the cell has recorded, listed or not. */
-	get size(): number {
-		return this.#calls.length + this.#more;
-	}
-
-	/** `args` as a recorded call keeps them: masked and cut to previews. */
-	preview(args: JsonObject): JsonObject {
-		return preview(this.#masker.maskJson(args));
-	}
-
-	add(name: string, args: JsonObject, result: CallResult): void {
-		this.record(name, this.preview(args), result);
-	}
-
-	/** Record a call whose arguments are already a `preview`, so they are masked and counted once. */
-	record(name: string, preview: JsonObject, result: CallResult): void {
-		if (this.#calls.length >= MAX_RECORDED_CALLS) {
-			this.#more++;
-			return;
-		}
-		this.#calls.push({
-			name,
-			args: preview,
-			isError: result.isError,
-			...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
-		});
-	}
-
-	details(): Pick<PythonDetails, "calls" | "moreCalls"> {
-		if (this.#calls.length === 0) return {};
-		return this.#more === 0 ? { calls: this.#calls } : { calls: this.#calls, moreCalls: this.#more };
-	}
-}
-
-const PREVIEW_CHARS = 200;
-
-function preview(args: JsonObject): JsonObject {
-	return Object.fromEntries(
-		Object.entries(args).map(([key, value]) => [
-			key,
-			typeof value === "string" && value.length > PREVIEW_CHARS ? `${value.slice(0, PREVIEW_CHARS)}…` : value,
-		]),
-	);
 }
 
 const STREAM_TAIL = 16_000;
