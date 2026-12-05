@@ -97,12 +97,23 @@ const TYPE_BUMPS: Readonly<Record<CommitType, Bump>> = {
 
 const BUMP_ORDER: readonly Bump[] = ["none", "patch", "minor", "major"];
 
-/** The version after `current` for `bump`: the first release is 0.1.0, and below 1.0 a breaking change bumps minor. */
+// Below 1.0 each part means one less, as Cargo reads 0.x versions: the minor number marks a breaking change, and
+// features ship as patches, so the minor number does not grow with every release that has a feature.
+const BELOW_ONE: Readonly<Record<Exclude<Bump, "none">, Exclude<Bump, "none">>> = {
+	major: "minor",
+	minor: "patch",
+	patch: "patch",
+};
+
+/**
+ * The version after `current` for `bump`: the first release is 0.1.0; below 1.0 a breaking change bumps minor and a
+ * feature or fix bumps patch.
+ */
 export function nextVersion(current: string | null, bump: Bump): string | null {
 	if (bump === "none") return null;
 	if (current === null) return "0.1.0";
 	const [major = 0, minor = 0, patch = 0] = parseVersion(current);
-	const effective = bump === "major" && major === 0 ? "minor" : bump;
+	const effective = major === 0 ? BELOW_ONE[bump] : bump;
 	if (effective === "major") return `${major + 1}.0.0`;
 	if (effective === "minor") return `${major}.${minor + 1}.0`;
 	return `${major}.${minor}.${patch + 1}`;

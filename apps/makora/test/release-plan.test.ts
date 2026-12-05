@@ -51,11 +51,18 @@ describe("the version bump", () => {
 			"2026-11-17",
 		);
 
-	it("is patch for fix and revert, minor for feat, and the highest wins", () => {
+	it("from 1.0, is patch for fix and revert, minor for feat, and the highest wins", () => {
+		assert.equal(bumpOf(["fix: a"], "1.2.0").next, "1.2.1");
+		assert.equal(bumpOf(["revert: a"], "1.2.0").next, "1.2.1");
+		assert.equal(bumpOf(["fix: a", "feat: b", "fix: c"], "1.2.3").next, "1.3.0");
+		assert.equal(bumpOf(["feat: b"], "1.4.2").next, "1.5.0");
+	});
+
+	it("below 1.0, is patch for fix, revert and feat alike", () => {
 		assert.equal(bumpOf(["fix: a"], "0.2.0").next, "0.2.1");
 		assert.equal(bumpOf(["revert: a"], "0.2.0").next, "0.2.1");
-		assert.equal(bumpOf(["fix: a", "feat: b", "fix: c"], "0.2.3").next, "0.3.0");
-		assert.equal(bumpOf(["feat: b"], "1.4.2").next, "1.5.0");
+		assert.equal(bumpOf(["fix: a", "feat: b", "fix: c"], "0.9.0").next, "0.9.1");
+		assert.equal(nextVersion("0.9.0", "minor"), "0.9.1");
 	});
 
 	it("is major for a breaking change from 1.0, and minor below 1.0", () => {

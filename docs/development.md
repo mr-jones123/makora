@@ -159,8 +159,9 @@ repository also holds upstream pi's `v*` tags, which it ignores), including the 
 that change a file under `scripts/release/repo.ts`'s shipped paths: `apps/makora/` and every workspace package makora
 depends on, transitively, through its `package.json` (today `packages/ai`, `chord`, `codemode`, `durable`, `schema`,
 `telemetry` and `tui`). The release build fails if the bundle reaches a package outside that list. Among those commits
-`fix` and `revert` bump patch, `feat` minor, `!` or a `BREAKING CHANGE:` footer major (minor while below 1.0), and the
-other types nothing; the highest wins. A `fix(ai):` merged from upstream pi is a patch; a commit only in another app
+`fix` and `revert` bump patch, `feat` minor, `!` or a `BREAKING CHANGE:` footer major, and the other types nothing;
+the highest wins. Below 1.0 each part means one less, as Cargo reads `0.x` versions: a breaking change bumps minor and
+a `feat` bumps patch, so after 0.9.0 a release with features is 0.9.1 and only a breaking change makes it 0.10.0. A `fix(ai):` merged from upstream pi is a patch; a commit only in another app
 is nothing. Before the first tag, the plan starts at the fork point from upstream pi and proposes 0.1.0.
 
 ```sh

@@ -83,7 +83,7 @@ Committing:
 - Before committing, run `git status` and verify you are only staging your files.
 - `packages/ai/src/models.generated.ts` may always be included alongside your files.
 - Message format: `type(scope)!: <commit message>` (optionally multiple lines), with type one of `feat`, `fix`, `docs`, `ci`, `test`, `chore`, `refactor`, `perf`, `style`, `build`, `revert`. The scope (e.g. `ai`, `tui`, `agent`, `coding-agent`) is optional; `!` after the type or scope, or a `BREAKING CHANGE:` footer, marks a breaking change. The `commit-messages` workflow checks this. Message is informative and concise.
-- makora's version comes from these messages: among commits touching `apps/makora` or a package it bundles, `fix` and `revert` bump patch, `feat` minor, a breaking change major (minor below 1.0); other types release nothing.
+- makora's version comes from these messages: among commits touching `apps/makora` or a package it bundles, `fix` and `revert` bump patch, `feat` minor, a breaking change major; below 1.0 each one less (a breaking change minor, `feat` patch); other types release nothing.
 
 Never run (destroys other agents' work or bypasses checks):
 
