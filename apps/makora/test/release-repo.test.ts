@@ -76,7 +76,8 @@ describe("release plan in a git repository", () => {
 			"null: wip side work",
 		]);
 		assert.equal(plan.bump, "minor");
-		assert.equal(plan.next, "0.2.0");
+		// Below 1.0 a feature ships as a patch.
+		assert.equal(plan.next, "0.1.1");
 		assert.match(plan.changelog, /### Features\n\n- side feature/);
 		assert.doesNotMatch(plan.changelog, /another app|wip/);
 	});
