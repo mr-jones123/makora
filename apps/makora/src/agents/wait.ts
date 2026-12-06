@@ -1,7 +1,8 @@
 // Waiting for children without holding a process: `wait_agents`, offered to the model, and `collect`, which a cell
 // awaits. Both park on a signal key registered in the conversation's `makora.agent-waiters` document; an anchor whose
 // child finishes signals it, and `wait_agents` also wakes when a message for its conversation arrives. Registering and
-// checking whether the children already finished happen in one commit, so no finish falls between them. A child gives
+// checking whether the children already finished happen in one commit, so no finish falls between them. A steer from the
+// user ends a `wait_agents` too, so it is read at the next tool boundary. A child gives
 // its running slot to the queue in the commit that parks it, so its own children can run, and once its wait is over it
 // claims a slot again (`slots.ts`) and returns only when it holds one. The root holds no slot.
 import type { Context } from "@earendil-works/chord/context";
@@ -15,7 +16,16 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { arr, num, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
-import { type AgentSelf, AgentSlot, AgentsDoc, AgentWake, type Waiter, WaitersDoc } from "./docs.ts";
+import { isUserSteer } from "../repl/steers.ts";
+import {
+	type AgentSelf,
+	AgentSlot,
+	AgentsDoc,
+	AgentWake,
+	type AgentWakeValue,
+	type Waiter,
+	WaitersDoc,
+} from "./docs.ts";
 import { identityOf } from "./family.ts";
 import { AGENT_MESSAGE_ENTRY, agentMessageText, stateLines } from "./prompts.ts";
 import { claimSlot, freeSlot } from "./slots.ts";
@@ -195,13 +205,39 @@ async function runOf(
 	return { anchor: parent.runtime[self.name]!.anchor, running: parent.agents[self.name]!.state.kind === "running" };
 }
 
+/**
+ * In `tx`, wake the parked `wait_agents` of `conversationId` with `wake`, its run first put in line for a slot: `woken`,
+ * `none` when no call waits for messages (nothing was written, so the commit may still admit an input), or `ending`
+ * when the call is ending its wait and took no more.
+ */
+export async function wakeMessageWaiter(
+	tx: Tx,
+	conversationId: Api["conversationId"],
+	self: Readonly<AgentSelf> | undefined,
+	wake: AgentWakeValue,
+): Promise<"woken" | "none" | "ending"> {
+	const waiters = await tx.doc(WaitersDoc, conversationId);
+	const waiter = Object.values(waiters.waiters).find((each) => each.messages && !each.fired);
+	if (waiter === undefined) return "none";
+	await lineUpWake(tx, waiter, self);
+	if ((await tx.signal(waiter.task, AgentWake, waiter.key, wake)) !== "delivered") return "ending";
+	waiters.waiters[String(waiter.task)] = { ...waiter, fired: true };
+	return "woken";
+}
+
 /** The message whose signal woke this wait, if one did. */
 async function wakingMessage(api: Api, context: Context): Promise<Ended | undefined> {
 	if (api.wake?.reason !== "signal") return undefined;
 	const woken = await api.readSignal(AgentWake, api.wake.key, context);
-	return woken !== undefined && "value" in woken && woken.value.kind === "message"
-		? { kind: "message", text: agentMessageText(woken.value) }
-		: undefined;
+	if (woken === undefined || !("value" in woken)) return undefined;
+	switch (woken.value.kind) {
+		case "message":
+			return { kind: "message", text: agentMessageText(woken.value) };
+		case "steer":
+			return { kind: "message", text: QUEUED_MESSAGE };
+		case "finished":
+			return undefined;
+	}
 }
 
 const QUEUED_MESSAGE = "A message for you is queued; you will read it right after this call.";
@@ -213,11 +249,11 @@ async function endedNow(
 	conversationId: Api["conversationId"],
 	expired: boolean,
 ): Promise<Ended | undefined> {
-	// A message that came as a steer before this wait registered waits in the inbox until this call returns.
+	// A message or a user's steer that came before this wait registered waits in the inbox until this call returns.
 	const inbox = spec.messages ? (await tx.doc(InboxDoc, conversationId)).items : [];
-	if (inbox.some((item) => item.mode === "steer" && item.entry?.kind === AGENT_MESSAGE_ENTRY)) {
-		return { kind: "message", text: QUEUED_MESSAGE };
-	}
+	const queued = (item: (typeof inbox)[number]): boolean =>
+		isUserSteer(item) || (item.mode === "steer" && item.entry?.kind === AGENT_MESSAGE_ENTRY);
+	if (inbox.some(queued)) return { kind: "message", text: QUEUED_MESSAGE };
 	const agents = (await tx.doc(AgentsDoc, conversationId)).agents;
 	return expired || isOver(spec, agents) ? { kind: "children" } : undefined;
 }

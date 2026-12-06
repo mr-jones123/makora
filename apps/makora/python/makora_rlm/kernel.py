@@ -36,6 +36,7 @@ from makora_rlm.protocol import (
     ExecuteRequest,
     ExecuteResult,
     HostMethod,
+    HostReply,
     HostRequest,
     RestoreRequest,
     SnapshotRequest,
@@ -278,13 +279,15 @@ class Kernel:
         self.wire.send(dict(request))
         return future
 
-    def _reply(self, message: dict[str, Any]) -> None:
+    def _reply(self, message: HostReply) -> None:
         future = self.pending.pop(message["requestId"], None)
         # An interrupted cell cancelled its wait; the late reply has no reader.
         if future is None or future.cancelled():
             return
         if message["ok"]:
             future.set_result(message.get("value"))
+        elif message["reason"] == "steered":
+            future.set_exception(helpers.MessageWaiting(message["error"]))
         else:
             future.set_exception(helpers.HostError(message["error"]))
 

@@ -30,9 +30,15 @@ export type KernelOutcome<T> =
 /** Where a running cell's output and host requests go. */
 export interface CellHandlers {
 	stream(stream: "stdout" | "stderr", text: string): void;
-	/** Answer one host request; a throw becomes an error reply the cell sees as `HostError`. */
+	/**
+	 * Answer one host request; a throw becomes an error reply the cell sees as `HostError`, or as `MessageWaiting` for a
+	 * `MessageWaiting` thrown.
+	 */
 	hostRequest(request: HostRequest): Promise<unknown>;
 }
+
+/** Ends a host request whose wait a message from the user cut short; the cell raises `MessageWaiting` with its text. */
+export class MessageWaiting extends Error {}
 
 /** Seconds a cell gets to react to an interrupt before the kernel is killed. */
 export const INTERRUPT_GRACE_MS = 3_000;
@@ -252,7 +258,8 @@ export class Kernel {
 			this.#send({ type: "host_reply", requestId: request.requestId, ok: true, value });
 		} catch (error) {
 			const text = error instanceof Error ? error.message : String(error);
-			this.#send({ type: "host_reply", requestId: request.requestId, ok: false, error: text });
+			const reason = error instanceof MessageWaiting ? "steered" : "failed";
+			this.#send({ type: "host_reply", requestId: request.requestId, ok: false, reason, error: text });
 		}
 	}
 

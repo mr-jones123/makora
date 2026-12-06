@@ -75,6 +75,26 @@ AgentAction = Literal["spawn", "collect", "send", "merge", "stop", "remove", "fi
 HostMethod = Literal["tool", "llm", "ctx", "agents", "quiz", "memory", "show", "job"]
 
 
+class HostReplyOk(TypedDict):
+    type: Literal["host_reply"]
+    requestId: str
+    ok: Literal[True]
+    value: Any
+
+
+class HostReplyError(TypedDict):
+    """An error reply: `reason` "failed" raises `HostError` in the cell, "steered" raises `MessageWaiting`."""
+
+    type: Literal["host_reply"]
+    requestId: str
+    ok: Literal[False]
+    reason: Literal["failed", "steered"]
+    error: str
+
+
+HostReply = HostReplyOk | HostReplyError
+
+
 class HostRequest(TypedDict):
     """A helper's call into makora: `tool`, `llm`, `ctx`, `agents` with `{"action": AgentAction, "args": ...}`, `quiz`
     with `{"bank": ...}`, `memory` with `{"action": "search" | "get" | "save", ...}`, `show` with `{"data": <base64 of an

@@ -30,6 +30,11 @@ class JobRunning(RuntimeError):
     """Raised when a `BashResult` whose command still runs is asked for its full output or exit code."""
 
 
+class MessageWaiting(RuntimeError):
+    """Raised when a message from the user ends a wait on the host (`bash()`, `job.result()`, `collect()`): end the
+    cell to read it. What was waited on runs on and reports back as a message."""
+
+
 class BashResult:
     """What `await bash(...)` returns: the combined output tail and the exit code.
 
@@ -109,7 +114,8 @@ class Job:
         return self.status == "running"
 
     async def result(self, wait: float | None = None) -> BashResult:
-        """Wait for the command to end (at most `wait` seconds; TimeoutError past it) and return its `BashResult`."""
+        """Wait for the command to end (at most `wait` seconds; TimeoutError past it) and return its `BashResult`.
+        A message from the user ends the wait with `MessageWaiting`; the command runs on."""
         reply = await self._host.call("job", {"action": "wait", "id": self.id, "wait": wait})
         if reply["kind"] == "running":
             raise TimeoutError(f"job {self.id} is still running after {wait} s")
@@ -334,7 +340,8 @@ def build(host: Host) -> dict[str, Any]:
     async def bash(command: str, timeout: float | None = None, yield_after: float | None = 30) -> BashResult:
         """Run a shell command; `timeout` in seconds stops it. One still running after `yield_after` seconds (None: wait
         for it) goes on in the background: its `BashResult` has `.job`, its `.output` and `.exit_code` raise
-        `JobRunning`, and a `<job_result>` message comes when it ends unless a cell is awaiting `.job.result()` then."""
+        `JobRunning`, and a `<job_result>` message comes when it ends unless a cell is awaiting `.job.result()` then. A
+        message from the user ends the wait with `MessageWaiting`, and the command goes on in the background."""
         params = {"action": "start", "command": command, "timeout": timeout, "yield_after": yield_after}
         return _job_reply(host, await host.call("job", params), yield_after)
 
@@ -381,7 +388,8 @@ def build(host: Host) -> dict[str, Any]:
         return await _agents(host, "spawn", args)
 
     async def collect(names: list[str] | str, timeout: float | None = None) -> dict[str, dict[str, Any]]:
-        """Wait inside the cell until every named child finished (or `timeout` seconds passed); their records by name."""
+        """Wait inside the cell until every named child finished (or `timeout` seconds passed); their records by name.
+        A message from the user ends the wait with `MessageWaiting`; the children run on."""
         return await _agents(host, "collect", {"names": [names] if isinstance(names, str) else names, "timeout": timeout})
 
     async def send(to: str, message: str) -> Any:
@@ -440,5 +448,6 @@ def build(host: Host) -> dict[str, Any]:
         "memory": Memory(host),
         "HostError": HostError,
         "JobRunning": JobRunning,
+        "MessageWaiting": MessageWaiting,
         "jobs": Jobs(host),
     }

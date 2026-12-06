@@ -2,7 +2,7 @@
 // and returns the result with references to the cell's snapshot and worktree tree, which Durable commits with it.
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
-import type { Context } from "@earendil-works/chord/context";
+import { type Context, withAbortSignal } from "@earendil-works/chord/context";
 import type { JsonRepresentation } from "@earendil-works/chord/json";
 import type { ImageContent, ToolResultMessage } from "@earendil-works/pi-ai";
 import {
@@ -18,7 +18,7 @@ import {
 import type { ImageProcessor, ReadToolDetails } from "@earendil-works/pi-durable/tools";
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { describeImage, type ImageModel, imageModel, MAX_IMAGES, prepareImage } from "../images.ts";
-import { describeExit, type Kernel } from "../kernel/kernel.ts";
+import { describeExit, type Kernel, MessageWaiting } from "../kernel/kernel.ts";
 import type { KernelManager } from "../kernel/manager.ts";
 import type { AgentAction, ExecuteResult, HostRequest, SnapshotManifest } from "../kernel/protocol.ts";
 import type { Pointers } from "../memory/pointers.ts";
@@ -30,6 +30,7 @@ import { answerJob, type CellJobs, startedJobs } from "./job-calls.ts";
 import type { JobRunner } from "./jobs.ts";
 import { type LokiCell, LokiSession } from "./loki.ts";
 import { SecretMasker } from "./secrets.ts";
+import { type SteerWatch, type UserSteers, watchSteers } from "./steers.ts";
 
 /** Whether and where cells are snapshotted. */
 export type SnapshotPolicy =
@@ -53,6 +54,8 @@ export interface PythonToolOptions {
 	readonly images: ImageProcessor;
 	/** The session's background jobs, which run `bash()` commands. */
 	readonly jobs: JobRunner;
+	/** The session's user steers, which end a cell's waits on jobs and children. */
+	readonly steers: UserSteers;
 	/** Lines naming the claims of memory about the files a cell wrote. */
 	readonly pointers: Pointers;
 }
@@ -138,6 +141,7 @@ async function runCell(
 		started: [],
 		live: [],
 		publish: () => api.details({ kernel: base, liveBash: jobs.live }, context),
+		watch: () => watchSteers(options.steers, api, api.conversationId, context),
 	};
 	const outcome = await kernel.execute(
 		code,
@@ -341,12 +345,8 @@ async function answerHost(
 			return request.params.what === "input"
 				? latestInput(api, context)
 				: recentEntries(api, request.params.limit, context);
-		case "agents": {
-			const { action } = request.params;
-			const args = request.params.args as JsonObject;
-			const [name, params] = AGENT_TOOLS[action](args);
-			return (await nestedTool(name, params, request.requestId, calls, api, context)).structuredOutput ?? "";
-		}
+		case "agents":
+			return answerAgents(request.params, request.requestId, calls, jobs, api, context);
 		case "quiz":
 			return (
 				(await nestedTool("quiz_publish", request.params as JsonObject, request.requestId, calls, api, context))
@@ -378,6 +378,46 @@ const AGENT_TOOLS: Readonly<Record<AgentAction, (args: JsonObject) => readonly [
 	get: (args) => ["agents", { ...args, action: "get" }],
 	recent: (args) => ["agents", { ...args, action: "recent" }],
 };
+
+/** One subagent action of a cell, as one nested call of an agents tool. */
+async function answerAgents(
+	request: Extract<HostRequest, { method: "agents" }>["params"],
+	key: string,
+	calls: CallLog,
+	jobs: CellJobs,
+	api: ToolExecutionApi,
+	context: Context,
+): Promise<unknown> {
+	// The kernel's args are wire input; executeTool validates them against the tool's schema.
+	const [name, params] = AGENT_TOOLS[request.action](request.args as JsonObject);
+	if (request.action === "collect") return collect(params, key, calls, await jobs.watch(), api, context);
+	return (await nestedTool(name, params, key, calls, api, context)).structuredOutput ?? "";
+}
+
+// `collect` parks until its children finish. A message from the user ends the wait: the nested call, cancelled only as a
+// wait, is aborted once the cell ends, and the children run on.
+async function collect(
+	args: JsonObject,
+	key: string,
+	calls: CallLog,
+	watch: SteerWatch,
+	api: ToolExecutionApi,
+	context: Context,
+): Promise<unknown> {
+	try {
+		if (!watch.signal.aborted) {
+			const done = await nestedTool("collect", args, key, calls, api, withAbortSignal(watch.signal, context));
+			return done.structuredOutput ?? "";
+		}
+	} catch (error) {
+		if (!watch.signal.aborted || context.abortSignal?.aborted === true) throw error;
+	} finally {
+		watch.stop();
+	}
+	throw new MessageWaiting(
+		"A message from the user is waiting: end this cell to read it. The children run on; each reports back as an <agent_result> message.",
+	);
+}
 
 // Durable's read stops at its line and byte limits and says so only in a diagnostic, which a program never sees, so
 // `await read(path)` follows the continuation offsets to the end of the file. A line over the byte limit cannot be

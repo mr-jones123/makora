@@ -8,7 +8,7 @@ import { after, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { type CellHandlers, describeExit, Kernel, type KernelOutcome } from "../src/kernel/kernel.ts";
+import { type CellHandlers, describeExit, Kernel, type KernelOutcome, MessageWaiting } from "../src/kernel/kernel.ts";
 import { KernelManager } from "../src/kernel/manager.ts";
 import type { HostRequest, KernelMessage } from "../src/kernel/protocol.ts";
 import { DILL_VERSION, ensurePythonEnv, type PythonEnv } from "../src/kernel/python-env.ts";
@@ -206,6 +206,18 @@ describe("kernel protocol", () => {
 		});
 		assert.equal(reply(refused.outcome).error?.name, "HostError");
 		assert.equal(reply(refused.outcome).error?.message, "not allowed here");
+		const steered = await run(
+			kernel,
+			'try:\n    await bash("sleep 9")\nexcept RuntimeError as error:\n    print(type(error).__name__, isinstance(error, MessageWaiting))\n    raise',
+			{
+				answer: () => {
+					throw new MessageWaiting("A message from the user is waiting");
+				},
+			},
+		);
+		assert.equal(steered.stdout, "MessageWaiting True\n");
+		assert.equal(reply(steered.outcome).error?.name, "MessageWaiting");
+		assert.equal(reply(steered.outcome).error?.message, "A message from the user is waiting");
 	});
 
 	it("starts in a project whose modules shadow the standard library, and cells import project modules", async () => {
