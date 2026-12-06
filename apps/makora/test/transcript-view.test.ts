@@ -11,6 +11,18 @@ const render = (rows: readonly FeedRow[], width = 40, expanded = false) =>
 const plain = (rows: readonly FeedRow[], width = 40, expanded = false) =>
 	render(rows, width, expanded).map((line) => stripTerminalSequences(line));
 
+describe("a user message", () => {
+	it("sits on the prompt background across the full width, each wrapped line included", () => {
+		const lines = render([{ kind: "user", key: "u", text: "word ".repeat(12).trim(), images: [] }], 30);
+		assert.ok(lines.length > 1);
+		for (const line of lines) {
+			assert.ok(line.startsWith("\x1b[48;2;41;46;66m"));
+			assert.equal(stripTerminalSequences(line).length, 30);
+		}
+		assert.ok(stripTerminalSequences(lines[0] ?? "").startsWith(" › word"));
+	});
+});
+
 describe("a collapsed thinking row", () => {
 	it("wraps the whole thought with whitespace collapsed, at most three lines, the last cut with an ellipsis", () => {
 		const text =

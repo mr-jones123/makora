@@ -28,6 +28,8 @@ export const theme = {
 	shell: rgb("#73daca"),
 	bold: (text: string) => `\x1b[1m${text}\x1b[22m`,
 	italic: (text: string) => `\x1b[3m${text}\x1b[23m`,
+	/** The background of the user's messages in the transcript, so they stand apart from the answers. */
+	prompt: (text: string) => `\x1b[48;2;41;46;66m${text}\x1b[49m`,
 	/** The selected row's band in lists. */
 	band: (text: string) => `\x1b[48;2;36;40;59m${text}\x1b[49m`,
 } as const;

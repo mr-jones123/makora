@@ -61,7 +61,7 @@ export class TranscriptView implements Component {
 			previous = row.kind;
 			switch (row.kind) {
 				case "user":
-					lines.push(...prefixed(theme.accent("› "), "  ", userText(row.text, row.images), width, (line) => line));
+					lines.push(...userLines(row.text, row.images, width));
 					break;
 				case "assistant": {
 					const markdown = this.#markdown.get(row.key) ?? new Markdown("", 0, 0, markdownTheme);
@@ -161,6 +161,14 @@ function jobLines(row: JobRow, width: number, expanded: boolean): string[] {
 function prefixed(first: string, rest: string, text: string, width: number, paint: Paint): string[] {
 	const inner = Math.max(1, width - visibleWidth(first));
 	return wrapTextWithAnsi(text, inner).map((line, index) => `${index === 0 ? first : rest}${paint(line)}`);
+}
+
+/** A user message on the prompt background, each line padded to the full width so the band is even. */
+function userLines(text: string, images: readonly string[], width: number): string[] {
+	const inner = Math.max(1, width - 1);
+	return prefixed(theme.accent(" › "), "   ", userText(text, images), inner, (line) => line).map((line) =>
+		theme.prompt(`${line}${" ".repeat(Math.max(0, width - visibleWidth(line)))}`),
+	);
 }
 
 const IMAGE_TOKEN = /\[image #(\d+)\]/g;
