@@ -2,6 +2,17 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs` in the release PR; do not edit by hand.
 
+## [0.9.1](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.1) - 2026-12-06
+
+### Fixes
+
+- **makora:** give the user's messages their own background ([149923d](https://github.com/mr-jones123/makora/commit/149923d5912c9cddf8c40162ad5893304c34d1a2))
+- **makora:** show a failed or lost job's reason and full-output path in its expanded row ([ab1efc7](https://github.com/mr-jones123/makora/commit/ab1efc7302d41173c45cd347e7903cecfda9b202))
+- **makora:** keep run.ts under its line cap by moving job and dock data to their owners ([8c77117](https://github.com/mr-jones123/makora/commit/8c771176f8b7fb1afc78833c8153ce02d3230f7f))
+- **makora:** type told jobs as ended and format the TUI changes ([ae2f16d](https://github.com/mr-jones123/makora/commit/ae2f16d61f2848a1ef4fa910888c6b14688a129a))
+- **makora:** show running jobs, collapse job rows, color cells, Enter steers ([65be0fd](https://github.com/mr-jones123/makora/commit/65be0fdedf231dc7cb25db560cc7999c51eb32ff))
+- **makora:** end cell and wait_agents waits when the user sends a message ([e263a8d](https://github.com/mr-jones123/makora/commit/e263a8de7422ef8c533a39374c53a063193b3374))
+
 ## [0.9.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.0) - 2026-12-04
 
 ### Features
