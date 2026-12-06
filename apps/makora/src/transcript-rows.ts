@@ -244,7 +244,15 @@ function entryRows(
 function jobRow(key: string, data: JobResultData): JobRow {
 	const { id, status, command } = data;
 	const output = data.output ?? outputOfText(data.text, command);
-	return { kind: "job", key, id, status, command, ...(data.exitCode === undefined ? {} : { exitCode: data.exitCode }), output };
+	return {
+		kind: "job",
+		key,
+		id,
+		status,
+		command,
+		...(data.exitCode === undefined ? {} : { exitCode: data.exitCode }),
+		output,
+	};
 }
 
 /** The output in a `<job_result>` text: what follows its opening tag and `$ command` lines, without the closing tag. */

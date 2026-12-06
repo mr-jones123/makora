@@ -39,7 +39,10 @@ describe("the jobs panel", () => {
 	});
 
 	it("shows four jobs and counts the rest", () => {
-		const lines = panel([1, 2, 3, 4, 5, 6].map((n) => job(n)), "");
+		const lines = panel(
+			[1, 2, 3, 4, 5, 6].map((n) => job(n)),
+			"",
+		);
 		assert.equal(lines.length, 5);
 		assert.equal(lines[4], "… 2 more");
 	});

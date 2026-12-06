@@ -37,13 +37,13 @@ import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, s
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
 import { type Attachment, Attachments, attachmentLine, composeInput } from "./attachments.ts";
 import { dockLine, hintLine, Line, rule, statusLine, topBar } from "./bars.ts";
-import { JobsPanel, lastOutputLine } from "./jobs-panel.ts";
 import { readPaste, spacedPaths, systemClipboard } from "./clipboard.ts";
 import { type CommandHost, pickSession, runCommand, slashCommands } from "./commands.ts";
 import { type AgentKind, type DashboardRow, dashboardRows, whereOf } from "./dashboard.ts";
 import { Dialogs } from "./dialogs.ts";
 import type { SinceTab } from "./diff-state.ts";
 import { DiffView } from "./diff-view.ts";
+import { JobsPanel, lastOutputLine } from "./jobs-panel.ts";
 import {
 	installKeybindings,
 	keyName,

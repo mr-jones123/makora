@@ -126,7 +126,11 @@ function collapsedThinking(text: string, width: number): string[] {
 	const wrapped = wrapTextWithAnsi(`∴ thinking · ${text.trim().replace(/\s+/g, " ")}`, Math.max(1, width));
 	const shown = wrapped.slice(0, THINKING_LINES);
 	if (wrapped.length > THINKING_LINES) {
-		shown[THINKING_LINES - 1] = truncateToWidth(`${shown[THINKING_LINES - 1]} ${wrapped[THINKING_LINES]}`, width, "…");
+		shown[THINKING_LINES - 1] = truncateToWidth(
+			`${shown[THINKING_LINES - 1]} ${wrapped[THINKING_LINES]}`,
+			width,
+			"…",
+		);
 	}
 	return shown.map((line) => theme.muted(line));
 }

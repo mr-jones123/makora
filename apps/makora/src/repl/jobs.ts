@@ -44,6 +44,9 @@ export type JobRecord = {
 /** The ways a job ends in this process. */
 type EndedState = Exclude<JobState, { kind: "running" } | { kind: "lost" }>;
 
+/** A job that ended, which is the only kind a conversation is told about. */
+export type EndedRecord = JobRecord & { readonly state: Exclude<JobState, { kind: "running" }> };
+
 /** What waiting on a job found. */
 export type JobWait = { readonly kind: "ended" | "running"; readonly record: JobRecord };
 
@@ -55,7 +58,7 @@ export type JobStore = {
 	/** Write `record` to the session's records. */
 	save(record: JobRecord): Promise<void>;
 	/** In one commit, write `record` and admit `text` into its conversation: a record says how a job ended only once told. */
-	tell(record: JobRecord, text: string): Promise<void>;
+	tell(record: EndedRecord, text: string): Promise<void>;
 	/** The records that say running. */
 	running(): Promise<JobRecord[]>;
 };
@@ -96,7 +99,7 @@ export class JobRunner {
 	readonly #notify: (message: string) => void;
 	readonly #jobs = new Map<string, LiveJob>();
 	// Ended background jobs to tell their conversations once a store is attached.
-	readonly #untold: JobRecord[] = [];
+	readonly #untold: EndedRecord[] = [];
 	readonly #listeners = new Set<() => void>();
 	#store: JobStore | undefined;
 
@@ -302,15 +305,16 @@ export class JobRunner {
 	}
 
 	async #end(live: LiveJob, state: EndedState): Promise<void> {
-		live.record = { ...live.record, state };
+		const ended: EndedRecord = { ...live.record, state };
+		live.record = ended;
 		this.#changed();
 		if (!live.background) return;
 		// A cell waiting on the job takes its result; otherwise the conversation hears of it.
-		if (live.waiters === 0 && !live.quiet) await this.#tell(live.record);
-		else await this.#save(live.record);
+		if (live.waiters === 0 && !live.quiet) await this.#tell(ended);
+		else await this.#save(ended);
 	}
 
-	async #tell(record: JobRecord): Promise<void> {
+	async #tell(record: EndedRecord): Promise<void> {
 		if (this.#store === undefined) {
 			this.#untold.push(record);
 			return;
