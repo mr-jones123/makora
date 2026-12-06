@@ -22,6 +22,7 @@ import { identityOf } from "../agents/family.ts";
 import type { AgentRecord } from "../agents/types.ts";
 import { type ForkRecord, readFork } from "../fork.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
+import type { JobRecord } from "../repl/jobs.ts";
 import type { MakoraSession } from "../session.ts";
 import { type TranscriptRow, transcriptRows } from "../transcript-rows.ts";
 import { totalCost } from "../usage.ts";
@@ -64,6 +65,10 @@ export interface FeedState {
 	readonly graph: TaskGraph;
 	/** The conversation's Python kernel, for the dock. */
 	readonly kernel: KernelStatus;
+	/** The conversation's background jobs still running, for the jobs panel and the dock. */
+	readonly jobs: readonly JobRecord[];
+	/** Something on screen moves: a run, a running tool call or a running job. */
+	readonly animating: boolean;
 }
 
 const EMPTY_GRAPH: TaskGraph = { tasks: {} };
@@ -92,6 +97,7 @@ export class SessionFeed {
 	#fork: ForkRecord | undefined;
 	#record: AgentRecord | undefined;
 	readonly #unsubscribeKernels: () => void;
+	readonly #unsubscribeJobs: () => void;
 
 	constructor(session: MakoraSession, conversation: Conversation) {
 		this.session = session;
@@ -100,6 +106,7 @@ export class SessionFeed {
 			conversation.entries(query, limit, undefined, context),
 		);
 		this.#unsubscribeKernels = session.kernels.onChange(() => this.#changed());
+		this.#unsubscribeJobs = session.jobs.onChange(() => this.#changed());
 	}
 
 	/** The conversation's fork record, read at `start()`; undefined for a conversation that is not a fork. */
@@ -148,6 +155,7 @@ export class SessionFeed {
 		this.#stopped = true;
 		clearTimeout(this.#derivedTimer);
 		this.#unsubscribeKernels();
+		this.#unsubscribeJobs();
 		await Promise.all([this.#watch?.stop(), this.#graphWatch?.stop()]);
 	}
 
@@ -253,11 +261,14 @@ export class SessionFeed {
 		const parked = tasks.filter(
 			(task) => task.kind === "pi.tool" && (task.state.status === "sleeping" || task.state.status === "waiting"),
 		);
+		const busy = live?.run !== undefined;
+		const jobs = this.session.jobs.running(this.conversation.id);
+		const runningTool = rows.some((row) => row.kind === "tool" && row.cell.status.kind === "running");
 		return {
 			rows,
 			hasEarlier: this.#hasEarlier,
 			live,
-			busy: live?.run !== undefined,
+			busy,
 			model: this.#agent.model,
 			thinkingLevel: this.#agent.thinkingLevel,
 			cwd: this.#agent.cwd ?? this.session.meta.cwd,
@@ -267,6 +278,8 @@ export class SessionFeed {
 			contextTokens: this.#contextTokens(),
 			graph: this.#graph,
 			kernel: this.session.kernels.status(this.conversation.id),
+			jobs,
+			animating: busy || jobs.length > 0 || runningTool,
 		};
 	}
 

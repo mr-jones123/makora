@@ -4,6 +4,7 @@ import { describeExit } from "../kernel/kernel.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
 import type { AccountLabel } from "./account-label.ts";
 import { keyName } from "./keybindings.ts";
+import type { FeedState } from "./session-feed.ts";
 import { theme } from "./theme.ts";
 
 /** A component of one row computed at each render from `line(width)`. */
@@ -67,6 +68,18 @@ export interface Dock {
 	readonly context: string;
 	/** The active conversation's Python kernel; shown once one started. */
 	readonly kernel?: KernelStatus;
+}
+
+/** The dock's data from the shown conversation's state (none before a session is open) and the session's worktrees. */
+export function dockOf(state: FeedState | undefined, worktrees: number): Dock {
+	if (state === undefined) return { running: 0, waiting: 0, worktrees, jobs: 0, context: contextOf(undefined) };
+	const { running, waiting, jobs, kernel, live } = state;
+	return { running, waiting, worktrees, jobs: jobs.length, context: contextOf(live), kernel };
+}
+
+function contextOf(live: FeedState["live"]): string {
+	if (live?.compactions?.length) return "compacting";
+	return live?.compactionFailure ? "compaction failed" : "auto-compact on";
 }
 
 /** `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>`. */

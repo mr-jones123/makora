@@ -3,6 +3,7 @@ import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
 import type { JobRecord } from "../repl/jobs.ts";
 import { SPINNER } from "../tool-cell.ts";
 import { formatElapsed } from "./bars.ts";
+import type { SessionFeed } from "./session-feed.ts";
 import { theme } from "./theme.ts";
 
 /** What the panel draws; read at each render. */
@@ -13,6 +14,19 @@ export interface JobsSource {
 	readonly now: number;
 	/** Animation frame of the spinners. */
 	readonly frame: number;
+}
+
+/** The source of a panel showing `feed()`'s running jobs, drawn at animation frame `frame()`. */
+export function feedJobs(feed: () => SessionFeed | undefined, frame: () => number): () => JobsSource {
+	return () => {
+		const shown = feed();
+		return {
+			jobs: shown?.state.jobs ?? [],
+			lastLine: (id) => lastOutputLine(shown?.session.jobs.outputSoFar(id).output ?? ""),
+			now: Date.now(),
+			frame: frame(),
+		};
+	};
 }
 
 const MAX_JOBS = 4;

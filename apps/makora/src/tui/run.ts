@@ -28,7 +28,6 @@ import { INSTALL, versionLabel } from "../install.ts";
 import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { gitBranch } from "../project.ts";
-import type { JobRecord } from "../repl/jobs.ts";
 import { type MakoraSession, type OpenOptions, openEphemeralSession, openSession, type WhenBusy } from "../session.ts";
 import { createSession, latestSession, listSessions, readSession, type SessionMeta } from "../sessions.ts";
 import { discoverSkills, hiddenSkillsNote, type Skill } from "../skills.ts";
@@ -36,14 +35,14 @@ import { type AccountLabel, accountLabel } from "./account-label.ts";
 import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, stopRow } from "./agent-actions.ts";
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
 import { type Attachment, Attachments, attachmentLine, composeInput } from "./attachments.ts";
-import { dockLine, hintLine, Line, rule, statusLine, topBar } from "./bars.ts";
+import { dockLine, dockOf, hintLine, Line, rule, statusLine, topBar } from "./bars.ts";
 import { readPaste, spacedPaths, systemClipboard } from "./clipboard.ts";
 import { type CommandHost, pickSession, runCommand, slashCommands } from "./commands.ts";
 import { type AgentKind, type DashboardRow, dashboardRows, whereOf } from "./dashboard.ts";
 import { Dialogs } from "./dialogs.ts";
 import type { SinceTab } from "./diff-state.ts";
 import { DiffView } from "./diff-view.ts";
-import { JobsPanel, lastOutputLine } from "./jobs-panel.ts";
+import { feedJobs, JobsPanel } from "./jobs-panel.ts";
 import {
 	installKeybindings,
 	keyName,
@@ -107,7 +106,6 @@ class MakoraTui implements CommandHost {
 	readonly #editor: RoundedEditor;
 	readonly #transcript: TranscriptView;
 	readonly #scroll: ScrollView;
-	readonly #jobsPanel: JobsPanel;
 	readonly #mainRoot: Component;
 	readonly #agentsRoot: Component;
 	readonly #agentsView: AgentsView;
@@ -123,7 +121,6 @@ class MakoraTui implements CommandHost {
 	readonly #feeds = new Map<ConversationId, SessionFeed>();
 	#unsubscribeFeed: (() => void) | undefined;
 	#unsubscribeNotices: (() => void) | undefined;
-	#unsubscribeJobs: (() => void) | undefined;
 	/** The branch, or short commit, of the active conversation's folder. */
 	#branch: string | undefined;
 	/** Worktrees of the open session's forks and subagents, for the dock. */
@@ -166,12 +163,6 @@ class MakoraTui implements CommandHost {
 			expanded: this.#ui.expanded,
 			frame: this.#frame,
 		}));
-		this.#jobsPanel = new JobsPanel(() => ({
-			jobs: this.#runningJobs(),
-			lastLine: (id) => lastOutputLine(this.feed().session.jobs.outputSoFar(id).output),
-			now: Date.now(),
-			frame: this.#frame,
-		}));
 		this.#scroll = new ScrollView(this.#anchored(this.#transcript), {
 			follow: "end",
 			primary: true,
@@ -197,7 +188,12 @@ class MakoraTui implements CommandHost {
 				note: () => hiddenSkillsNote(this.#skills),
 			}),
 			this.#splashEntry({ kind: "compact" }),
-			{ component: this.#jobsPanel, visible: () => this.#runningJobs().length > 0 },
+			new JobsPanel(
+				feedJobs(
+					() => this.#feed,
+					() => this.#frame,
+				),
+			),
 			rule(),
 			new Line(() => this.#dock()),
 			new Line((width) => this.#status(width)),
@@ -603,7 +599,6 @@ class MakoraTui implements CommandHost {
 		this.#unsubscribeNotices = session.onNotice((notice) =>
 			notice.level === "info" ? this.info(notice.message) : this.notice(notice.message),
 		);
-		this.#unsubscribeJobs = session.jobs.onChange(() => this.#tui.requestRender());
 		await root.start();
 		this.#feeds.set(session.root.id, root);
 		this.#show(root);
@@ -640,7 +635,6 @@ class MakoraTui implements CommandHost {
 		if (feed === undefined) return;
 		this.#unsubscribeFeed?.();
 		this.#unsubscribeNotices?.();
-		this.#unsubscribeJobs?.();
 		this.#feed = undefined;
 		const feeds = [...this.#feeds.values()];
 		this.#feeds.clear();
@@ -651,11 +645,7 @@ class MakoraTui implements CommandHost {
 	#tick(): void {
 		this.#frame++;
 		const state = this.#feed?.state;
-		const animating =
-			state?.busy === true ||
-			this.#runningJobs().length > 0 ||
-			state?.rows.some((row) => row.kind === "tool" && row.cell.status.kind === "running");
-		if (animating || this.#frame % 8 === 0) {
+		if (state?.animating === true || this.#frame % 8 === 0) {
 			this.#refreshAccount();
 			this.#tui.requestRender();
 		}
@@ -914,28 +904,8 @@ class MakoraTui implements CommandHost {
 		return [...parts, ...(back === undefined ? [] : [`${keyName(back)} back to main`])].join(" · ");
 	}
 
-	/** The running background jobs of the shown conversation. */
-	#runningJobs(): JobRecord[] {
-		const feed = this.#feed;
-		return feed === undefined ? [] : feed.session.jobs.running(feed.conversation.id);
-	}
-
 	#dock(): string {
-		const state = this.#feed?.state;
-		const live = state?.live;
-		const context = live?.compactions?.length
-			? "compacting"
-			: live?.compactionFailure
-				? "compaction failed"
-				: "auto-compact on";
-		return dockLine({
-			running: state?.running ?? 0,
-			waiting: state?.waiting ?? 0,
-			worktrees: this.#worktrees,
-			jobs: this.#runningJobs().length,
-			context,
-			...(state?.kernel === undefined ? {} : { kernel: state.kernel }),
-		});
+		return dockLine(dockOf(this.#feed?.state, this.#worktrees));
 	}
 
 	#status(width: number): string {
