@@ -43,7 +43,7 @@ import { openInBrowser } from "./open.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
-import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobOutputTail } from "./repl/jobs.ts";
+import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
 import { isUserSteer, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
@@ -464,7 +464,7 @@ function jobStore(harness: Harness): JobStore {
 				status: record.state.kind,
 				text,
 				...(record.state.kind === "done" ? { exitCode: record.state.result.exitCode } : {}),
-				output: jobOutputTail(record),
+				output: jobResultBody(record),
 			};
 			await harness.commit(async (tx) => {
 				(await tx.doc(JobsDoc)).jobs[record.id] = record;

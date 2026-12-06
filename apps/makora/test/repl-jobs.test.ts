@@ -9,7 +9,15 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import { openApp } from "../src/app.ts";
 import { pythonDetails } from "../src/repl/details.ts";
-import { JOB_RESULT_ENTRY, type JobRecord, JobRunner, type JobStore, JobsDoc } from "../src/repl/jobs.ts";
+import {
+	JOB_RESULT_ENTRY,
+	type JobRecord,
+	JobRunner,
+	type JobStore,
+	JobsDoc,
+	jobResultBody,
+	jobResultText,
+} from "../src/repl/jobs.ts";
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession, type SessionMeta } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
@@ -378,3 +386,35 @@ function fakeStore(unreachable: ReadonlySet<string> = new Set()) {
 		},
 	};
 }
+
+describe("a job result's body", () => {
+	const ended = (state: JobRecord["state"]): JobRecord => ({
+		id: "job-1",
+		conversationId: 1 as ConversationId,
+		command: "npm test",
+		cwd: "/repo",
+		startedAt: 0,
+		state,
+	});
+
+	it("says why a job failed, then its output and the file with all of it, as the model reads them", () => {
+		const record = ended({
+			kind: "failed",
+			message: "Command timed out after 60 seconds",
+			output: { output: "ok 1\nok 2\n", truncated: true, fullOutputPath: "/tmp/out.log" },
+			at: 1,
+		});
+		const body = "Command timed out after 60 seconds\nok 1\nok 2\nFull output: /tmp/out.log";
+		assert.equal(jobResultBody(record), body);
+		assert.equal(
+			jobResultText(record),
+			`<job_result id="job-1" status="failed">\n$ npm test\n${body}\n</job_result>`,
+		);
+	});
+
+	it("says a lost job ended with makora, and is empty for a job that printed nothing", () => {
+		assert.match(jobResultBody(ended({ kind: "lost", at: 1 })), /makora stopped while the job ran/);
+		const quiet = ended({ kind: "done", result: { output: "", truncated: false, exitCode: 0 }, at: 1 });
+		assert.equal(jobResultBody(quiet), "");
+	});
+});

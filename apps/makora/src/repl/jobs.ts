@@ -370,24 +370,27 @@ async function raceTimeout(
 export function jobResultText(record: JobRecord): string {
 	const { state } = record;
 	const exit = state.kind === "done" ? ` exit="${state.result.exitCode}"` : "";
-	const lines = [`$ ${record.command}`];
-	if (state.kind === "failed") lines.push(state.message);
-	if (state.kind === "lost") lines.push("makora stopped while the job ran; its command ended with it.");
-	const tail = jobOutputTail(record);
-	if (tail !== "") lines.push(tail);
-	const output = outputOf(state);
-	if (output?.fullOutputPath !== undefined) lines.push(`Full output: ${output.fullOutputPath}`);
+	const body = jobResultBody(record);
+	const lines = [`$ ${record.command}`, ...(body === "" ? [] : [body])];
 	return `<job_result id="${record.id}" status="${state.kind}"${exit}>\n${lines.join("\n")}\n</job_result>`;
 }
 
-/** The last lines of output an ended job's `<job_result>` carries; empty when it has none. */
-export function jobOutputTail(record: JobRecord): string {
-	const output = outputOf(record.state);
-	return output === undefined ? "" : output.output.trimEnd().split("\n").slice(-RESULT_LINES).join("\n");
-}
-
-function outputOf(state: JobState): JobOutput | undefined {
-	return state.kind === "done" ? state.result : "output" in state ? state.output : undefined;
+/**
+ * What a `<job_result>` says after its command: why a job failed or was lost, its last lines of output, and the file
+ * with all of it; empty when there is none of that.
+ */
+export function jobResultBody(record: JobRecord): string {
+	const { state } = record;
+	const lines: string[] = [];
+	if (state.kind === "failed") lines.push(state.message);
+	if (state.kind === "lost") lines.push("makora stopped while the job ran; its command ended with it.");
+	const output = state.kind === "done" ? state.result : "output" in state ? state.output : undefined;
+	if (output !== undefined) {
+		const tail = output.output.trimEnd().split("\n").slice(-RESULT_LINES).join("\n");
+		if (tail !== "") lines.push(tail);
+		if (output.fullOutputPath !== undefined) lines.push(`Full output: ${output.fullOutputPath}`);
+	}
+	return lines.join("\n");
 }
 
 /** The tail of a job's output, as Durable's `bash` tool keeps it: its last lines within its size limit. */
