@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { JsonObject } from "@earendil-works/pi-durable";
-import { toolCellOf } from "../src/transcript-rows.ts";
+import type { ConversationId, EntryId, EntryRecord, JsonObject } from "@earendil-works/pi-durable";
+import { JOB_RESULT_ENTRY } from "../src/repl/jobs.ts";
+import { toolCellOf, transcriptRows } from "../src/transcript-rows.ts";
 
 const call = { id: "call-1", name: "python", arguments: { code: "..." } };
 
@@ -29,5 +30,29 @@ describe("a running cell's bash() calls", () => {
 	it("are not shown twice once the cell has its result, whose calls list them", () => {
 		const cell = toolCellOf(call, 500, undefined, { callId: "call-1", name: "python", status: "running" });
 		assert.equal(cell.nested, undefined);
+	});
+});
+
+describe("a job result entry", () => {
+	const entry = (data: JsonObject): EntryRecord => ({
+		id: 7 as EntryId,
+		conversationId: 1 as ConversationId,
+		kind: JOB_RESULT_ENTRY,
+		data,
+	});
+
+	it("becomes a job row with its exit code and output", () => {
+		const data = { id: "job-1", status: "done", command: "ls", text: "", exitCode: 0, output: "a\nb" };
+		assert.deepEqual(transcriptRows([entry(data)], undefined), [
+			{ kind: "job", key: "7", id: "job-1", status: "done", command: "ls", exitCode: 0, output: "a\nb" },
+		]);
+	});
+
+	it("takes the output from the text of an entry written before entries carried it", () => {
+		const text = '<job_result id="job-1" status="done" exit="0">\n$ echo a\necho b\na\nb\n</job_result>';
+		const data = { id: "job-1", status: "done", command: "echo a\necho b", text };
+		assert.deepEqual(transcriptRows([entry(data)], undefined), [
+			{ kind: "job", key: "7", id: "job-1", status: "done", command: "echo a\necho b", output: "a\nb" },
+		]);
 	});
 });

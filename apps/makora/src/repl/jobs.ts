@@ -44,6 +44,9 @@ export type JobRecord = {
 /** The ways a job ends in this process. */
 type EndedState = Exclude<JobState, { kind: "running" } | { kind: "lost" }>;
 
+/** A job that ended, which is the only kind a conversation is told about. */
+export type EndedRecord = JobRecord & { readonly state: Exclude<JobState, { kind: "running" }> };
+
 /** What waiting on a job found. */
 export type JobWait = { readonly kind: "ended" | "running"; readonly record: JobRecord };
 
@@ -55,7 +58,7 @@ export type JobStore = {
 	/** Write `record` to the session's records. */
 	save(record: JobRecord): Promise<void>;
 	/** In one commit, write `record` and admit `text` into its conversation: a record says how a job ended only once told. */
-	tell(record: JobRecord, text: string): Promise<void>;
+	tell(record: EndedRecord, text: string): Promise<void>;
 	/** The records that say running. */
 	running(): Promise<JobRecord[]>;
 };
@@ -96,12 +99,28 @@ export class JobRunner {
 	readonly #notify: (message: string) => void;
 	readonly #jobs = new Map<string, LiveJob>();
 	// Ended background jobs to tell their conversations once a store is attached.
-	readonly #untold: JobRecord[] = [];
+	readonly #untold: EndedRecord[] = [];
+	readonly #listeners = new Set<() => void>();
 	#store: JobStore | undefined;
 
 	/** The jobs of a session; `notify` tells the user what cannot be recorded or delivered. */
 	constructor(notify: (message: string) => void) {
 		this.#notify = notify;
+	}
+
+	/** Call `listener` when a job starts, goes to the background, ends or is cancelled; returns the unsubscribe. */
+	onChange(listener: () => void): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
+	}
+
+	/** The background jobs of `conversationId` still running, oldest first. */
+	running(conversationId: ConversationId): JobRecord[] {
+		return this.list(conversationId).filter((record) => record.state.kind === "running");
+	}
+
+	#changed(): void {
+		for (const listener of this.#listeners) listener();
 	}
 
 	/** Keep records in `store` and tell conversations through it, from before the session's tasks resume. */
@@ -184,6 +203,7 @@ export class JobRunner {
 			)
 			.then((state) => this.#end(live, state));
 		this.#jobs.set(record.id, live);
+		this.#changed();
 		return record;
 	}
 
@@ -215,6 +235,7 @@ export class JobRunner {
 			return live.record;
 		}
 		live.background = true;
+		this.#changed();
 		await this.#save(live.record);
 		return live.record;
 	}
@@ -284,14 +305,16 @@ export class JobRunner {
 	}
 
 	async #end(live: LiveJob, state: EndedState): Promise<void> {
-		live.record = { ...live.record, state };
+		const ended: EndedRecord = { ...live.record, state };
+		live.record = ended;
+		this.#changed();
 		if (!live.background) return;
 		// A cell waiting on the job takes its result; otherwise the conversation hears of it.
-		if (live.waiters === 0 && !live.quiet) await this.#tell(live.record);
-		else await this.#save(live.record);
+		if (live.waiters === 0 && !live.quiet) await this.#tell(ended);
+		else await this.#save(ended);
 	}
 
-	async #tell(record: JobRecord): Promise<void> {
+	async #tell(record: EndedRecord): Promise<void> {
 		if (this.#store === undefined) {
 			this.#untold.push(record);
 			return;
@@ -347,7 +370,18 @@ async function raceTimeout(
 export function jobResultText(record: JobRecord): string {
 	const { state } = record;
 	const exit = state.kind === "done" ? ` exit="${state.result.exitCode}"` : "";
-	const lines = [`$ ${record.command}`];
+	const body = jobResultBody(record);
+	const lines = [`$ ${record.command}`, ...(body === "" ? [] : [body])];
+	return `<job_result id="${record.id}" status="${state.kind}"${exit}>\n${lines.join("\n")}\n</job_result>`;
+}
+
+/**
+ * What a `<job_result>` says after its command: why a job failed or was lost, its last lines of output, and the file
+ * with all of it; empty when there is none of that.
+ */
+export function jobResultBody(record: JobRecord): string {
+	const { state } = record;
+	const lines: string[] = [];
 	if (state.kind === "failed") lines.push(state.message);
 	if (state.kind === "lost") lines.push("makora stopped while the job ran; its command ended with it.");
 	const output = state.kind === "done" ? state.result : "output" in state ? state.output : undefined;
@@ -356,7 +390,7 @@ export function jobResultText(record: JobRecord): string {
 		if (tail !== "") lines.push(tail);
 		if (output.fullOutputPath !== undefined) lines.push(`Full output: ${output.fullOutputPath}`);
 	}
-	return `<job_result id="${record.id}" status="${state.kind}"${exit}>\n${lines.join("\n")}\n</job_result>`;
+	return lines.join("\n");
 }
 
 /** The tail of a job's output, as Durable's `bash` tool keeps it: its last lines within its size limit. */

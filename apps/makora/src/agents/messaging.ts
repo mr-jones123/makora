@@ -6,10 +6,10 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, InboxDoc, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import { obj, str, unknown } from "@earendil-works/pi-schema";
-import { type AgentSelf, AgentWake, MessageLogDoc, RatesDoc, WaitersDoc } from "./docs.ts";
+import { type AgentSelf, MessageLogDoc, RatesDoc } from "./docs.ts";
 import { admitInput, familyOf, identityOf, type Member, ROOT_NAME } from "./family.ts";
 import { AGENT_MESSAGE_ENTRY, type AgentMessageData, agentMessageText } from "./prompts.ts";
-import { lineUpWake } from "./wait.ts";
+import { wakeMessageWaiter } from "./wait.ts";
 
 /** A message longer than this, after trimming, is refused. */
 const MAX_MESSAGE_CHARS = 16_384;
@@ -120,10 +120,10 @@ async function deliver(
 	const relationship = INVERSE[target.relationship];
 	const message: AgentMessageData = { from, relationship, text };
 	await api.commit(async (tx) => {
-		const waiters = await tx.doc(WaitersDoc, target.conversationId);
 		const log = await tx.doc(MessageLogDoc);
-		const waiter = Object.values(waiters.waiters).find((each) => each.messages && !each.fired);
-		if (waiter === undefined) {
+		const woke = await wakeMessageWaiter(tx, target.conversationId, targetSelf, { kind: "message", ...message });
+		if (woke === "ending") throw new Error(`${target.name} is ending a wait; send again`);
+		if (woke === "none") {
 			await admitInput(
 				tx,
 				{ handle, self: targetSelf },
@@ -135,11 +135,6 @@ async function deliver(
 				},
 				"steer",
 			);
-		} else {
-			await lineUpWake(tx, waiter, targetSelf);
-			const result = await tx.signal(waiter.task, AgentWake, waiter.key, { kind: "message", ...message });
-			if (result !== "delivered") throw new Error(`${target.name} is ending a wait; send again`);
-			waiters.waiters[String(waiter.task)] = { ...waiter, fired: true };
 		}
 		log.messages.push({
 			from,

@@ -11,6 +11,7 @@ import {
 	defineExtension,
 	type EntryDraft,
 	Harness,
+	InboxDoc,
 	MemoryStorage,
 	type ModelRef,
 	type Report,
@@ -22,7 +23,8 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { type Agents, createAgents } from "./agents/extension.ts";
-import { admitInput, identityOf } from "./agents/family.ts";
+import { admitInput, type InputTarget, identityOf } from "./agents/family.ts";
+import { wakeMessageWaiter } from "./agents/wait.ts";
 import type { SetupPolicy, SetupRequest } from "./agents/worktree.ts";
 import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.ts";
 import { makoraExtension } from "./extension.ts";
@@ -41,8 +43,9 @@ import { openInBrowser } from "./open.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
-import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc } from "./repl/jobs.ts";
+import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
+import { isUserSteer, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
 import {
 	lockSession,
@@ -53,6 +56,7 @@ import {
 	updateSession,
 } from "./sessions.ts";
 import { nameSession, titleOf } from "./title.ts";
+import type { JobResultData } from "./transcript-rows.ts";
 
 /** How a busy root conversation takes user input: into the running turn, or queued behind it. */
 export type WhenBusy = "steer" | "followUp";
@@ -86,7 +90,8 @@ export interface MakoraSession {
 	/**
 	 * Submit user input (text, or text and images) to `conversation`; the session's first input becomes its title.
 	 * Returns the input's submission. A busy root takes it as `whenBusy` (default a follow-up, after the running turn).
-	 * A running subagent takes it as a steer. A finished one is woken by it: it queues
+	 * A running subagent takes it as a steer. A steer ends the conversation's waits on jobs and children: its cells' and
+	 * its `wait_agents`. A finished subagent is woken by the input: it queues
 	 * for a running slot, and its anchor submits the input once it has one and records the run, so this returns
 	 * undefined. A queued or removed one refuses it.
 	 */
@@ -171,6 +176,7 @@ async function open(
 	const gitWrites = new GitWrites();
 	// Before the try, so a failed open stops what its jobs started.
 	const jobs = new JobRunner(notify);
+	const steers = new UserSteers();
 	const briefs = sessionBriefs(app.paths.home);
 	let kernels: KernelManager;
 	let repl: Repl;
@@ -185,6 +191,7 @@ async function open(
 			defaultCwd: meta.cwd,
 			images: app.images,
 			jobs,
+			steers,
 			pointers: sessionPointers(app.paths.home, () => app.settings.memory.recall),
 		});
 		const registry = createRegistry();
@@ -339,7 +346,6 @@ async function open(
 				typeof input === "string"
 					? input
 					: input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-			let submission: Submission | undefined;
 			if (self === undefined) {
 				const recall = app.settings.memory.recall
 					? await recallEntry(app, briefs, conversation, text, submitContext).catch((error: unknown) => {
@@ -353,23 +359,15 @@ async function open(
 				// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
 				if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
 				if (recall !== undefined) await conversation.submit({ type: "write", entry: recall }, submitContext);
-				submission = await conversation.submit({ type: "input", content: input, whenBusy }, submitContext);
-			} else {
-				// A subagent's input is admitted through its anchor, so the run it starts is watched and recorded.
-				const id = await harness.commit(
-					(tx) =>
-						admitInput(
-							tx,
-							{ handle: conversation, self },
-							{ content: input, requestId: `user-input:${uuidv7()}`, from: "user" },
-							"followUp",
-						),
-					submitContext,
-				);
-				submission = id === undefined ? undefined : await harness.submission(id, submitContext);
-				if (id !== undefined && submission === undefined)
-					throw new Error(`The input to ${self.name} was not admitted`);
 			}
+			const submission = await admitUserInput(
+				harness,
+				steers,
+				{ handle: conversation, self },
+				input,
+				whenBusy,
+				submitContext,
+			);
 			if (current.title === undefined) {
 				const first = titleOf(text);
 				if (first !== undefined) current = update(current, { title: first, titleSource: "first-line" });
@@ -413,6 +411,39 @@ async function open(
 }
 
 /**
+ * Admit the user's `input` into `target` and return its submission; undefined for a finished subagent it wakes. A
+ * subagent's input is admitted through its anchor, so the run it starts is watched and recorded. An input queued as a
+ * steer ends the conversation's waits: its cells' host waits through `steers`, and its parked `wait_agents`.
+ */
+async function admitUserInput(
+	harness: Harness,
+	steers: UserSteers,
+	target: InputTarget,
+	input: UserInput,
+	whenBusy: WhenBusy,
+	context: Context,
+): Promise<Submission | undefined> {
+	const conversationId = target.handle.id;
+	const admitted = await harness.commit(async (tx) => {
+		const request = { content: input, requestId: `user-input:${uuidv7()}`, from: "user" } as const;
+		const id = await admitInput(tx, target, request, whenBusy);
+		const items = id === undefined ? [] : (await tx.doc(InboxDoc, conversationId)).items;
+		return { id, steer: items.some((item) => item.id === id && isUserSteer(item)) };
+	}, context);
+	if (admitted.steer) {
+		steers.arrived(conversationId);
+		// The wake cannot share the admission's commit: an admission and a signal each read the tables before they write,
+		// and a commit reads none after its first write. A wait that parks after the admission sees the input in the
+		// inbox; a crash before the wake leaves a parked wait to its children.
+		await harness.commit((tx) => wakeMessageWaiter(tx, conversationId, target.self, { kind: "steer" }), context);
+	}
+	if (admitted.id === undefined) return undefined;
+	const submission = await harness.submission(admitted.id, context);
+	if (submission === undefined) throw new Error("The input was not admitted");
+	return submission;
+}
+
+/**
  * The session's job records, in its `makora.jobs` document. A job that ended with no cell waiting reaches its
  * conversation in the commit that records it: the root's as a follow-up, a subagent's through its anchor, as a message
  * from its parent would. The record comes masked, like cell output.
@@ -427,7 +458,14 @@ function jobStore(harness: Harness): JobStore {
 			const conversation = await harness.conversation(record.conversationId, BACKGROUND_CONTEXT);
 			if (conversation === undefined) throw new Error(`its conversation ${record.conversationId} is gone`);
 			const self = await identityOf(harness, record.conversationId, BACKGROUND_CONTEXT);
-			const data = { id: record.id, command: record.command, status: record.state.kind, text };
+			const data: JobResultData = {
+				id: record.id,
+				command: record.command,
+				status: record.state.kind,
+				text,
+				...(record.state.kind === "done" ? { exitCode: record.state.result.exitCode } : {}),
+				output: jobResultBody(record),
+			};
 			await harness.commit(async (tx) => {
 				(await tx.doc(JobsDoc)).jobs[record.id] = record;
 				const input = {

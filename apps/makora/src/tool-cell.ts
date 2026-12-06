@@ -39,6 +39,8 @@ export interface ToolSummary {
 	readonly marker: string;
 	readonly tone: ToolTone;
 	readonly text: string;
+	/** How many characters at the start of `text` name the tool (`python · cell 3`), for a caller to color them. */
+	readonly head: number;
 }
 
 /** Spinner frames of a running call's marker. */
@@ -63,11 +65,8 @@ export function toolSummary(
 	const room = width - visibleWidth(marker) - 1 - visibleWidth(fixed.join(" · ")) - (preview ? 3 : 0);
 	const parts =
 		preview && room >= 2 ? [...head, truncateToWidth(preview, room, "…"), ...fixed.slice(head.length)] : fixed;
-	return {
-		marker,
-		tone,
-		text: truncateToWidth(parts.join(" · "), Math.max(0, width - visibleWidth(marker) - 1), "…"),
-	};
+	const text = truncateToWidth(parts.join(" · "), Math.max(0, width - visibleWidth(marker) - 1), "…");
+	return { marker, tone, text, head: Math.min(text.length, head.join(" · ").length) };
 }
 
 /** A one-line preview of a call's arguments: the command, the path, a cell's first line, or compact JSON. */

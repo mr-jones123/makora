@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
-import { AgentsDoc, MessageLogDoc, SlotsDoc } from "../src/agents/docs.ts";
+import { AgentsDoc, MessageLogDoc, SlotsDoc, WaitersDoc } from "../src/agents/docs.ts";
 import { AgentUnreachable, admitInput, identityOf } from "../src/agents/family.ts";
 import { AGENT_RESULT_ENTRY, type AgentResultData } from "../src/agents/prompts.ts";
 import type { AgentRecord } from "../src/agents/types.ts";
@@ -623,6 +623,45 @@ describe("subagents", () => {
 		}
 	});
 
+	it("wait_agents returns on a steer from the user, of the root or of a running child, which is read next", async () => {
+		const where = workspace();
+		const session = await open(where);
+		try {
+			await session.root.submit({ type: "input", content: "deep-team" }, context);
+			await parkedForMessages(session, session.root.id);
+			await session.submit(session.root, "news for main", context, "steer");
+			const heard = await until("the root's wait to return", async () =>
+				(await session.root.entries({}, 100, undefined, context)).items.some(
+					(entry) => entry.model?.[0]?.role === "toolResult" && entry.model[0].toolName === "wait_agents",
+				)
+					? lastResult(session.root, "wait_agents")
+					: undefined,
+			);
+			assert.equal(heard, "A message for you is queued; you will read it right after this call.");
+			assert.equal((await records(session, session.root.id)).keeper?.state.kind, "running", "woken before keeper");
+			await settled(session, session.root, ["keeper"]);
+			await session.root.waitForIdle(context);
+
+			await cell(session.root, 'await spawn("holder", "nest-hold", mode="review")');
+			const holder = (await records(session, session.root.id)).holder!;
+			await parkedForMessages(session, holder.conversationId);
+			const child = (await session.harness.conversation(holder.conversationId, context))!;
+			await session.submit(child, "news for holder", context);
+			const order = await until("the holder's wait to return and the steer to follow it", async () => {
+				const page = await child.entries({ order: "ascending" }, 200, undefined, context);
+				const texts = page.items.flatMap((entry) => {
+					const message = entry.model?.[0];
+					if (message?.role === "toolResult" && message.toolName === "wait_agents") return [messageText(message)];
+					return message?.role === "user" && messageText(message) === "news for holder" ? ["steer"] : [];
+				});
+				return texts.length === 2 ? texts : undefined;
+			});
+			assert.deepEqual(order, ["A message for you is queued; you will read it right after this call.", "steer"]);
+		} finally {
+			await session.close();
+		}
+	});
+
 	it("stop a child past its minutes or its usd with that reason, refuse a spawn at depth 3, and queue a fifth child", async () => {
 		const where = workspace();
 		const session = await open(where);
@@ -987,6 +1026,14 @@ describe("subagents waiting on their own children", () => {
 		}
 	});
 });
+
+/** Wait until a `wait_agents` call of conversation `id` is parked waiting for messages. */
+function parkedForMessages(session: MakoraSession, id: ConversationId) {
+	return until("a parked wait_agents", async () => {
+		const waiters = (await session.harness.snapshot(WaitersDoc, id, context))?.waiters ?? {};
+		return Object.values(waiters).some((waiter) => waiter.messages && !waiter.fired) ? true : undefined;
+	});
+}
 
 /** The session's running slots. */
 async function slots(session: MakoraSession) {

@@ -46,10 +46,19 @@ export interface RestoreRequest {
 	readonly manifest: SnapshotManifest;
 }
 
-/** The host's answer to a kernel's `host_request`. */
+/**
+ * The host's answer to a kernel's `host_request`. An error's `reason` says which exception the cell raises: `failed`
+ * a `HostError`, `steered` a `MessageWaiting`, for a wait a message from the user ended.
+ */
 export type HostReply =
 	| { readonly type: "host_reply"; readonly requestId: RequestId; readonly ok: true; readonly value: unknown }
-	| { readonly type: "host_reply"; readonly requestId: RequestId; readonly ok: false; readonly error: string };
+	| {
+			readonly type: "host_reply";
+			readonly requestId: RequestId;
+			readonly ok: false;
+			readonly reason: "failed" | "steered";
+			readonly error: string;
+	  };
 
 /** Messages the kernel writes to makora. */
 export type KernelMessage =

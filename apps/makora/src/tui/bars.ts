@@ -4,6 +4,7 @@ import { describeExit } from "../kernel/kernel.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
 import type { AccountLabel } from "./account-label.ts";
 import { keyName } from "./keybindings.ts";
+import type { FeedState } from "./session-feed.ts";
 import { theme } from "./theme.ts";
 
 /** A component of one row computed at each render from `line(width)`. */
@@ -61,13 +62,27 @@ export interface Dock {
 	readonly running: number;
 	readonly waiting: number;
 	readonly worktrees: number;
+	/** Background jobs of the shown conversation still running. */
+	readonly jobs: number;
 	/** Context and compaction state, such as `auto-compact on` or `compacting`. */
 	readonly context: string;
 	/** The active conversation's Python kernel; shown once one started. */
 	readonly kernel?: KernelStatus;
 }
 
-/** `◆ N running · ◌ N waiting · N worktrees · <kernel> · <context>`. */
+/** The dock's data from the shown conversation's state (none before a session is open) and the session's worktrees. */
+export function dockOf(state: FeedState | undefined, worktrees: number): Dock {
+	if (state === undefined) return { running: 0, waiting: 0, worktrees, jobs: 0, context: contextOf(undefined) };
+	const { running, waiting, jobs, kernel, live } = state;
+	return { running, waiting, worktrees, jobs: jobs.length, context: contextOf(live), kernel };
+}
+
+function contextOf(live: FeedState["live"]): string {
+	if (live?.compactions?.length) return "compacting";
+	return live?.compactionFailure ? "compaction failed" : "auto-compact on";
+}
+
+/** `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>`. */
 export function dockLine(dock: Dock): string {
 	const running = `◆ ${dock.running} running`;
 	const kernel = dock.kernel === undefined ? undefined : kernelLabel(dock.kernel);
@@ -75,6 +90,7 @@ export function dockLine(dock: Dock): string {
 		dock.running > 0 ? theme.success(running) : theme.muted(running),
 		theme.muted(`◌ ${dock.waiting} waiting`),
 		theme.muted(`${dock.worktrees} worktrees`),
+		...(dock.jobs > 0 ? [theme.shell(`${dock.jobs} ${dock.jobs === 1 ? "job" : "jobs"}`)] : []),
 		...(kernel === undefined ? [] : [dock.kernel?.state === "dead" ? theme.warning(kernel) : theme.muted(kernel)]),
 		theme.muted(dock.context),
 	].join(theme.dim(" · "));

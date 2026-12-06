@@ -35,13 +35,14 @@ import { type AccountLabel, accountLabel } from "./account-label.ts";
 import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, stopRow } from "./agent-actions.ts";
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
 import { type Attachment, Attachments, attachmentLine, composeInput } from "./attachments.ts";
-import { dockLine, hintLine, Line, rule, statusLine, topBar } from "./bars.ts";
+import { dockLine, dockOf, hintLine, Line, rule, statusLine, topBar } from "./bars.ts";
 import { readPaste, spacedPaths, systemClipboard } from "./clipboard.ts";
 import { type CommandHost, pickSession, runCommand, slashCommands } from "./commands.ts";
 import { type AgentKind, type DashboardRow, dashboardRows, whereOf } from "./dashboard.ts";
 import { Dialogs } from "./dialogs.ts";
 import type { SinceTab } from "./diff-state.ts";
 import { DiffView } from "./diff-view.ts";
+import { feedJobs, JobsPanel } from "./jobs-panel.ts";
 import {
 	installKeybindings,
 	keyName,
@@ -87,7 +88,7 @@ type KeyAction = (tui: MakoraTui) => boolean;
 const APP_KEYS: readonly (readonly [MakoraKeybinding, KeyAction])[] = [
 	["app.back", (tui) => tui.backToMain()],
 	["app.interrupt", (tui) => tui.interrupt()],
-	["app.message.steer", (tui) => tui.steer()],
+	["app.message.followUp", (tui) => tui.followUp()],
 	["app.exit", (tui) => tui.exitIfEmpty()],
 	["app.cancel", (tui) => tui.cancel()],
 	["app.tools.expand", (tui) => tui.dispatch({ type: "toggleExpanded" })],
@@ -155,7 +156,7 @@ class MakoraTui implements CommandHost {
 		this.dialogs = new Dialogs(this.#tui);
 		this.#editor = new RoundedEditor(this.#tui, editorTheme, { paddingX: 1 });
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), options.cwd));
-		this.#editor.onSubmit = (text) => this.#submitted(text, "followUp");
+		this.#editor.onSubmit = (text) => this.#submitted(text, "steer");
 		this.#transcript = new TranscriptView(() => ({
 			rows: this.#feed?.state.rows ?? [],
 			hasEarlier: this.#feed?.state.hasEarlier ?? false,
@@ -187,6 +188,12 @@ class MakoraTui implements CommandHost {
 				note: () => hiddenSkillsNote(this.#skills),
 			}),
 			this.#splashEntry({ kind: "compact" }),
+			new JobsPanel(
+				feedJobs(
+					() => this.#feed,
+					() => this.#frame,
+				),
+			),
 			rule(),
 			new Line(() => this.#dock()),
 			new Line((width) => this.#status(width)),
@@ -351,16 +358,16 @@ class MakoraTui implements CommandHost {
 		return answer;
 	}
 
-	async submit(input: UserInput, whenBusy: WhenBusy = "followUp"): Promise<void> {
+	async submit(input: UserInput, whenBusy: WhenBusy = "steer"): Promise<void> {
 		this.#scroll.scrollToEnd();
 		const feed = this.feed();
 		await feed.session.submit(feed.conversation, input, BACKGROUND_CONTEXT, whenBusy);
 	}
 
-	/** Send the editor's text into the running turn; with no turn running the key goes on to the editor. */
-	steer(): boolean {
+	/** Queue the editor's text until the running turn ends; with no turn running the key goes on to the editor. */
+	followUp(): boolean {
 		if (this.#editor.capturesViewportInput || !this.#feed?.state.busy) return false;
-		this.#submitted(this.#editor.getText(), "steer");
+		this.#submitted(this.#editor.getText(), "followUp");
 		return true;
 	}
 
@@ -638,9 +645,7 @@ class MakoraTui implements CommandHost {
 	#tick(): void {
 		this.#frame++;
 		const state = this.#feed?.state;
-		const animating =
-			state?.busy === true || state?.rows.some((row) => row.kind === "tool" && row.cell.status.kind === "running");
-		if (animating || this.#frame % 8 === 0) {
+		if (state?.animating === true || this.#frame % 8 === 0) {
 			this.#refreshAccount();
 			this.#tui.requestRender();
 		}
@@ -900,20 +905,7 @@ class MakoraTui implements CommandHost {
 	}
 
 	#dock(): string {
-		const state = this.#feed?.state;
-		const live = state?.live;
-		const context = live?.compactions?.length
-			? "compacting"
-			: live?.compactionFailure
-				? "compaction failed"
-				: "auto-compact on";
-		return dockLine({
-			running: state?.running ?? 0,
-			waiting: state?.waiting ?? 0,
-			worktrees: this.#worktrees,
-			context,
-			...(state?.kernel === undefined ? {} : { kernel: state.kernel }),
-		});
+		return dockLine(dockOf(this.#feed?.state, this.#worktrees));
 	}
 
 	#status(width: number): string {

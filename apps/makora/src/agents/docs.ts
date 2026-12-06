@@ -10,7 +10,7 @@ import {
 	type TaskId,
 	type UserInput,
 } from "@earendil-works/pi-durable";
-import { lit, obj, oneOf, str, union } from "@earendil-works/pi-schema";
+import { lit, obj, oneOf, type Static, str, union } from "@earendil-works/pi-schema";
 import type { AgentMessageLog, AgentsDocument, StopReason, Verdict } from "./types.ts";
 
 /**
@@ -143,20 +143,25 @@ export const RatesDoc = defineDoc<{ readonly buckets: Readonly<Record<string, Ra
 /** How the sender of a message relates to its receiver. */
 export type Relationship = "parent" | "sibling" | "child";
 
-/** Wakes a parked wait: a child it waits for finished, or a message arrived for its conversation. */
-export const AgentWake = defineSignal({
-	name: "makora.agent-wake",
-	version: 1,
-	schema: union([
-		obj({ kind: lit("finished"), name: str() }),
-		obj({
-			kind: lit("message"),
-			from: str(),
-			relationship: oneOf(["parent", "sibling", "child"] as const),
-			text: str(),
-		}),
-	]),
-});
+const AGENT_WAKE = union([
+	obj({ kind: lit("finished"), name: str() }),
+	obj({
+		kind: lit("message"),
+		from: str(),
+		relationship: oneOf(["parent", "sibling", "child"] as const),
+		text: str(),
+	}),
+	obj({ kind: lit("steer") }),
+]);
+
+/** Why a parked wait was woken: a child it waits for finished, an agent's message, or a steer from the user. */
+export type AgentWakeValue = Static<typeof AGENT_WAKE>;
+
+/**
+ * Wakes a parked wait: a child it waits for finished, a message arrived for its conversation, or the user's steer is
+ * queued in its inbox.
+ */
+export const AgentWake = defineSignal({ name: "makora.agent-wake", version: 1, schema: AGENT_WAKE });
 
 const STOP_REASONS = ["user", "cost", "time", "error", "parent"] as const satisfies readonly StopReason[];
 
