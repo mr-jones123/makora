@@ -279,6 +279,29 @@ describe("background jobs", () => {
 		assert.deepEqual([fake.saved, fake.told], [[], []]);
 	});
 
+	it("announces each change of its jobs and lists a conversation's running background jobs", async () => {
+		const runner = new JobRunner(() => {});
+		runner.attach(fakeStore().store);
+		let changes = 0;
+		const stop = runner.onChange(() => changes++);
+		const job = runner.start(1 as ConversationId, "sleep 0.3", tmpdir(), undefined);
+		assert.equal(changes, 1);
+		assert.deepEqual(runner.running(1 as ConversationId), []);
+		await runner.detach(job.id);
+		assert.equal(changes, 2);
+		assert.deepEqual(
+			runner.running(1 as ConversationId).map((record) => record.id),
+			[job.id],
+		);
+		assert.deepEqual(runner.running(2 as ConversationId), []);
+		await runner.wait(job.id, undefined, undefined);
+		assert.equal(changes, 3);
+		assert.deepEqual(runner.running(1 as ConversationId), []);
+		stop();
+		runner.start(1 as ConversationId, "true", tmpdir(), undefined);
+		assert.equal(changes, 3);
+	});
+
 	it("tells the user when a record cannot be saved, and the job still ends", async () => {
 		const notes: string[] = [];
 		const runner = new JobRunner((note) => notes.push(note));

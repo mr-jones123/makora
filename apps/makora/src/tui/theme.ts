@@ -22,6 +22,10 @@ export const theme = {
 	/** The dharma wheel's gold on the splash. */
 	brass: rgb("#c9b77e"),
 	border: rgb("#3b4261"),
+	/** Python cells. */
+	python: rgb("#bb9af7"),
+	/** Shell commands: bash calls and background jobs. */
+	shell: rgb("#73daca"),
 	bold: (text: string) => `\x1b[1m${text}\x1b[22m`,
 	italic: (text: string) => `\x1b[3m${text}\x1b[23m`,
 	/** The selected row's band in lists. */
@@ -33,7 +37,7 @@ export const markdownTheme: MarkdownTheme = {
 	heading: (text) => theme.bold(theme.accent(text)),
 	link: theme.accent,
 	linkUrl: theme.dim,
-	code: rgb("#bb9af7"),
+	code: theme.python,
 	codeBlock: theme.text,
 	codeBlockBorder: theme.border,
 	quote: theme.muted,

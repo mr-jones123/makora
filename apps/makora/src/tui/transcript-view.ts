@@ -1,6 +1,7 @@
 // The transcript component: draws the feed's rows, with one fixed summary line per tool call unless cells are expanded.
 import { type Component, Markdown, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { type ToolCell, type ToolTone, toolSummary } from "../tool-cell.ts";
+import { type ToolCell, type ToolSummary, type ToolTone, toolSummary } from "../tool-cell.ts";
+import type { JobRow } from "../transcript-rows.ts";
 import type { FeedRow } from "./session-feed.ts";
 import { markdownTheme, type Paint, theme } from "./theme.ts";
 
@@ -21,6 +22,14 @@ const TONES: Readonly<Record<ToolTone, Paint>> = {
 	running: theme.accent,
 	pending: theme.muted,
 };
+
+const TOOL_COLORS: Readonly<Record<string, Paint>> = { python: theme.python, bash: theme.shell };
+
+/** A summary's text with the tool's name in its color and the rest in `rest`. */
+function summaryText(name: string, summary: ToolSummary, rest: Paint): string {
+	const head = TOOL_COLORS[name] ?? rest;
+	return `${head(summary.text.slice(0, summary.head))}${rest(summary.text.slice(summary.head))}`;
+}
 
 /** Renders the rows of a `TranscriptSource`; Markdown components are kept per row so streaming re-renders little. */
 export class TranscriptView implements Component {
@@ -63,14 +72,11 @@ export class TranscriptView implements Component {
 				}
 				case "thinking":
 					if (expanded) lines.push(...prefixed(theme.dim("∴ "), "  ", row.text, width, theme.muted));
-					else {
-						const first = row.text.trim().split("\n")[0] ?? "";
-						lines.push(theme.muted(truncateToWidth(`∴ thinking · ${first}`, width, "…")));
-					}
+					else lines.push(...collapsedThinking(row.text, width));
 					break;
 				case "tool": {
 					const summary = toolSummary(row.cell, width, now, frame);
-					lines.push(`${TONES[summary.tone](summary.marker)} ${theme.text(summary.text)}`);
+					lines.push(`${TONES[summary.tone](summary.marker)} ${summaryText(row.cell.name, summary, theme.text)}`);
 					if (expanded) lines.push(...expandedCell(row.cell, width, now, frame));
 					break;
 				}
@@ -82,6 +88,9 @@ export class TranscriptView implements Component {
 					if (shown.length < text.length) lines.push(theme.dim(`  … ${text.length - shown.length} more lines`));
 					break;
 				}
+				case "job":
+					lines.push(...jobLines(row, width, expanded));
+					break;
 				case "notice":
 					lines.push(...warningBox(row.message, width));
 					break;
@@ -109,6 +118,41 @@ export class TranscriptView implements Component {
 
 /** Lines of an agent's result or message shown before the transcript is expanded. */
 const AGENT_LINES = 6;
+
+const THINKING_LINES = 3;
+
+/** `∴ thinking · <text>` with whitespace runs as one space, wrapped to at most three lines, the last cut with `…`. */
+function collapsedThinking(text: string, width: number): string[] {
+	const wrapped = wrapTextWithAnsi(`∴ thinking · ${text.trim().replace(/\s+/g, " ")}`, Math.max(1, width));
+	const shown = wrapped.slice(0, THINKING_LINES);
+	if (wrapped.length > THINKING_LINES) {
+		shown[THINKING_LINES - 1] = truncateToWidth(`${shown[THINKING_LINES - 1]} ${wrapped[THINKING_LINES]}`, width, "…");
+	}
+	return shown.map((line) => theme.muted(line));
+}
+
+const JOB_STATUS: Readonly<Record<JobRow["status"], Paint>> = {
+	done: theme.success,
+	failed: theme.error,
+	lost: theme.error,
+	cancelled: theme.warning,
+};
+
+/**
+ * A finished job: `↩ job <id> · <status>[ · exit N]` on one line; expanded, its command and the output tail too.
+ */
+function jobLines(row: JobRow, width: number, expanded: boolean): string[] {
+	const failed = row.exitCode !== undefined && row.exitCode !== 0;
+	const status = (failed ? theme.error : JOB_STATUS[row.status])(
+		`${row.status}${row.exitCode === undefined ? "" : ` · exit ${row.exitCode}`}`,
+	);
+	const header = truncateToWidth(`${theme.shell(`↩ job ${row.id}`)}${theme.dim(" · ")}${status}`, width, "…");
+	if (!expanded) return [header];
+	const lines = [header, ...prefixed("  $ ", "    ", row.command, width, theme.muted)];
+	const output = row.output.replace(/\s+$/, "");
+	if (output !== "") lines.push(...prefixed("  ", "  ", output, width, theme.muted));
+	return lines;
+}
 
 function prefixed(first: string, rest: string, text: string, width: number, paint: Paint): string[] {
 	const inner = Math.max(1, width - visibleWidth(first));
@@ -148,7 +192,7 @@ function expandedCell(cell: ToolCell, width: number, now: number, frame: number)
 	const lines = source
 		.split("\n")
 		.flatMap((line) => wrapTextWithAnsi(line, Math.max(1, width - 4)))
-		.map((line) => `  ${theme.dim("│")} ${theme.muted(line)}`);
+		.map((line) => `  ${(cell.name === "python" ? theme.python : theme.dim)("│")} ${theme.muted(line)}`);
 	const tail = (output ?? "").replace(/\s+$/, "").split("\n");
 	if (tail.length > 0 && tail[0] !== "") {
 		const shown = tail.slice(-OUTPUT_TAIL_LINES);
@@ -157,7 +201,9 @@ function expandedCell(cell: ToolCell, width: number, now: number, frame: number)
 	}
 	for (const nested of cell.nested ?? []) {
 		const summary = toolSummary(nested, Math.max(1, width - 4), now, frame);
-		lines.push(`  ${theme.dim("↳")} ${TONES[summary.tone](summary.marker)} ${theme.muted(summary.text)}`);
+		lines.push(
+			`  ${theme.dim("↳")} ${TONES[summary.tone](summary.marker)} ${summaryText(nested.name, summary, theme.muted)}`,
+		);
 	}
 	return lines;
 }

@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import type { JobRow } from "../src/transcript-rows.ts";
+import type { FeedRow } from "../src/tui/session-feed.ts";
+import { theme } from "../src/tui/theme.ts";
+import { TranscriptView } from "../src/tui/transcript-view.ts";
+
+const render = (rows: readonly FeedRow[], width = 40, expanded = false) =>
+	new TranscriptView(() => ({ rows, hasEarlier: false, expanded, frame: 0 })).render(width);
+const plain = (rows: readonly FeedRow[], width = 40, expanded = false) =>
+	render(rows, width, expanded).map((line) => stripTerminalSequences(line));
+
+describe("a collapsed thinking row", () => {
+	it("wraps the whole thought with whitespace collapsed, at most three lines, the last cut with an ellipsis", () => {
+		const text =
+			"one two three four five six seven eight nine ten\n\n eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty";
+		const lines = plain([{ kind: "thinking", key: "t", text }], 30);
+		assert.equal(lines.length, 3);
+		assert.ok(lines[0]?.startsWith("∴ thinking · one two"));
+		assert.ok(lines[2]?.endsWith("…"));
+		assert.ok(!lines.join(" ").includes("  "));
+	});
+
+	it("takes fewer lines when the thought is short", () => {
+		assert.deepEqual(plain([{ kind: "thinking", key: "t", text: "short" }]), ["∴ thinking · short"]);
+	});
+});
+
+describe("tool rows", () => {
+	it("color a python cell's name in the python color and a bash call's in the shell color", () => {
+		const python = render([
+			{
+				kind: "tool",
+				key: "p",
+				cell: { callId: "p", name: "python", args: { code: "x = 1" }, cell: 2, status: { kind: "pending" } },
+			},
+		])[0];
+		const bash = render([
+			{
+				kind: "tool",
+				key: "b",
+				cell: { callId: "b", name: "bash", args: { command: "ls" }, status: { kind: "pending" } },
+			},
+		])[0];
+		assert.ok(python?.includes(theme.python("python · cell 2")));
+		assert.ok(bash?.includes(theme.shell("bash")));
+	});
+});
+
+describe("a job row", () => {
+	const row: JobRow = {
+		kind: "job",
+		key: "j",
+		id: "job-4f1247c2",
+		status: "done",
+		command: "npm test",
+		exitCode: 0,
+		output: "ok 1\nok 2",
+	};
+
+	it("is one line by default", () => {
+		assert.deepEqual(plain([row]), ["↩ job job-4f1247c2 · done · exit 0"]);
+	});
+
+	it("shows its command and output when expanded", () => {
+		assert.deepEqual(plain([row], 40, true), [
+			"↩ job job-4f1247c2 · done · exit 0",
+			"  $ npm test",
+			"  ok 1",
+			"  ok 2",
+		]);
+	});
+
+	it("colors a non-zero exit as an error", () => {
+		assert.ok(render([{ ...row, exitCode: 143 }])[0]?.includes(theme.error("done · exit 143")));
+	});
+});

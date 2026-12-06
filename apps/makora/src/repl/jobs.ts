@@ -97,11 +97,27 @@ export class JobRunner {
 	readonly #jobs = new Map<string, LiveJob>();
 	// Ended background jobs to tell their conversations once a store is attached.
 	readonly #untold: JobRecord[] = [];
+	readonly #listeners = new Set<() => void>();
 	#store: JobStore | undefined;
 
 	/** The jobs of a session; `notify` tells the user what cannot be recorded or delivered. */
 	constructor(notify: (message: string) => void) {
 		this.#notify = notify;
+	}
+
+	/** Call `listener` when a job starts, goes to the background, ends or is cancelled; returns the unsubscribe. */
+	onChange(listener: () => void): () => void {
+		this.#listeners.add(listener);
+		return () => this.#listeners.delete(listener);
+	}
+
+	/** The background jobs of `conversationId` still running, oldest first. */
+	running(conversationId: ConversationId): JobRecord[] {
+		return this.list(conversationId).filter((record) => record.state.kind === "running");
+	}
+
+	#changed(): void {
+		for (const listener of this.#listeners) listener();
 	}
 
 	/** Keep records in `store` and tell conversations through it, from before the session's tasks resume. */
@@ -184,6 +200,7 @@ export class JobRunner {
 			)
 			.then((state) => this.#end(live, state));
 		this.#jobs.set(record.id, live);
+		this.#changed();
 		return record;
 	}
 
@@ -215,6 +232,7 @@ export class JobRunner {
 			return live.record;
 		}
 		live.background = true;
+		this.#changed();
 		await this.#save(live.record);
 		return live.record;
 	}
@@ -285,6 +303,7 @@ export class JobRunner {
 
 	async #end(live: LiveJob, state: EndedState): Promise<void> {
 		live.record = { ...live.record, state };
+		this.#changed();
 		if (!live.background) return;
 		// A cell waiting on the job takes its result; otherwise the conversation hears of it.
 		if (live.waiters === 0 && !live.quiet) await this.#tell(live.record);
@@ -350,13 +369,21 @@ export function jobResultText(record: JobRecord): string {
 	const lines = [`$ ${record.command}`];
 	if (state.kind === "failed") lines.push(state.message);
 	if (state.kind === "lost") lines.push("makora stopped while the job ran; its command ended with it.");
-	const output = state.kind === "done" ? state.result : "output" in state ? state.output : undefined;
-	if (output !== undefined) {
-		const tail = output.output.trimEnd().split("\n").slice(-RESULT_LINES).join("\n");
-		if (tail !== "") lines.push(tail);
-		if (output.fullOutputPath !== undefined) lines.push(`Full output: ${output.fullOutputPath}`);
-	}
+	const tail = jobOutputTail(record);
+	if (tail !== "") lines.push(tail);
+	const output = outputOf(state);
+	if (output?.fullOutputPath !== undefined) lines.push(`Full output: ${output.fullOutputPath}`);
 	return `<job_result id="${record.id}" status="${state.kind}"${exit}>\n${lines.join("\n")}\n</job_result>`;
+}
+
+/** The last lines of output an ended job's `<job_result>` carries; empty when it has none. */
+export function jobOutputTail(record: JobRecord): string {
+	const output = outputOf(record.state);
+	return output === undefined ? "" : output.output.trimEnd().split("\n").slice(-RESULT_LINES).join("\n");
+}
+
+function outputOf(state: JobState): JobOutput | undefined {
+	return state.kind === "done" ? state.result : "output" in state ? state.output : undefined;
 }
 
 /** The tail of a job's output, as Durable's `bash` tool keeps it: its last lines within its size limit. */

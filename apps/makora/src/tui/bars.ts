@@ -61,13 +61,15 @@ export interface Dock {
 	readonly running: number;
 	readonly waiting: number;
 	readonly worktrees: number;
+	/** Background jobs of the shown conversation still running. */
+	readonly jobs: number;
 	/** Context and compaction state, such as `auto-compact on` or `compacting`. */
 	readonly context: string;
 	/** The active conversation's Python kernel; shown once one started. */
 	readonly kernel?: KernelStatus;
 }
 
-/** `◆ N running · ◌ N waiting · N worktrees · <kernel> · <context>`. */
+/** `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>`. */
 export function dockLine(dock: Dock): string {
 	const running = `◆ ${dock.running} running`;
 	const kernel = dock.kernel === undefined ? undefined : kernelLabel(dock.kernel);
@@ -75,6 +77,7 @@ export function dockLine(dock: Dock): string {
 		dock.running > 0 ? theme.success(running) : theme.muted(running),
 		theme.muted(`◌ ${dock.waiting} waiting`),
 		theme.muted(`${dock.worktrees} worktrees`),
+		...(dock.jobs > 0 ? [theme.shell(`${dock.jobs} ${dock.jobs === 1 ? "job" : "jobs"}`)] : []),
 		...(kernel === undefined ? [] : [dock.kernel?.state === "dead" ? theme.warning(kernel) : theme.muted(kernel)]),
 		theme.muted(dock.context),
 	].join(theme.dim(" · "));

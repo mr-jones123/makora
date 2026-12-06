@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { type StatusRow, statusLine, topBar } from "../src/tui/bars.ts";
+import { dockLine, type StatusRow, statusLine, topBar } from "../src/tui/bars.ts";
 import { installKeybindings, pressedBindings } from "../src/tui/keybindings.ts";
 
 const row: StatusRow = {
@@ -58,5 +58,21 @@ describe("the top bar", () => {
 	it("names makora's version next to its name", () => {
 		const bar = { version: "0.8.0", viewing: undefined, title: undefined, cwd: "~/repo", costUsd: 0, elapsedMs: 0 };
 		assert.match(stripTerminalSequences(topBar(bar, 100)), /^makora 0\.8\.0 · ~\/repo /);
+	});
+});
+
+describe("the dock", () => {
+	const dock = { running: 0, waiting: 0, worktrees: 0, context: "auto-compact on" };
+
+	it("counts the shown conversation's running jobs", () => {
+		assert.equal(
+			stripTerminalSequences(dockLine({ ...dock, jobs: 2 })),
+			"◆ 0 running · ◌ 0 waiting · 0 worktrees · 2 jobs · auto-compact on",
+		);
+		assert.match(stripTerminalSequences(dockLine({ ...dock, jobs: 1 })), / 1 job · /);
+	});
+
+	it("leaves the jobs out when none run", () => {
+		assert.doesNotMatch(stripTerminalSequences(dockLine({ ...dock, jobs: 0 })), /job/);
 	});
 });

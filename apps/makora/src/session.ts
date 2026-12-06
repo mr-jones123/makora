@@ -43,7 +43,7 @@ import { openInBrowser } from "./open.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
-import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc } from "./repl/jobs.ts";
+import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobOutputTail } from "./repl/jobs.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
 import { isUserSteer, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
@@ -56,6 +56,7 @@ import {
 	updateSession,
 } from "./sessions.ts";
 import { nameSession, titleOf } from "./title.ts";
+import type { JobResultData } from "./transcript-rows.ts";
 
 /** How a busy root conversation takes user input: into the running turn, or queued behind it. */
 export type WhenBusy = "steer" | "followUp";
@@ -457,7 +458,14 @@ function jobStore(harness: Harness): JobStore {
 			const conversation = await harness.conversation(record.conversationId, BACKGROUND_CONTEXT);
 			if (conversation === undefined) throw new Error(`its conversation ${record.conversationId} is gone`);
 			const self = await identityOf(harness, record.conversationId, BACKGROUND_CONTEXT);
-			const data = { id: record.id, command: record.command, status: record.state.kind, text };
+			const data: JobResultData = {
+				id: record.id,
+				command: record.command,
+				status: record.state.kind,
+				text,
+				...(record.state.kind === "done" ? { exitCode: record.state.result.exitCode } : {}),
+				output: jobOutputTail(record),
+			};
 			await harness.commit(async (tx) => {
 				(await tx.doc(JobsDoc)).jobs[record.id] = record;
 				const input = {

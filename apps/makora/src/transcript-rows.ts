@@ -24,8 +24,33 @@ export type TranscriptRow =
 	| { readonly kind: "tool"; readonly key: string; readonly cell: ToolCell }
 	/** A subagent's result or a message from another agent: a title line and its text. */
 	| { readonly kind: "agent"; readonly key: string; readonly title: string; readonly text: string }
+	| JobRow
 	/** Run failures, retries, compaction and restore notices. */
 	| { readonly kind: "notice"; readonly key: string; readonly message: string };
+
+/** A background job that ended with no cell waiting: its id, how it ended, its command and its output tail. */
+export interface JobRow {
+	readonly kind: "job";
+	readonly key: string;
+	readonly id: string;
+	readonly status: JobStatus;
+	readonly command: string;
+	readonly exitCode?: number;
+	readonly output: string;
+}
+
+/** How a background job ended. */
+export type JobStatus = "done" | "failed" | "cancelled" | "lost";
+
+/** A job result entry's data: `exitCode` and `output` were added later, so older entries carry only `text`. */
+export type JobResultData = {
+	readonly id: string;
+	readonly status: JobStatus;
+	readonly command: string;
+	readonly text: string;
+	readonly exitCode?: number;
+	readonly output?: string;
+};
 
 /**
  * The rows of `entries` (in ID order) followed by the rows of the live generation and run state. `after` adds a
@@ -200,8 +225,7 @@ function entryRows(
 		}
 		case JOB_RESULT_ENTRY: {
 			// Written by the session when a background job ends with no cell waiting on it.
-			const data = entry.data as { readonly id: string; readonly status: string; readonly text: string };
-			return [{ kind: "agent", key, title: `job ${data.id} · ${data.status}`, text: data.text }];
+			return [jobRow(key, entry.data as JobResultData)];
 		}
 		case "makora.notice": {
 			// Written by the anchor: how a child's worktree setup went, or that its command is not approved.
@@ -215,6 +239,19 @@ function entryRows(
 		default:
 			return [];
 	}
+}
+
+function jobRow(key: string, data: JobResultData): JobRow {
+	const { id, status, command } = data;
+	const output = data.output ?? outputOfText(data.text, command);
+	return { kind: "job", key, id, status, command, ...(data.exitCode === undefined ? {} : { exitCode: data.exitCode }), output };
+}
+
+/** The output in a `<job_result>` text: what follows its opening tag and `$ command` lines, without the closing tag. */
+function outputOfText(text: string, command: string): string {
+	const lines = text.split("\n").slice(1 + command.split("\n").length);
+	if (lines.at(-1) === "</job_result>") lines.pop();
+	return lines.join("\n");
 }
 
 function assistantRows(
