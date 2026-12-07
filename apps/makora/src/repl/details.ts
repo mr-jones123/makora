@@ -41,6 +41,8 @@ export type PythonDetails = {
 	readonly jobs?: string[];
 	/** Set when the kernel interrupted the cell: its timeout passed or its run was aborted. */
 	readonly interrupted?: true;
+	/** Set when the cell outlived its detach delay: it runs on, and its end arrives as a `<cell_done>` input. */
+	readonly detached?: true;
 	/**
 	 * While the cell runs: its `bash()` calls, which run as jobs rather than nested Durable calls, so the transcript
 	 * shows them beside the nested calls. The result's `calls` replace them.

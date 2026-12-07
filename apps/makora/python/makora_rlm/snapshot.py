@@ -14,7 +14,7 @@ from typing import Any
 
 import dill
 
-from makora_rlm.protocol import DroppedVar, RestoreFailure, SnapshotManifest, SnapshotVar
+from makora_rlm.protocol import DroppedVar, MergePlan, RestoreFailure, SnapshotManifest, SnapshotVar
 
 
 class ImportLog:
@@ -78,6 +78,14 @@ _MISSING = object()
 # variable is treated as sharing nothing further.
 _WALK_LIMIT = 2_000_000
 
+_IMMUTABLE_LEAVES = (str, bytes, int, float, complex, bool, type(None), range)
+
+
+def _shares_nothing(obj: Any) -> bool:
+    """Whether two names reaching `obj` share nothing a change to one could reach through the other: classes and
+    modules, and values Python reuses between equal ones (strings, numbers), which would group unrelated variables."""
+    return isinstance(obj, (type, types.ModuleType, *_IMMUTABLE_LEAVES))
+
 
 def _groups(values: dict[str, Any], namespace: dict[str, Any]) -> list[list[str]]:
     """Partition variable names so names reaching a common mutable object share a group (`a = b = []` is one group)."""
@@ -99,7 +107,7 @@ def _groups(values: dict[str, Any], namespace: dict[str, Any]) -> list[list[str]
         while stack and visited < _WALK_LIMIT:
             obj = stack.pop()
             key = id(obj)
-            if key in seen or key in barrier or isinstance(obj, (type, types.ModuleType)):
+            if key in seen or key in barrier or _shares_nothing(obj):
                 continue
             seen.add(key)
             visited += 1
@@ -211,15 +219,8 @@ def restore(
 ) -> tuple[list[str], list[RestoreFailure]]:
     """Replay the manifest's imports, then load each blob into `namespace`; failures are reported per variable."""
     restored: list[str] = []
-    failed: list[RestoreFailure] = []
-    for statement in manifest["imports"]:
-        bound = _bound_names(statement)
-        try:
-            exec(statement, namespace)
-        except Exception as error:
-            failed.extend({"name": name, "reason": f"{type(error).__name__}: {error}"} for name in bound)
-            continue
-        imports.record([(name, statement) for name in bound], namespace)
+    # A restore reports only the variables it loaded; imports that fail are still its failures.
+    failed = _replay_imports(namespace, imports, manifest["imports"], [])
     same_python = manifest["python"].rsplit(".", 1)[0] == platform.python_version().rsplit(".", 1)[0]
     for name, var in manifest["vars"].items():
         names = [name, *var.get("group", [])]
@@ -236,6 +237,50 @@ def restore(
 
 
 _BYTECODE_TYPES = {"function", "type", "builtin_function_or_method", "method"}
+
+# Where a merge puts the side kernel's values of names both kernels changed, for the model to choose from.
+CONFLICTS = "side_conflicts"
+
+
+def merge(
+    namespace: dict[str, Any], imports: ImportLog, blob_dir: str, plan: MergePlan
+) -> tuple[list[str], list[str], list[RestoreFailure]]:
+    """Apply a side kernel's changes as `plan` says: replay its new imports, load the blobs it changed into the namespace
+    (or, for names both kernels changed, into `side_conflicts`), and remove what it deleted. Returns the names merged,
+    the names in conflict, and the names that failed with why."""
+    merged: list[str] = []
+    failed = _replay_imports(namespace, imports, plan["imports"], merged)
+    conflicts: dict[str, Any] = {}
+    for load in plan["loads"]:
+        values, reason = _load(blob_dir, load["blob"])
+        if reason is not None:
+            failed.extend({"name": name, "reason": reason} for name in load["names"])
+            continue
+        chosen = {name: values[name] for name in load["names"] if name in values}
+        target, names = (namespace, merged) if load["into"] == "namespace" else (conflicts, [])
+        target.update(chosen)
+        names.extend(chosen)
+    merged.extend(name for name in plan["remove"] if namespace.pop(name, _MISSING) is not _MISSING)
+    # A merge's conflicts replace the last merge's, so the dict names only what is still undecided.
+    if conflicts:
+        namespace[CONFLICTS] = conflicts
+    return merged, sorted(conflicts), failed
+
+
+def _replay_imports(
+    namespace: dict[str, Any], imports: ImportLog, statements: list[str], bound_names: list[str]
+) -> list[RestoreFailure]:
+    """Run each import statement into `namespace`, add the names it bound to `bound_names`; the ones that fail, why."""
+    failed: list[RestoreFailure] = []
+    for statement in statements:
+        bound = _bound_names(statement)
+        try:
+            exec(statement, namespace)
+        except Exception as error:
+            failed.extend({"name": name, "reason": f"{type(error).__name__}: {error}"} for name in bound)
+            continue
+        imports.record([(name, statement) for name in bound], namespace)
+    return failed
 
 
 def _load(blob_dir: str, blob: str) -> tuple[dict[str, Any], str | None]:

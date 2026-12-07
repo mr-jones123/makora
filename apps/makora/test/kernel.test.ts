@@ -299,6 +299,27 @@ describe("kernel manager", () => {
 });
 
 describe("snapshots", () => {
+	it("group only names that share a mutable object, not names holding equal strings or numbers", async () => {
+		const kernel = await start();
+		const code = [
+			"s = 'side'",
+			"t = 'side'",
+			"n = 7",
+			"m = 7",
+			"shared = [1]",
+			"p = (shared, 'x')",
+			"q = shared",
+		].join("\n");
+		assert.equal(reply((await run(kernel, code)).outcome).status, "ok");
+		const manifest = reply(await kernel.snapshot(join(home, "group-blobs"), undefined, 1_000));
+		const groups = Object.entries(manifest.vars).map(([name, saved]) => [name, ...(saved.group ?? [])].sort());
+		assert.deepEqual(
+			groups.sort((left, right) => left[0]!.localeCompare(right[0]!)),
+			[["m"], ["n"], ["p", "q", "shared"], ["s"], ["t"]],
+		);
+		await kernel.shutdown();
+	});
+
 	it("restore values and shared objects into a new kernel and report what they could not keep", async () => {
 		const blobDir = join(home, "blobs");
 		const first = await start();

@@ -11,6 +11,7 @@ import {
 import { describeImage } from "./images.ts";
 import { RECALL_ENTRY, type RecallData } from "./memory/recall.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData } from "./playbook-route.ts";
+import { CELL_DONE_ENTRY, type CellDoneData, type CellStatus } from "./repl/cells.ts";
 import { type LiveBashCall, pythonDetails } from "./repl/details.ts";
 import { JOB_RESULT_ENTRY } from "./repl/jobs.ts";
 import type { NestedCell, ToolCell, ToolCellStatus } from "./tool-cell.ts";
@@ -25,6 +26,7 @@ export type TranscriptRow =
 	/** A subagent's result or a message from another agent: a title line and its text. */
 	| { readonly kind: "agent"; readonly key: string; readonly title: string; readonly text: string }
 	| JobRow
+	| CellRow
 	/** Run failures, retries, compaction and restore notices. */
 	| { readonly kind: "notice"; readonly key: string; readonly message: string };
 
@@ -41,6 +43,16 @@ export interface JobRow {
 
 /** How a background job ended. */
 export type JobStatus = "done" | "failed" | "cancelled" | "lost";
+
+/** A python cell that ended after its tool call returned (detached): its number, how it ended, its code and output. */
+export interface CellRow {
+	readonly kind: "cell";
+	readonly key: string;
+	readonly cell: number;
+	readonly status: CellStatus;
+	readonly code: string;
+	readonly output: string;
+}
 
 /** A job result entry's data: `exitCode` and `output` were added later, so older entries carry only `text`. */
 export type JobResultData = {
@@ -222,6 +234,11 @@ function entryRows(
 			return [
 				{ kind: "agent", key, title: `memory · ${data.claims.map((id) => `#${id}`).join(", ")}`, text: data.text },
 			];
+		}
+		case CELL_DONE_ENTRY: {
+			// Written by the session's cell store when a detached cell ends, or is found lost.
+			const { cell, status, code, output } = entry.data as CellDoneData;
+			return [{ kind: "cell", key, cell, status, code, output }];
 		}
 		case JOB_RESULT_ENTRY: {
 			// Written by the session when a background job ends with no cell waiting on it.

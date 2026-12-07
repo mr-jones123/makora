@@ -43,6 +43,7 @@ import { createMemoryTool } from "./memory/tool.ts";
 import { openInBrowser } from "./open.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
+import { CellHost, cellStore } from "./repl/cells.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
@@ -83,6 +84,8 @@ export interface MakoraSession {
 	readonly kernels: KernelManager;
 	/** The background jobs of the session's conversations. */
 	readonly jobs: JobRunner;
+	/** The detached cells of the session's conversations. */
+	readonly cells: CellHost;
 	/** The session's git writes (commits, merges, worktrees, branch deletes), one at a time per repository. */
 	readonly git: GitWrites;
 	/** Notices so far, oldest first. */
@@ -199,6 +202,7 @@ async function open(
 	const gitWrites = new GitWrites();
 	// Before the try, so a failed open stops what its jobs started.
 	const jobs = new JobRunner(notify);
+	const cells = new CellHost(notify);
 	const steers = new UserSteers();
 	const briefs = sessionBriefs(app.paths.home);
 	let kernels: KernelManager;
@@ -216,6 +220,9 @@ async function open(
 			jobs,
 			steers,
 			pointers: sessionPointers(app.paths.home, () => app.settings.memory.recall),
+			cells,
+			detachAfterSeconds: () => app.settings.detachAfterSeconds,
+			models: app.models,
 		});
 		const registry = createRegistry();
 		registry.install(createCodingTools({ images: app.images }));
@@ -310,8 +317,10 @@ async function open(
 		if (unfinished.length > 0) notify(`Restored the session; resuming ${unfinished.length} unfinished task(s).`);
 		// Before the tasks resume: a resumed cell may leave a job running at once, and its record must be kept.
 		jobs.attach(jobStore(harness));
+		cells.attach(cellStore(harness), harness);
 		harness.resume();
 		await jobs.reportLost();
+		await cells.reportLost();
 
 		const model = (await root.agent(context)).model;
 		if (model !== undefined) current = update(current, { model: `${model.provider}/${model.modelId}` });
@@ -417,6 +426,7 @@ async function open(
 		},
 		kernels,
 		jobs,
+		cells,
 		git: gitWrites,
 		notices,
 		onNotice(listener) {
@@ -479,6 +489,7 @@ async function open(
 			const worktrees =
 				store.kind === "ephemeral" ? await sessionWorktrees(harness, meta.cwd, BACKGROUND_CONTEXT) : undefined;
 			try {
+				cells.close();
 				await jobs.close();
 				await harness.close(BACKGROUND_CONTEXT);
 			} finally {

@@ -72,7 +72,7 @@ export interface Dock {
 	readonly running: number;
 	readonly waiting: number;
 	readonly worktrees: number;
-	/** Background jobs of the shown conversation still running. */
+	/** Background jobs and detached cells of the shown conversation still running. */
 	readonly jobs: number;
 	/** Context and compaction state, such as `auto-compact on` or `compacting`. */
 	readonly context: string;
@@ -83,8 +83,8 @@ export interface Dock {
 /** The dock's data from the shown conversation's state (none before a session is open) and the session's worktrees. */
 export function dockOf(state: FeedState | undefined, worktrees: number): Dock {
 	if (state === undefined) return { running: 0, waiting: 0, worktrees, jobs: 0, context: contextOf(undefined) };
-	const { running, waiting, jobs, kernel, live } = state;
-	return { running, waiting, worktrees, jobs: jobs.length, context: contextOf(live), kernel };
+	const { running, waiting, jobs, cells, kernel, live } = state;
+	return { running, waiting, worktrees, jobs: jobs.length + cells.length, context: contextOf(live), kernel };
 }
 
 function contextOf(live: FeedState["live"]): string {

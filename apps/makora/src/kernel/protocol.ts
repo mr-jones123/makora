@@ -2,7 +2,7 @@
 // `apps/makora/python/makora_rlm/protocol.py` mirrors these shapes; change both together.
 
 /** Kernel protocol version; the kernel reports it in `ready` and the host refuses a mismatch. */
-export const KERNEL_PROTOCOL_VERSION = 1;
+export const KERNEL_PROTOCOL_VERSION = 2;
 
 /** A request id the host assigns; replies carry it back. */
 export type RequestId = string;
@@ -13,6 +13,7 @@ export type HostMessage =
 	| { readonly type: "interrupt"; readonly id: RequestId }
 	| SnapshotRequest
 	| RestoreRequest
+	| MergeRequest
 	| HostReply
 	| { readonly type: "shutdown" };
 
@@ -47,6 +48,28 @@ export interface RestoreRequest {
 }
 
 /**
+ * Merge a side kernel's changes into this kernel's namespace: replay `imports`, load each blob's `names` into the
+ * namespace or into `side_conflicts`, and remove `remove`.
+ */
+export interface MergeRequest {
+	readonly type: "merge";
+	readonly id: RequestId;
+	readonly blobDir: string;
+	readonly plan: MergePlan;
+}
+
+/** What a merge applies; `side-merge.ts` plans it from three snapshots. */
+export interface MergePlan {
+	readonly imports: readonly string[];
+	readonly loads: readonly {
+		readonly blob: string;
+		readonly names: readonly string[];
+		readonly into: "namespace" | "conflicts";
+	}[];
+	readonly remove: readonly string[];
+}
+
+/**
  * The host's answer to a kernel's `host_request`. An error's `reason` says which exception the cell raises: `failed`
  * a `HostError`, `steered` a `MessageWaiting`, for a wait a message from the user ended.
  */
@@ -67,7 +90,8 @@ export type KernelMessage =
 	| HostRequest
 	| ExecuteResult
 	| SnapshotResult
-	| RestoreResult;
+	| RestoreResult
+	| MergeResult;
 
 /** First line the kernel prints once it accepts requests. */
 export interface ReadyMessage {
@@ -192,5 +216,15 @@ export interface RestoreResult {
 	readonly id: RequestId;
 	readonly restored: readonly string[];
 	/** Variables whose blob would not load (missing, corrupt, or bytecode from another Python), with the reason. */
+	readonly failed: readonly { readonly name: string; readonly reason: string }[];
+}
+
+export interface MergeResult {
+	readonly type: "merge_result";
+	readonly id: RequestId;
+	/** Names now holding the side kernel's value, or removed as it removed them. */
+	readonly merged: readonly string[];
+	/** Names both kernels changed: this kernel kept its value, the side kernel's is in `side_conflicts`. */
+	readonly conflicts: readonly string[];
 	readonly failed: readonly { readonly name: string; readonly reason: string }[];
 }

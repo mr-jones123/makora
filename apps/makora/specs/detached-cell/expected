@@ -1,0 +1,4 @@
+code ToldAtMostOnce=holds AttachedNeverTold=holds OneCellPerKernel=holds DetachedTold=holds
+two_commits ToldAtMostOnce=holds AttachedNeverTold=holds OneCellPerKernel=holds DetachedTold=breaks
+shared_kernel ToldAtMostOnce=holds AttachedNeverTold=holds OneCellPerKernel=breaks DetachedTold=holds
+lost_every_open ToldAtMostOnce=breaks AttachedNeverTold=holds OneCellPerKernel=holds DetachedTold=holds

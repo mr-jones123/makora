@@ -9,6 +9,8 @@ import {
 	type HostRequest,
 	KERNEL_PROTOCOL_VERSION,
 	type KernelMessage,
+	type MergePlan,
+	type MergeResult,
 	type ReadyMessage,
 	type RestoreResult,
 	type SnapshotManifest,
@@ -193,6 +195,11 @@ export class Kernel {
 		return this.#request<RestoreResult>({ type: "restore", id: this.#id("restore"), blobDir, manifest });
 	}
 
+	/** Merge a side kernel's changes into the namespace as `plan` says. */
+	merge(blobDir: string, plan: MergePlan): Promise<KernelOutcome<MergeResult>> {
+		return this.#request<MergeResult>({ type: "merge", id: this.#id("merge"), blobDir, plan });
+	}
+
 	/** Ask the kernel to exit, and kill it if it has not after a grace period. */
 	async shutdown(): Promise<KernelExit> {
 		if (this.#exit !== undefined) return this.#exit;
@@ -238,7 +245,8 @@ export class Kernel {
 					break;
 				case "result":
 				case "snapshot_result":
-				case "restore_result": {
+				case "restore_result":
+				case "merge_result": {
 					const pending = this.#pending.get(message.id);
 					this.#pending.delete(message.id);
 					pending?.settle({ kind: "reply", value: message });
