@@ -210,6 +210,8 @@ describe("background jobs", () => {
 	it("reports a job a previous process left running as lost, once, in the commit that records it", async () => {
 		const where = workspace();
 		const first = await open(where);
+		// A job only exists after the user typed: a session nothing was typed in is removed when it closes.
+		await (await first.session.submit(first.session.root, "start", context))?.wait(context);
 		const left: JobRecord = {
 			id: "job-left0001",
 			conversationId: first.session.root.id,

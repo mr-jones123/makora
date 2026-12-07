@@ -1,6 +1,6 @@
 // Session directories: one per session under `<home>/sessions/<id>`, holding Durable's `session.sqlite`, the
 // `meta.json` the session list reads, and the lock that keeps one writer per session.
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { uuidv7 } from "@earendil-works/pi-ai";
@@ -12,6 +12,8 @@ export interface SessionMeta {
 	readonly title?: string;
 	/** Where the title came from: the first line of the first input, or the model asked to name the session. */
 	readonly titleSource?: TitleSource;
+	/** When the user last typed into the session; absent while it has no input, so a launch that typed nothing is empty. */
+	readonly lastInputAt?: number;
 	readonly createdAt: number;
 	readonly updatedAt: number;
 	/** `provider/modelId` of the root conversation's model when last used. */
@@ -22,7 +24,7 @@ export interface SessionMeta {
 export type TitleSource = "first-line" | "model";
 
 /** The fields of `SessionMeta` a session itself writes. */
-type WritableMeta = Pick<SessionMeta, "title" | "titleSource" | "model">;
+type WritableMeta = Pick<SessionMeta, "title" | "titleSource" | "lastInputAt" | "model">;
 
 /** A held session lock; `release()` gives it up. */
 export interface SessionLock {
@@ -70,6 +72,12 @@ export function readSession(sessionsDir: string, id: string): SessionMeta | unde
 	return parseMeta(raw);
 }
 
+/** Whether the user has written in the session; a session without input is a launch that left no work. */
+export function hasInput(meta: SessionMeta): boolean {
+	// A meta written before `lastInputAt` existed records input with a title instead.
+	return meta.lastInputAt !== undefined || meta.title !== undefined;
+}
+
 /** Every session with a readable `meta.json`, newest `updatedAt` first. */
 export function listSessions(sessionsDir: string): SessionMeta[] {
 	let names: string[];
@@ -86,9 +94,14 @@ export function listSessions(sessionsDir: string): SessionMeta[] {
 		.sort((left, right) => right.updatedAt - left.updatedAt || right.id.localeCompare(left.id));
 }
 
-/** The most recently updated session whose cwd is `cwd`. */
+/** The most recently updated session of `cwd` the user has written in. */
 export function latestSession(sessionsDir: string, cwd: string): SessionMeta | undefined {
-	return listSessions(sessionsDir).find((meta) => meta.cwd === cwd);
+	return listSessions(sessionsDir).find((meta) => meta.cwd === cwd && hasInput(meta));
+}
+
+/** Remove the directory of session `id`, its `meta.json` included; a directory that is already gone is not an error. */
+export function removeSession(sessionsDir: string, id: string): void {
+	rmSync(sessionDir(sessionsDir, id), { recursive: true, force: true });
 }
 
 /** Apply `change` to the stored meta, stamp `updatedAt`, and return the result. */
@@ -153,7 +166,7 @@ function writeAtomically(file: string, text: string): void {
 function parseMeta(raw: unknown): SessionMeta | undefined {
 	if (typeof raw !== "object" || raw === null) return undefined;
 	const value = raw as Record<string, unknown>;
-	const { id, cwd, title, titleSource, createdAt, updatedAt, model } = value;
+	const { id, cwd, title, titleSource, lastInputAt, createdAt, updatedAt, model } = value;
 	if (typeof id !== "string" || typeof cwd !== "string") return undefined;
 	if (typeof createdAt !== "number" || typeof updatedAt !== "number") return undefined;
 	return {
@@ -163,6 +176,7 @@ function parseMeta(raw: unknown): SessionMeta | undefined {
 		updatedAt,
 		...(typeof title === "string" ? { title } : {}),
 		...(titleSource === "first-line" || titleSource === "model" ? { titleSource } : {}),
+		...(typeof lastInputAt === "number" ? { lastInputAt } : {}),
 		...(typeof model === "string" ? { model } : {}),
 	};
 }

@@ -23,22 +23,34 @@ import { fetchPlanUsage } from "../auth/usage.ts";
 import type { SessionChoice } from "../cli-args.ts";
 import { ensureForkFiles } from "../fork.ts";
 import { filesSince, openRepo } from "../git/repo.ts";
-import { imageModel, prepareImage } from "../images.ts";
+import { imageModel } from "../images.ts";
 import { INSTALL, versionLabel } from "../install.ts";
 import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { gitBranch } from "../project.ts";
 import { type MakoraSession, type OpenOptions, openEphemeralSession, openSession, type WhenBusy } from "../session.ts";
-import { createSession, latestSession, listSessions, readSession, type SessionMeta } from "../sessions.ts";
+import { createSession, hasInput, latestSession, listSessions, readSession, type SessionMeta } from "../sessions.ts";
 import { discoverSkills, hiddenSkillsNote, type Skill } from "../skills.ts";
 import { type AccountLabel, accountLabel } from "./account-label.ts";
 import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, stopRow } from "./agent-actions.ts";
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
+import { Aside, sendQueued } from "./aside.ts";
 import { type Attachment, Attachments, attachmentLine, composeInput } from "./attachments.ts";
-import { dockLine, dockOf, hintLine, Line, rule, statusLine, topBar } from "./bars.ts";
-import { readPaste, spacedPaths, systemClipboard } from "./clipboard.ts";
+import {
+	dockLine,
+	dockOf,
+	exitHint,
+	Line,
+	mainHint,
+	rule,
+	statusLine,
+	terminalTitle,
+	topBar,
+	viewingLabel,
+} from "./bars.ts";
+import { pasteInto } from "./clipboard.ts";
 import { type CommandHost, pickSession, runCommand, slashCommands } from "./commands.ts";
-import { type AgentKind, type DashboardRow, dashboardRows, whereOf } from "./dashboard.ts";
+import { type DashboardRow, dashboardRows } from "./dashboard.ts";
 import { Dialogs } from "./dialogs.ts";
 import type { SinceTab } from "./diff-state.ts";
 import { DiffView } from "./diff-view.ts";
@@ -89,6 +101,7 @@ const APP_KEYS: readonly (readonly [MakoraKeybinding, KeyAction])[] = [
 	["app.back", (tui) => tui.backToMain()],
 	["app.interrupt", (tui) => tui.interrupt()],
 	["app.message.followUp", (tui) => tui.followUp()],
+	["app.aside.send", (tui) => tui.sendAside()],
 	["app.exit", (tui) => tui.exitIfEmpty()],
 	["app.cancel", (tui) => tui.cancel()],
 	["app.tools.expand", (tui) => tui.dispatch({ type: "toggleExpanded" })],
@@ -119,6 +132,7 @@ class MakoraTui implements CommandHost {
 	#feed: SessionFeed | undefined;
 	/** Feeds of the open session's conversations shown so far, kept so switching back keeps their local lines. */
 	readonly #feeds = new Map<ConversationId, SessionFeed>();
+	readonly #aside = new Aside(this);
 	#unsubscribeFeed: (() => void) | undefined;
 	#unsubscribeNotices: (() => void) | undefined;
 	/** The branch, or short commit, of the active conversation's folder. */
@@ -334,8 +348,11 @@ class MakoraTui implements CommandHost {
 		return {
 			...(model === undefined ? {} : { model }),
 			askSetup: (request) => this.#askSetup(request),
-			// The model names the session after its first turn, and the bar shows the name as soon as it arrives.
-			onTitle: () => this.#tui.requestRender(),
+			// The model names the session after its first turn, and the bar and the window title show it when it arrives.
+			onTitle: () => {
+				this.#setWindowTitle();
+				this.#tui.requestRender();
+			},
 		};
 	}
 
@@ -369,6 +386,27 @@ class MakoraTui implements CommandHost {
 		if (this.#editor.capturesViewportInput || !this.#feed?.state.busy) return false;
 		this.#submitted(this.#editor.getText(), "followUp");
 		return true;
+	}
+
+	/** Open a temporary aside thread over the main conversation, or show the one already open. */
+	openAside(): Promise<void> {
+		return this.#aside.open();
+	}
+
+	/** Ctrl+T in the aside: queue its last answer to the main conversation. */
+	sendAside(): boolean {
+		return this.#aside.send(this.#feed, (error) => this.notice(describeError(error)));
+	}
+
+	sendQueued(all: boolean): Promise<void> {
+		return sendQueued(this, all);
+	}
+
+	/** The kept feed of conversation `id`, forgotten here: the aside discards its own. */
+	takeFeed(id: ConversationId): SessionFeed | undefined {
+		const feed = this.#feeds.get(id);
+		this.#feeds.delete(id);
+		return feed;
 	}
 
 	async activate(id: ConversationId): Promise<void> {
@@ -423,7 +461,11 @@ class MakoraTui implements CommandHost {
 		// An open autocomplete menu takes the key to close itself.
 		if (this.#editor.capturesViewportInput || feed === undefined || feed.conversation.id === feed.session.root.id)
 			return false;
-		void this.activate(feed.session.root.id).catch((error: unknown) => this.notice(describeError(error)));
+		void (async () => {
+			await this.activate(feed.session.root.id);
+			// Leaving the aside discards it: it is a place to work out a note, not a conversation to come back to.
+			if (this.#aside.is(feed.conversation.id)) await this.#aside.discard();
+		})().catch((error: unknown) => this.notice(describeError(error)));
 		return true;
 	}
 
@@ -455,44 +497,17 @@ class MakoraTui implements CommandHost {
 
 	/** Ctrl+V: copied files as their paths, a clipboard image as an attachment, else the clipboard's text. */
 	paste(): boolean {
-		void this.#paste().catch((error: unknown) => this.notice(`Could not paste: ${describeError(error)}`));
+		const target = {
+			editor: this.#editor,
+			attachments: this.#attachments,
+			model: imageModel(this.#feed?.state.model, this.app.models),
+			images: this.app.images,
+			notice: (message: string) => this.notice(message),
+		};
+		void pasteInto(target)
+			.then(() => this.#tui.requestRender())
+			.catch((error: unknown) => this.notice(`Could not paste: ${describeError(error)}`));
 		return true;
-	}
-
-	async #paste(): Promise<void> {
-		const clipboard = systemClipboard();
-		if (clipboard === undefined) {
-			this.notice("makora cannot read the clipboard here; paste text with the terminal's own paste key.");
-			return;
-		}
-		const paste = await readPaste(clipboard);
-		switch (paste.kind) {
-			case "files": {
-				const { line, col } = this.#editor.getCursor();
-				const text = this.#editor.getLines()[line] ?? "";
-				this.#editor.insertTextAtCursor(spacedPaths(paste.paths, text.slice(0, col), text.slice(col)));
-				break;
-			}
-			case "image": {
-				const model = imageModel(this.#feed?.state.model, this.app.models);
-				const prepared = await prepareImage(paste.bytes, model.limits, this.app.images);
-				if (prepared.kind === "refused") {
-					this.notice(`The clipboard image was not attached: ${prepared.reason}.`);
-					return;
-				}
-				const token = this.#attachments.add(prepared.image);
-				this.#editor.atomicTokens = this.#attachments.tokens();
-				this.#editor.insertTextAtCursor(token);
-				break;
-			}
-			case "text":
-				// As a bracketed paste, so a long text becomes a `[paste #N]` marker as the terminal's own paste does.
-				this.#editor.handleInput(`\x1b[200~${paste.text}\x1b[201~`);
-				break;
-			case "empty":
-				return;
-		}
-		this.#tui.requestRender();
 	}
 
 	openAgents(): boolean {
@@ -580,7 +595,7 @@ class MakoraTui implements CommandHost {
 					if (meta === undefined) throw new Error(`no session ${choice.id}`);
 					return meta;
 				}
-				const all = listSessions(sessions);
+				const all = listSessions(sessions).filter(hasInput);
 				if (all.length === 0) return createSession(sessions, this.#options.cwd);
 				return pickSession(this.dialogs, all);
 			}
@@ -605,7 +620,7 @@ class MakoraTui implements CommandHost {
 		await this.#refreshPlanUsage();
 	}
 
-	/** Make `feed` the main screen's: its transcript, top bar, status row, dock, and the folder `@` completes in. */
+	/** Make `feed` the main screen's: its transcript, top bar, status row, dock, folder, and window title. */
 	#show(feed: SessionFeed): void {
 		this.#unsubscribeFeed?.();
 		this.#feed = feed;
@@ -615,7 +630,15 @@ class MakoraTui implements CommandHost {
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), cwd));
 		this.#scroll.scrollToEnd();
 		this.#countWorktrees(feed.session);
+		this.#setWindowTitle();
 		this.#tui.requestRender();
+	}
+
+	/** Put the session's name in the terminal's window title, where the user switches windows by it. */
+	#setWindowTitle(): void {
+		const feed = this.#feed;
+		if (feed === undefined) return;
+		this.#tui.terminal.setTitle(terminalTitle(feed.session.meta.title, feed.state.cwd));
 	}
 
 	/** Count the session's live fork and subagent worktrees for the dock. */
@@ -636,6 +659,7 @@ class MakoraTui implements CommandHost {
 		this.#unsubscribeFeed?.();
 		this.#unsubscribeNotices?.();
 		this.#feed = undefined;
+		this.#aside.reset();
 		const feeds = [...this.#feeds.values()];
 		this.#feeds.clear();
 		await Promise.all(feeds.map((each) => each.stop()));
@@ -878,7 +902,10 @@ class MakoraTui implements CommandHost {
 		const feed = this.#feed;
 		return topBar(
 			{
-				viewing: feed === undefined ? undefined : this.#viewing(feed),
+				viewing:
+					feed === undefined
+						? undefined
+						: viewingLabel(this.#aside.is(feed.conversation.id), feed.agent, feed.fork),
 				title: feed?.session.meta.title,
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,
@@ -887,21 +914,6 @@ class MakoraTui implements CommandHost {
 			},
 			width,
 		);
-	}
-
-	/** `viewing <name> · <mode> · <branch> · esc back to main` on a fork or subagent; undefined on the main one. */
-	#viewing(feed: SessionFeed): string | undefined {
-		const who: AgentKind | undefined =
-			feed.agent !== undefined
-				? { kind: "agent", record: feed.agent }
-				: feed.fork !== undefined
-					? { kind: "fork", fork: feed.fork }
-					: undefined;
-		if (who === undefined) return undefined;
-		const [name, mode] = who.kind === "agent" ? [who.record.name, who.record.mode] : [who.fork.label, "fork"];
-		const back = getKeybindings().getKeys("app.back")[0];
-		const parts = [`viewing ${name}`, mode, whereOf(who, undefined)];
-		return [...parts, ...(back === undefined ? [] : [`${keyName(back)} back to main`])].join(" · ");
 	}
 
 	#dock(): string {
@@ -927,22 +939,10 @@ class MakoraTui implements CommandHost {
 	}
 
 	#mainHint(): string {
-		const keys = getKeybindings();
-		if (Date.now() < this.#exitArmedUntil) {
-			const cancel = keys.getKeys("app.cancel")[0];
-			return theme.warning(`press ${cancel === undefined ? "it" : keyName(cancel)} again to exit`);
-		}
+		if (Date.now() < this.#exitArmedUntil) return exitHint();
 		const feed = this.#feed;
 		const viewing = feed !== undefined && feed.conversation.id !== feed.session.root.id;
-		const ids: readonly MakoraKeybinding[] = [
-			viewing ? "app.back" : "app.interrupt",
-			"app.tools.expand",
-			"app.agents",
-			"app.diff",
-			"app.model.select",
-			"app.clipboard.pasteImage",
-		];
-		return hintLine(ids.map((id) => [keys.getKeys(id).slice(0, 1), MAKORA_KEYBINDINGS[id].description] as const));
+		return mainHint(viewing, feed !== undefined && this.#aside.is(feed.conversation.id));
 	}
 
 	/** One centered splash; the stack's cross axis is vertical, so `center` puts it in the middle of the transcript area. */

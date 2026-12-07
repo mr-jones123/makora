@@ -2,7 +2,7 @@
 // conversation, the Python kernels of its conversations, its git writes, and its quiz tool. An ephemeral session removes
 // its worktrees when it closes.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { uuidv7 } from "@earendil-works/pi-ai";
 import {
@@ -17,11 +17,12 @@ import {
 	type Report,
 	type Storage,
 	type Submission,
+	type SubmissionId,
 	type UserInput,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import { createCodingTools, createReadTool } from "@earendil-works/pi-durable/tools";
 import { type Agents, createAgents } from "./agents/extension.ts";
 import { admitInput, type InputTarget, identityOf } from "./agents/family.ts";
 import { wakeMessageWaiter } from "./agents/wait.ts";
@@ -49,6 +50,7 @@ import { isUserSteer, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
 import {
 	lockSession,
+	removeSession,
 	type SessionLock,
 	type SessionMeta,
 	sessionDatabase,
@@ -104,6 +106,22 @@ export interface MakoraSession {
 	/** Switch `conversation`'s model; the root's is recorded in the meta. */
 	setModel(conversation: Conversation, model: ModelRef, context: Context): Promise<void>;
 	/**
+	 * Open a temporary thread beside the session: a fork of the root conversation with its context, offered only the
+	 * `read` tool, so work in it cannot change anything. A blank root starts a new conversation instead.
+	 */
+	openAside(context: Context): Promise<Conversation>;
+	/**
+	 * Send queued input `id`, which holds `content`, into its conversation's running turn now: withdraw it from the
+	 * inbox and submit it again as a steer. `placed` means a boundary already put it into the turn, which cannot be
+	 * withdrawn; `gone` means it had settled or was removed.
+	 */
+	sendQueued(
+		conversation: Conversation,
+		id: SubmissionId,
+		content: UserInput,
+		context: Context,
+	): Promise<"sent" | "placed" | "gone">;
+	/**
 	 * Close the harness, stop the kernels, and release the lock. An ephemeral session then removes its worktrees, refs and
 	 * the write branches without work, as `makora rm` does for a stored one; a stored one copies its turns into memory.
 	 */
@@ -129,6 +147,10 @@ type SessionStore =
 	| { readonly kind: "persistent"; readonly sessionsDir: string }
 	/** Durable's `MemoryStorage`: no session directory, no meta, no snapshots. */
 	| { readonly kind: "ephemeral" };
+
+// How often a session writes its meta while the user types: rarely enough to keep a turn off the disk, often enough
+// that the session list, `--continue` and memory follow the session last used.
+const INPUT_STAMP_MS = 60_000;
 
 /**
  * Open the session `meta` for writing: take its lock, open its harness, make sure the root conversation exists with
@@ -172,7 +194,8 @@ async function open(
 	};
 	const notify = (message: string): void => announce("warning", message);
 	for (const warning of app.settings.warnings) notify(warning);
-	const dir = store.kind === "persistent" ? sessionDir(store.sessionsDir, meta.id) : undefined;
+	const sessionsDir = store.kind === "persistent" ? store.sessionsDir : undefined;
+	const dir = sessionsDir === undefined ? undefined : sessionDir(sessionsDir, meta.id);
 	const gitWrites = new GitWrites();
 	// Before the try, so a failed open stops what its jobs started.
 	const jobs = new JobRunner(notify);
@@ -257,11 +280,11 @@ async function open(
 	}
 	const update = (
 		current: SessionMeta,
-		change: Partial<Pick<SessionMeta, "title" | "titleSource" | "model">>,
+		change: Partial<Pick<SessionMeta, "title" | "titleSource" | "lastInputAt" | "model">>,
 	): SessionMeta =>
-		store.kind === "persistent"
-			? updateSession(store.sessionsDir, current, change)
-			: { ...current, ...change, updatedAt: Date.now() };
+		sessionsDir === undefined
+			? { ...current, ...change, updatedAt: Date.now() }
+			: updateSession(sessionsDir, current, change);
 	let root: Conversation;
 	let current = meta;
 	try {
@@ -292,6 +315,11 @@ async function open(
 
 		const model = (await root.agent(context)).model;
 		if (model !== undefined) current = update(current, { model: `${model.provider}/${model.modelId}` });
+		// A meta written before sessions recorded their input: an entry means the user wrote in it, so it has input.
+		if (current.lastInputAt === undefined) {
+			const written = await root.entries({}, 1, undefined, context);
+			if (written.items.length > 0) current = update(current, { lastInputAt: current.updatedAt });
+		}
 	} catch (error) {
 		// The open failure is the error to report; a failing close must not replace it.
 		await jobs.close();
@@ -302,8 +330,8 @@ async function open(
 	}
 
 	/**
-	 * Name the session with the model from its first message: at most one call at a time, and one that fails or
-	 * answers with no word leaves the first line the first input already gave the session.
+	 * Name the session with the model from its first message: one call per session, and one that fails or answers
+	 * with nothing that names it leaves the first line the first input already gave the session.
 	 */
 	let naming: Promise<void> | undefined;
 	const nameLater = (first: string): void => {
@@ -313,7 +341,7 @@ async function open(
 			if (ref === undefined) return;
 			const model = app.models.getModel(ref.provider, ref.modelId);
 			if (model === undefined) return;
-			const named = await nameSession(app.models, model, first, undefined);
+			const named = await nameSession(app.models, model, first, basename(meta.cwd), undefined);
 			if (named === undefined) return;
 			current = update(current, { title: named, titleSource: "model" });
 			options.onTitle?.();
@@ -324,6 +352,61 @@ async function open(
 			.finally(() => {
 				naming = undefined;
 			});
+	};
+
+	/** When the meta last recorded input; the first input is written at once, later ones at most this often. */
+	let stampedAt = 0;
+	const stampInput = (now: number): void => {
+		if (now - stampedAt < INPUT_STAMP_MS) return;
+		stampedAt = now;
+		current = update(current, { lastInputAt: now });
+	};
+
+	/**
+	 * Submit user input to `conversation`, with the first input naming the session; the body of `submit`, which
+	 * `sendQueued` also uses.
+	 */
+	const submitInput = async (
+		conversation: Conversation,
+		input: UserInput,
+		submitContext: Context,
+		whenBusy: WhenBusy = "followUp",
+	): Promise<Submission | undefined> => {
+		const self = await identityOf(harness, conversation.id, submitContext);
+		const text =
+			typeof input === "string"
+				? input
+				: input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+		if (self === undefined) {
+			const recall = app.settings.memory.recall
+				? await recallEntry(app, briefs, conversation, text, submitContext).catch((error: unknown) => {
+						notify(`Memory recall failed: ${error instanceof Error ? error.message : String(error)}`);
+						return undefined;
+					})
+				: undefined;
+			const playbook = app.settings.skills.playbooks
+				? playbookEntry(text, PLAYBOOKS, await shownPlaybooks(conversation, submitContext), Date.now())
+				: undefined;
+			// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
+			if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
+			if (recall !== undefined) await conversation.submit({ type: "write", entry: recall }, submitContext);
+		}
+		const submission = await admitUserInput(
+			harness,
+			steers,
+			{ handle: conversation, self },
+			input,
+			whenBusy,
+			submitContext,
+		);
+		const line = current.lastInputAt === undefined ? titleOf(text) : undefined;
+		if (line !== undefined && current.title === undefined)
+			current = update(current, { title: line, titleSource: "first-line" });
+		// The first input names the session at once, and the model names it from that same input. Asking again from
+		// a later message names work already done. An ephemeral session is never listed, so it costs no model call.
+		if (line !== undefined && conversation.id === root.id && sessionsDir !== undefined) nameLater(text);
+		stampInput(Date.now());
+		return submission;
 	};
 
 	return {
@@ -340,42 +423,38 @@ async function open(
 			listeners.add(listener);
 			return () => listeners.delete(listener);
 		},
-		async submit(conversation, input, submitContext, whenBusy = "followUp") {
-			const self = await identityOf(harness, conversation.id, submitContext);
-			const text =
-				typeof input === "string"
-					? input
-					: input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-			if (self === undefined) {
-				const recall = app.settings.memory.recall
-					? await recallEntry(app, briefs, conversation, text, submitContext).catch((error: unknown) => {
-							notify(`Memory recall failed: ${error instanceof Error ? error.message : String(error)}`);
-							return undefined;
-						})
-					: undefined;
-				const playbook = app.settings.skills.playbooks
-					? playbookEntry(text, PLAYBOOKS, await shownPlaybooks(conversation, submitContext), Date.now())
-					: undefined;
-				// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
-				if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
-				if (recall !== undefined) await conversation.submit({ type: "write", entry: recall }, submitContext);
+		submit: submitInput,
+		async openAside(openContext) {
+			// Read only: the aside is where a note is worked out, so it may look at files and change nothing.
+			const read = createReadTool({ images: app.images });
+			const newest = (await root.entries({}, 1, undefined, openContext)).items[0];
+			if (newest !== undefined) {
+				return root.fork(
+					newest.id,
+					{ ownership: { kind: "ownerless" }, agent: { modelTools: [read] } },
+					openContext,
+				);
 			}
-			const submission = await admitUserInput(
-				harness,
-				steers,
-				{ handle: conversation, self },
-				input,
-				whenBusy,
-				submitContext,
+			const agent = await root.agent(openContext);
+			return harness.createConversation(
+				{
+					ownership: { kind: "ownerless" },
+					agent: {
+						cwd: meta.cwd,
+						modelTools: [read],
+						...(agent.model === undefined ? {} : { model: agent.model }),
+					},
+				},
+				openContext,
 			);
-			if (current.title === undefined) {
-				const first = titleOf(text);
-				if (first !== undefined) current = update(current, { title: first, titleSource: "first-line" });
-			}
-			// The first input names the session at once, and the model renames it from that input. An ephemeral session
-			// is never listed, so no model call is spent on a name nothing shows.
-			if (conversation.id === root.id && store.kind === "persistent") nameLater(text);
-			return submission;
+		},
+		async sendQueued(conversation, id, content, sendContext) {
+			const outcome = await harness.abortSubmission(id, sendContext, conversation.id);
+			if (outcome === "already_placed") return "placed";
+			if (outcome !== "aborted") return "gone";
+			// A fresh submission, so the queued one's request ID cannot answer for it; its content is what was queued.
+			await submitInput(conversation, content, sendContext, "steer");
+			return "sent";
 		},
 		async setModel(conversation, next, modelContext) {
 			await conversation.configure({ model: next }, modelContext);
@@ -385,6 +464,16 @@ async function open(
 			// A name still on its way is written before the process can go; it never waits on a cell or a provider.
 			const inFlight = naming;
 			if (inFlight !== undefined) await inFlight.catch(() => {});
+			// A launch that wrote nothing leaves no work, so it is removed as if it had never opened. The entries are what
+			// decide, read before the storage closes: a record can outlive an input the meta did not see.
+			let unwritten = false;
+			if (sessionsDir !== undefined && current.lastInputAt === undefined) {
+				try {
+					unwritten = (await root.entries({}, 1, undefined, BACKGROUND_CONTEXT)).items.length === 0;
+				} catch {
+					// Cleanup must not keep the harness from closing; a directory left behind is hidden and never listed.
+				}
+			}
 			// An ephemeral session leaves nothing behind but a write branch with work; its records are read before its
 			// storage goes with the harness.
 			const worktrees =
@@ -406,6 +495,7 @@ async function open(
 				await ingestClosedSession(app.paths.home, store.sessionsDir, current).catch(() => {});
 				await autoDreamCommand(app, meta.cwd).catch(() => {});
 			}
+			if (unwritten && sessionsDir !== undefined) removeSession(sessionsDir, current.id);
 		},
 	};
 }

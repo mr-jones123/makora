@@ -1,9 +1,13 @@
 // The one-row bars around the transcript: top bar, activity dock, status row, hint rows, and rules.
-import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { basename } from "node:path";
+import { type Component, getKeybindings, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { AgentRecord } from "../agents/types.ts";
+import type { ForkRecord } from "../fork.ts";
 import { describeExit } from "../kernel/kernel.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
 import type { AccountLabel } from "./account-label.ts";
-import { keyName } from "./keybindings.ts";
+import { type AgentKind, whereOf } from "./dashboard.ts";
+import { keyName, MAKORA_KEYBINDINGS, type MakoraKeybinding } from "./keybindings.ts";
 import type { FeedState } from "./session-feed.ts";
 import { theme } from "./theme.ts";
 
@@ -46,6 +50,12 @@ export interface TopBar {
 	readonly elapsedMs: number;
 	/** The running makora's version, such as `0.8.0` or `0.8.0+dev`. */
 	readonly version: string;
+}
+
+/** The window title: `makora - <title> - <folder>`, or `makora - <folder>` before the first input names the session. */
+export function terminalTitle(title: string | undefined, cwd: string): string {
+	const folder = basename(cwd);
+	return title === undefined ? `makora - ${folder}` : `makora - ${title} - ${folder}`;
 }
 
 /** `makora <version> · [viewing … · ]<title> · <cwd>` with `$<cost> · <elapsed>` on the right. */
@@ -192,4 +202,49 @@ export function fitStart(text: string, width: number): string {
 	const chars = [...text];
 	while (chars.length > 0 && visibleWidth(chars.join("")) > width - 1) chars.shift();
 	return `…${chars.join("")}`;
+}
+
+/** The bar's "viewing" part: an aside, a fork's or a subagent's name and place, and the keys that leave it. */
+export function viewingLabel(
+	aside: boolean,
+	agent: AgentRecord | undefined,
+	fork: ForkRecord | undefined,
+): string | undefined {
+	const back = getKeybindings().getKeys("app.back")[0];
+	if (aside) {
+		const send = getKeybindings().getKeys("app.aside.send")[0];
+		return [
+			"aside",
+			"read only",
+			...(send === undefined ? [] : [`${keyName(send)} send to main`]),
+			...(back === undefined ? [] : [`${keyName(back)} discard`]),
+		].join(" · ");
+	}
+	const who: AgentKind | undefined =
+		agent !== undefined ? { kind: "agent", record: agent } : fork !== undefined ? { kind: "fork", fork } : undefined;
+	if (who === undefined) return undefined;
+	const [name, mode] = who.kind === "agent" ? [who.record.name, who.record.mode] : [who.fork.label, "fork"];
+	const parts = [`viewing ${name}`, mode, whereOf(who, undefined)];
+	return [...parts, ...(back === undefined ? [] : [`${keyName(back)} back to main`])].join(" · ");
+}
+
+/** The main screen's hint row: how to leave a conversation that is not main, send an aside, and the app's keys. */
+export function mainHint(viewing: boolean, aside: boolean): string {
+	const keys = getKeybindings();
+	const ids: readonly MakoraKeybinding[] = [
+		viewing ? "app.back" : "app.interrupt",
+		...(aside ? (["app.aside.send"] as const) : []),
+		"app.tools.expand",
+		"app.agents",
+		"app.diff",
+		"app.model.select",
+		"app.clipboard.pasteImage",
+	];
+	return hintLine(ids.map((id) => [keys.getKeys(id).slice(0, 1), MAKORA_KEYBINDINGS[id].description] as const));
+}
+
+/** The hint row after a first Ctrl+C on an idle, empty editor: the second one exits. */
+export function exitHint(): string {
+	const cancel = getKeybindings().getKeys("app.cancel")[0];
+	return theme.warning(`press ${cancel === undefined ? "it" : keyName(cancel)} again to exit`);
 }
