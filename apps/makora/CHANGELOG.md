@@ -2,6 +2,21 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.2](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.2) - 2026-12-07
+
+### Features
+
+- **makora:** run cells in a side kernel while one is detached, and merge it back ([aa2a0e7](https://github.com/mr-jones123/makora/commit/aa2a0e773a0ec357c45036cb4b4e5ae79626c704))
+- **makora:** show detached cells in the jobs panel and their end as a cell row ([62fafea](https://github.com/mr-jones123/makora/commit/62fafeab3e1e97d8161e2c3743782f7eb82ed895))
+- **makora:** detach a python cell still running after detach_after seconds ([af07f3f](https://github.com/mr-jones123/makora/commit/af07f3f49ebf60dcdd0e8a9f82109fa6e91297cd))
+- **makora:** keep detached python cells on a session-owned CellHost ([ae3f23f](https://github.com/mr-jones123/makora/commit/ae3f23f54364f1e51b5449a6f8308993bbba81d6))
+- **makora:** add an aside thread, /send, hidden empty sessions and the window title ([741c6a2](https://github.com/mr-jones123/makora/commit/741c6a282e84321bb32971fcc40c5b7439c1e704))
+
+### Fixes
+
+- **makora:** group only snapshot variables that share a mutable object ([1f3d9b7](https://github.com/mr-jones123/makora/commit/1f3d9b7bb90ff935f45b374ca6a3a04b3ac221ce))
+- **makora:** pass Loki the real cwd for symlinked checkouts ([34cd538](https://github.com/mr-jones123/makora/commit/34cd538151bba3905fd6f474ff58182453275d41))
+
 ## [0.9.1](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.1) - 2026-12-07
 
 ### Fixes
