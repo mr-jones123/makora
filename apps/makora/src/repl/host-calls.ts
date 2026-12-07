@@ -25,23 +25,23 @@ export async function answerHost(
 	context: Context,
 ): Promise<unknown> {
 	switch (request.method) {
+		case "tool":
+			return answerTool(request, calls, loki, api, context);
 		// The kernel's params are wire input; executeTool validates them against the tool's schema.
-		case "tool": {
-			const { name } = request.params;
-			const args = request.params.args as JsonObject;
-			await checkWrites(name, args, loki, calls);
-			if (name === "read" && args.offset === undefined && args.limit === undefined) {
-				return readWhole(args, request.requestId, calls, api, context);
-			}
-			const done = await nestedTool(name, args, request.requestId, calls, api, context);
-			// Durable's schema accepted the arguments of a call that ran, so a write's path is a string.
-			if ((name === "write" || name === "edit") && typeof args.path === "string") calls.wrote(args.path);
-			return done.structuredOutput ?? "";
-		}
 		case "llm":
+		case "quiz":
+		case "memory":
 			return (
-				(await nestedTool("llm", request.params as JsonObject, request.requestId, calls, api, context))
-					.structuredOutput ?? ""
+				(
+					await nestedTool(
+						SINGLE_TOOLS[request.method],
+						request.params as JsonObject,
+						request.requestId,
+						calls,
+						api,
+						context,
+					)
+				).structuredOutput ?? ""
 			);
 		case "ctx":
 			return request.params.what === "input"
@@ -49,22 +49,36 @@ export async function answerHost(
 				: recentEntries(apiReader(api), request.params.limit, context);
 		case "agents":
 			return answerAgents(request.params, request.requestId, calls, jobs, api, context);
-		case "quiz":
-			return (
-				(await nestedTool("quiz_publish", request.params as JsonObject, request.requestId, calls, api, context))
-					.structuredOutput ?? ""
-			);
-		case "memory":
-			return (
-				(await nestedTool("memory", request.params as JsonObject, request.requestId, calls, api, context))
-					.structuredOutput ?? ""
-			);
 		case "show":
 			// `data` is the kernel's base64, decoded and sniffed before Photon reads it.
 			return output.show(request.params.data, imageModel((await api.agent(context)).model, api.models), images);
 		case "job":
 			return answerJob(request.params, jobs, loki, calls, api.conversationId, context);
 	}
+}
+
+// The host methods that are one nested call of one tool.
+const SINGLE_TOOLS = { llm: "llm", quiz: "quiz_publish", memory: "memory" } as const;
+
+/** `read`, `write`, `edit` or another tool a cell names: checked by Loki first, a whole-file read paged through. */
+async function answerTool(
+	request: Extract<HostRequest, { method: "tool" }>,
+	calls: CallLog,
+	loki: LokiCell,
+	api: ToolExecutionApi,
+	context: Context,
+): Promise<unknown> {
+	const { name } = request.params;
+	// The kernel's params are wire input; executeTool validates them against the tool's schema.
+	const args = request.params.args as JsonObject;
+	await checkWrites(name, args, loki, calls);
+	if (name === "read" && args.offset === undefined && args.limit === undefined) {
+		return readWhole(args, request.requestId, calls, api, context);
+	}
+	const done = await nestedTool(name, args, request.requestId, calls, api, context);
+	// Durable's schema accepted the arguments of a call that ran, so a write's path is a string.
+	if ((name === "write" || name === "edit") && typeof args.path === "string") calls.wrote(args.path);
+	return done.structuredOutput ?? "";
 }
 
 // Each subagent action is one nested call of an agents tool; reads share the `agents` tool.
