@@ -251,6 +251,8 @@ describe("detached cells", () => {
 	it("report a cell a previous process left detached as lost, once", async () => {
 		const where = workspace();
 		const first = await open(where);
+		// A detached cell only exists after the user typed: a session nothing was typed in is removed when it closes.
+		await (await first.session.submit(first.session.root, "start", context))?.wait(context);
 		const record: CellRecord = {
 			id: "cell-9",
 			cell: 9,
