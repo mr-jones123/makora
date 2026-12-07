@@ -26,7 +26,7 @@ import type { KernelStatus } from "../kernel/manager.ts";
 import type { CellRecord } from "../repl/cells.ts";
 import type { JobRecord } from "../repl/jobs.ts";
 import type { MakoraSession } from "../session.ts";
-import { type TranscriptRow, transcriptRows } from "../transcript-rows.ts";
+import { resultRow, type TranscriptRow, transcriptRows } from "../transcript-rows.ts";
 import { totalCost } from "../usage.ts";
 
 /** A message the TUI itself adds to the transcript: command output, login steps, errors. */
@@ -261,20 +261,22 @@ export class SessionFeed {
 		const rows: FeedRow[] = [
 			...(this.#local.get(undefined) ?? []),
 			...transcriptRows(this.#entries, live, (entry) => this.#local.get(entry.id) ?? []),
-			...(inbox?.items ?? []).flatMap((item): QueuedRow[] =>
-				item.mode === "write"
-					? []
-					: [
-							{
-								kind: "queued",
-								key: `queued:${item.id}`,
-								id: item.id,
-								mode: item.mode,
-								text: inputText(item.content),
-								content: item.content,
-							},
-						],
-			),
+			...(inbox?.items ?? []).flatMap((item): FeedRow[] => {
+				if (item.mode === "write") return [];
+				// A job's or a detached cell's end waits in the inbox as its own entry: shown as its row, not its XML.
+				const result = item.entry === undefined ? undefined : resultRow(`queued:${item.id}`, item.entry);
+				if (result !== undefined) return [{ ...result, queued: true }];
+				return [
+					{
+						kind: "queued",
+						key: `queued:${item.id}`,
+						id: item.id,
+						mode: item.mode,
+						text: inputText(item.content),
+						content: item.content,
+					},
+				];
+			}),
 		];
 		const tasks = Object.values(this.#graph.tasks);
 		const busyConversations = new Set(

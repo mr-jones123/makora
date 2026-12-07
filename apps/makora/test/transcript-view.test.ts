@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { JobRow } from "../src/transcript-rows.ts";
 import type { FeedRow } from "../src/tui/session-feed.ts";
-import { theme } from "../src/tui/theme.ts";
+import { jobColor, theme } from "../src/tui/theme.ts";
 import { TranscriptView } from "../src/tui/transcript-view.ts";
 
 const render = (rows: readonly FeedRow[], width = 40, expanded = false) =>
@@ -86,5 +86,21 @@ describe("a job row", () => {
 
 	it("colors a non-zero exit as an error", () => {
 		assert.ok(render([{ ...row, exitCode: 143 }])[0]?.includes(theme.error("done · exit 143")));
+	});
+
+	it("draws its id in the job's own color, the one the jobs panel uses", () => {
+		assert.ok(render([row])[0]?.includes(jobColor("job-4f1247c2")("↩ job job-4f1247c2")));
+	});
+
+	it("says it is queued while it waits in the inbox", () => {
+		assert.deepEqual(plain([{ ...row, queued: true }], 60), ["↩ job job-4f1247c2 · done · exit 0 (queued)"]);
+	});
+});
+
+describe("job colors", () => {
+	it("give one job the same color every time and spread many jobs over several colors", () => {
+		assert.equal(jobColor("job-1dc14a8b")("x"), jobColor("job-1dc14a8b")("x"));
+		const ids = ["job-1dc14a8b", "job-2b50f0ae", "job-95bb35ff", "job-529c33d9", "job-24e374a9", "job-4f1247c2"];
+		assert.ok(new Set(ids.map((id) => jobColor(id)("x"))).size >= 3);
 	});
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ConversationId, EntryId, EntryRecord, JsonObject } from "@earendil-works/pi-durable";
 import { JOB_RESULT_ENTRY } from "../src/repl/jobs.ts";
-import { toolCellOf, transcriptRows } from "../src/transcript-rows.ts";
+import { resultRow, toolCellOf, transcriptRows } from "../src/transcript-rows.ts";
 
 const call = { id: "call-1", name: "python", arguments: { code: "..." } };
 
@@ -54,5 +54,24 @@ describe("a job result entry", () => {
 		assert.deepEqual(transcriptRows([entry(data)], undefined), [
 			{ kind: "job", key: "7", id: "job-1", status: "done", command: "echo a\necho b", output: "a\nb" },
 		]);
+	});
+});
+
+describe("a result waiting in the inbox", () => {
+	it("is the row its committed entry would be, so a queued <job_result> never shows as XML", () => {
+		const data = { id: "job-1", status: "done", command: "ls", text: "", exitCode: 0, output: "a" };
+		assert.deepEqual(resultRow("queued:9", { kind: JOB_RESULT_ENTRY, data }), {
+			kind: "job",
+			key: "queued:9",
+			id: "job-1",
+			status: "done",
+			command: "ls",
+			exitCode: 0,
+			output: "a",
+		});
+	});
+
+	it("is nothing for an entry that is not a result", () => {
+		assert.equal(resultRow("queued:9", { kind: "makora.agent-message", data: {} }), undefined);
 	});
 });

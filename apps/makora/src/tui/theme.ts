@@ -34,6 +34,24 @@ export const theme = {
 	band: (text: string) => `\x1b[48;2;36;40;59m${text}\x1b[49m`,
 } as const;
 
+// Distinct from the status colors (green, yellow, red), python's purple and the accent blue, so a job's color never
+// reads as its status.
+const JOB_COLORS: readonly Paint[] = [
+	rgb("#73daca"),
+	rgb("#7dcfff"),
+	rgb("#ff9e64"),
+	rgb("#ff8fc8"),
+	rgb("#cfc28a"),
+	rgb("#a9b8ff"),
+];
+
+/** The color of job `id`: the same for that job wherever it shows (panel, queued result, finished row). */
+export function jobColor(id: string): Paint {
+	let hash = 0;
+	for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+	return JOB_COLORS[hash % JOB_COLORS.length]!;
+}
+
 /** Markdown styles for assistant text. */
 export const markdownTheme: MarkdownTheme = {
 	heading: (text) => theme.bold(theme.accent(text)),

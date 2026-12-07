@@ -3,7 +3,7 @@ import { type Component, Markdown, truncateToWidth, visibleWidth, wrapTextWithAn
 import { type ToolCell, type ToolSummary, type ToolTone, toolSummary } from "../tool-cell.ts";
 import type { CellRow, JobRow } from "../transcript-rows.ts";
 import type { FeedRow } from "./session-feed.ts";
-import { markdownTheme, type Paint, theme } from "./theme.ts";
+import { jobColor, markdownTheme, type Paint, theme } from "./theme.ts";
 
 /** What the transcript draws; read at each render. */
 export interface TranscriptSource {
@@ -153,7 +153,11 @@ function jobLines(row: JobRow, width: number, expanded: boolean): string[] {
 	const status = (failed ? theme.error : JOB_STATUS[row.status])(
 		`${row.status}${row.exitCode === undefined ? "" : ` · exit ${row.exitCode}`}`,
 	);
-	const header = truncateToWidth(`${theme.shell(`↩ job ${row.id}`)}${theme.dim(" · ")}${status}`, width, "…");
+	const header = truncateToWidth(
+		`${jobColor(row.id)(`↩ job ${row.id}`)}${theme.dim(" · ")}${status}${queuedMark(row)}`,
+		width,
+		"…",
+	);
 	if (!expanded) return [header];
 	const lines = [header, ...prefixed("  $ ", "    ", row.command, width, theme.muted)];
 	const output = row.output.replace(/\s+$/, "");
@@ -171,12 +175,21 @@ const CELL_STATUS: Readonly<Record<CellRow["status"], Paint>> = {
 /** A detached cell's end: `↩ cell 67 · ok` on one line; expanded, its first code line and its output too. */
 function cellLines(row: CellRow, width: number, expanded: boolean): string[] {
 	const status = CELL_STATUS[row.status](row.status);
-	const header = truncateToWidth(`${theme.python(`↩ cell ${row.cell}`)}${theme.dim(" · ")}${status}`, width, "…");
+	const header = truncateToWidth(
+		`${theme.python(`↩ cell ${row.cell}`)}${theme.dim(" · ")}${status}${queuedMark(row)}`,
+		width,
+		"…",
+	);
 	if (!expanded) return [header];
 	const lines = [header, ...prefixed(`  ${theme.python("│")} `, "    ", row.code, width, theme.muted)];
 	const output = row.output.replace(/\s+$/, "");
 	if (output !== "") lines.push(...prefixed("  ", "  ", output, width, theme.muted));
 	return lines;
+}
+
+/** ` (queued)` for a result still waiting in the inbox for the turn that reads it. */
+function queuedMark(row: { readonly queued?: true }): string {
+	return row.queued === true ? theme.muted(" (queued)") : "";
 }
 
 function prefixed(first: string, rest: string, text: string, width: number, paint: Paint): string[] {

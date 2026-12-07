@@ -34,6 +34,8 @@ export type TranscriptRow =
 export interface JobRow {
 	readonly kind: "job";
 	readonly key: string;
+	/** Still in the inbox: the turn that reads it has not started. */
+	readonly queued?: true;
 	readonly id: string;
 	readonly status: JobStatus;
 	readonly command: string;
@@ -48,6 +50,8 @@ export type JobStatus = "done" | "failed" | "cancelled" | "lost";
 export interface CellRow {
 	readonly kind: "cell";
 	readonly key: string;
+	/** Still in the inbox: the turn that reads it has not started. */
+	readonly queued?: true;
 	readonly cell: number;
 	readonly status: CellStatus;
 	readonly code: string;
@@ -235,15 +239,10 @@ function entryRows(
 				{ kind: "agent", key, title: `memory · ${data.claims.map((id) => `#${id}`).join(", ")}`, text: data.text },
 			];
 		}
-		case CELL_DONE_ENTRY: {
-			// Written by the session's cell store when a detached cell ends, or is found lost.
-			const { cell, status, code, output } = entry.data as CellDoneData;
-			return [{ kind: "cell", key, cell, status, code, output }];
-		}
-		case JOB_RESULT_ENTRY: {
-			// Written by the session when a background job ends with no cell waiting on it.
-			return [jobRow(key, entry.data as JobResultData)];
-		}
+		// `resultRow` knows both kinds, so it returns a row for them.
+		case CELL_DONE_ENTRY:
+		case JOB_RESULT_ENTRY:
+			return [resultRow(key, { kind: entry.kind, data: entry.data })!];
 		case "makora.notice": {
 			// Written by the anchor: how a child's worktree setup went, or that its command is not approved.
 			const data = entry.data as { readonly text: string };
@@ -255,6 +254,28 @@ function entryRows(
 			return [{ kind: "notice", key, message: "A new context started here." }];
 		default:
 			return [];
+	}
+}
+
+/**
+ * The row of a background job's or a detached cell's end, from its entry: committed, or still queued in the inbox, where
+ * it waits as the same entry. Undefined for any other entry.
+ */
+export function resultRow(
+	key: string,
+	entry: { readonly kind: string; readonly data?: unknown },
+): JobRow | CellRow | undefined {
+	switch (entry.kind) {
+		case CELL_DONE_ENTRY: {
+			// Written by the session's cell store when a detached cell ends, or is found lost.
+			const { cell, status, code, output } = entry.data as CellDoneData;
+			return { kind: "cell", key, cell, status, code, output };
+		}
+		case JOB_RESULT_ENTRY:
+			// Written by the session when a background job ends with no cell waiting on it.
+			return jobRow(key, entry.data as JobResultData);
+		default:
+			return undefined;
 	}
 }
 
