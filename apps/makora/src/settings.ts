@@ -19,6 +19,8 @@ export interface MakoraSettings {
 	readonly titleModel?: ModelRef;
 	/** Whether persistent sessions snapshot REPL variables after each cell; default true. */
 	readonly snapshots?: boolean;
+	/** Seconds a python cell holds its turn before it goes on in the background (detaches); default 10. */
+	readonly detachAfterSeconds?: number;
 	/** Where subagent worktrees go; defaults are the temp folder (review) and `<home>/worktrees` (write). */
 	readonly worktrees?: { readonly review?: string; readonly write?: string };
 	readonly agents?: {
@@ -87,6 +89,7 @@ export interface SettingsFile {
 	readonly thinkingLevel: ModelThinkingLevel | undefined;
 	readonly titleModel: ModelRef | undefined;
 	readonly snapshots: boolean;
+	readonly detachAfterSeconds: number;
 	readonly worktrees: { readonly review?: string; readonly write?: string };
 	readonly maxRunningAgents: number;
 	/** The skill choices in effect, defaults filled in. */
@@ -113,6 +116,8 @@ export interface SettingsFile {
 }
 
 const DEFAULT_MAX_RUNNING = 4;
+
+const DEFAULT_DETACH_AFTER_S = 10;
 const DEFAULT_DREAM_BUDGET_USD = 2;
 const DEFAULT_SETUP_TIMEOUT_MINUTES = 10;
 
@@ -159,6 +164,9 @@ export function openSettings(file: string): SettingsFile {
 		},
 		get snapshots() {
 			return current().snapshots ?? true;
+		},
+		get detachAfterSeconds() {
+			return current().detachAfterSeconds ?? DEFAULT_DETACH_AFTER_S;
 		},
 		get worktrees() {
 			return current().worktrees ?? {};
@@ -229,10 +237,18 @@ type ParsedSettings = { readonly value: MakoraSettings; readonly warnings: reado
 // `settings.json` is user-edited: the trust boundary of settings.
 function parseSettings(raw: unknown): ParsedSettings {
 	if (typeof raw !== "object" || raw === null) return { value: {}, warnings: [] };
-	const { model, thinkingLevel, titleModel, snapshots, worktrees, agents, pstack, memory, skills } = raw as Record<
-		string,
-		unknown
-	>;
+	const {
+		model,
+		thinkingLevel,
+		titleModel,
+		snapshots,
+		detachAfterSeconds,
+		worktrees,
+		agents,
+		pstack,
+		memory,
+		skills,
+	} = raw as Record<string, unknown>;
 	const settings: {
 		-readonly [Key in keyof MakoraSettings]: MakoraSettings[Key];
 	} = {};
@@ -245,6 +261,8 @@ function parseSettings(raw: unknown): ParsedSettings {
 	const level = MODEL_THINKING_LEVELS.find((candidate) => candidate === thinkingLevel);
 	if (level !== undefined) settings.thinkingLevel = level;
 	if (typeof snapshots === "boolean") settings.snapshots = snapshots;
+	if (typeof detachAfterSeconds === "number" && Number.isFinite(detachAfterSeconds) && detachAfterSeconds > 0)
+		settings.detachAfterSeconds = detachAfterSeconds;
 	if (typeof worktrees === "object" && worktrees !== null) {
 		const { review, write } = worktrees as Record<string, unknown>;
 		settings.worktrees = {
