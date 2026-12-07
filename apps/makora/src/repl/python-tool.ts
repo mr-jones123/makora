@@ -1,39 +1,39 @@
 // The `python` tool: runs one cell in the conversation's kernel and returns its result, or, for a cell still running
 // after its detach delay, returns at once and leaves the cell to the session's CellHost (`cells.ts`).
-import { type Context, withAbortSignal } from "@earendil-works/chord/context";
-import type { Models, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
+import type { Models } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	defineDoc,
 	defineTool,
-	type JsonObject,
-	type NestedToolExecutionResult,
 	type ToolExecutionApi,
 	type ToolExecutionResult,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import type { ImageProcessor, ReadToolDetails } from "@earendil-works/pi-durable/tools";
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
-import { imageModel } from "../images.ts";
-import { describeExit, type Kernel, type KernelOutcome, MessageWaiting } from "../kernel/kernel.ts";
+import { describeExit, type Kernel, type KernelOutcome } from "../kernel/kernel.ts";
 import type { KernelManager } from "../kernel/manager.ts";
-import type { AgentAction, ExecuteResult, HostRequest } from "../kernel/protocol.ts";
+import type { ExecuteResult } from "../kernel/protocol.ts";
 import type { Pointers } from "../memory/pointers.ts";
-import { CallLog, checkWrites } from "./call-log.ts";
-import { finishCell } from "./cell-end.ts";
+import { CallLog } from "./call-log.ts";
+import { finishCell, snapshotNow } from "./cell-end.ts";
 import { CellOutput } from "./cell-output.ts";
 import { CellRun } from "./cell-run.ts";
+import { endDetached, openSideKernel, type ToolState } from "./cell-side.ts";
 import type { CellHost, CellRecord } from "./cells.ts";
 import { answerDetached, type DetachedCell } from "./detached-calls.ts";
 import type { CellKernel, CellSnapshot, PythonDetails } from "./details.ts";
 import { changedFiles } from "./git-tree.ts";
-import { apiReader, findRestorePoint, latestInput, type RestorePoint, recentEntries } from "./history.ts";
-import { answerJob, type CellJobs, startedJobs } from "./job-calls.ts";
+import { findRestorePoint, type RestorePoint } from "./history.ts";
+import { answerHost } from "./host-calls.ts";
+import { type CellJobs, startedJobs } from "./job-calls.ts";
 import type { JobRunner } from "./jobs.ts";
-import { type LokiCell, LokiSession } from "./loki.ts";
+import { LokiSession } from "./loki.ts";
 import { SecretMasker } from "./secrets.ts";
-import type { SteerWatch, UserSteers } from "./steers.ts";
+import { type CellRoute, SideKernels } from "./side-kernel.ts";
+import type { UserSteers } from "./steers.ts";
 
 /** Whether and where cells are snapshotted. */
 export type SnapshotPolicy =
@@ -107,9 +107,16 @@ function detachDelay(asked: number | undefined, options: PythonToolOptions): num
 
 /** The `python` tool for one session. */
 export function createPythonTool(options: PythonToolOptions): ToolRegistration<typeof PythonParameters, PythonDetails> {
-	// The snapshot each conversation's kernel last saved or restored, the base its next snapshot compares against.
-	const latest = new Map<ConversationId, CellSnapshot>();
-	const loki = new LokiSession();
+	const state: ToolState = {
+		// The snapshot each conversation's kernel last saved or restored, the base its next snapshot compares against.
+		latest: new Map(),
+		sideLatest: new Map(),
+		loki: new LokiSession(),
+		sides: new SideKernels(
+			options.kernels,
+			() => options.snapshots.kind === "session" && options.snapshots.enabled(),
+		),
+	};
 	return defineTool({
 		name: "python",
 		description:
@@ -126,8 +133,7 @@ export function createPythonTool(options: PythonToolOptions): ToolRegistration<t
 					detachAfterMs: detachDelay(args.detach_after, options) * 1000,
 				},
 				options,
-				latest,
-				loki,
+				state,
 				api,
 				context,
 			),
@@ -141,13 +147,28 @@ async function runCell(
 	code: string,
 	limits: CellLimits,
 	options: PythonToolOptions,
-	latest: Map<ConversationId, CellSnapshot>,
-	loki: LokiSession,
+	state: ToolState,
 	api: ToolExecutionApi<PythonDetails>,
 	context: Context,
 ): Promise<ToolExecutionResult<PythonDetails>> {
-	const busy = options.cells.running(api.conversationId)[0];
-	if (busy !== undefined) return busyResult(busy.cell);
+	const route = await state.sides.route(api.conversationId);
+	if (route.kind === "busy") return busyResult(route.cell);
+	try {
+		return await runRoutedCell(code, limits, route, options, state, api, context);
+	} finally {
+		if (route.kind === "side") route.release();
+	}
+}
+
+async function runRoutedCell(
+	code: string,
+	limits: CellLimits,
+	route: Exclude<CellRoute, { kind: "busy" }>,
+	options: PythonToolOptions,
+	state: ToolState,
+	api: ToolExecutionApi<PythonDetails>,
+	context: Context,
+): Promise<ToolExecutionResult<PythonDetails>> {
 	const cell = await api.commit(async (tx) => {
 		const count = await tx.doc(CellCount, api.conversationId);
 		count.cells += 1;
@@ -156,22 +177,13 @@ async function runCell(
 	const cwd = (await api.agent(context)).cwd ?? options.defaultCwd;
 	const masker = new SecretMasker();
 	const output = new CellOutput(api, masker);
-	let { kernel, fresh } = await options.kernels.acquire(api.conversationId, cwd, context);
-	if (fresh) {
-		const prepared = await prepareKernel(kernel, cwd, options, latest, api, context).catch(async (error: unknown) => {
-			// Left running unrestored, the kernel would serve the next cell, whose snapshot would replace the restore
-			// point with an empty namespace.
-			kernel.kill();
-			await kernel.exited;
-			throw error;
-		});
-		kernel = prepared.kernel;
-		if (prepared.notice !== undefined) output.notice(prepared.notice);
-	}
+	// The side kernel keeps its own last snapshot: its pickles are only comparable with its own.
+	const latest = route.kind === "side" ? state.sideLatest : state.latest;
+	const kernel = await openKernel(route, cwd, options, state, api, context, output);
 	const base: CellKernel = { cell, python: kernel.python, dill: kernel.dill, cwd: kernel.cwd };
 	await api.details({ kernel: base }, context);
 	const calls = new CallLog(masker);
-	const guard = await loki.open(kernel.cwd);
+	const guard = await state.loki.open(kernel.cwd);
 	const run = new CellRun(api, options, context);
 	const jobs: CellJobs = {
 		runner: options.jobs,
@@ -189,6 +201,7 @@ async function runCell(
 		loki: guard,
 		jobs,
 	};
+	const before = state.latest.get(api.conversationId);
 	const execution = kernel.execute(
 		code,
 		limits.timeoutMs,
@@ -210,11 +223,14 @@ async function runCell(
 			latest,
 			api.conversationId,
 		);
-	if ((await run.until(execution, limits.detachAfterMs)) === "ended") {
+	// A side cell holds its turn to the end: a second detached cell would need a third kernel and a merge of merges.
+	const detachAfter = route.kind === "side" ? limits.timeoutMs + 60_000 : limits.detachAfterMs;
+	if ((await run.until(execution, detachAfter)) === "ended") {
 		const { content, isError, details } = await finish(await execution);
 		return { output: content, isError, details };
 	}
 	output.detach();
+	state.sides.occupy(api.conversationId, cell, before);
 	const record: CellRecord = {
 		id: `cell-${cell}`,
 		cell,
@@ -225,21 +241,45 @@ async function runCell(
 	};
 	await options.cells.detach(
 		record,
-		execution.then(async (outcome) => {
-			const ended = await finish(outcome);
-			return {
-				status: outcome.kind === "died" ? "error" : outcome.value.status,
-				output: contentText(ended.content),
-				kernel: ended.details.kernel,
-				...(ended.details.calls === undefined ? {} : { calls: ended.details.calls }),
-				...(ended.details.snapshot === undefined ? {} : { snapshot: ended.details.snapshot }),
-			};
-		}),
+		execution.then((outcome) => endDetached(outcome, cell, kernel, finish, options, state, api.conversationId)),
 	);
 	return {
 		output: [{ type: "text", text: detachedText(cell, limits.detachAfterMs, output.sofar()) }],
 		details: { kernel: base, ...calls.details(), ...startedJobs(jobs), detached: true },
 	};
+}
+
+/**
+ * The kernel a routed cell runs in: the conversation's own, restored from the newest snapshot when it was just started,
+ * or its side kernel, restored from the snapshot the detached cell started from and snapshotted again right away.
+ */
+async function openKernel(
+	route: Exclude<CellRoute, { kind: "busy" }>,
+	cwd: string,
+	options: PythonToolOptions,
+	state: ToolState,
+	api: ToolExecutionApi<PythonDetails>,
+	context: Context,
+	output: CellOutput,
+): Promise<Kernel> {
+	if (route.kind === "side") return openSideKernel(route, cwd, options, state, api.conversationId, context, output);
+	let { kernel, fresh } = await options.kernels.acquire(api.conversationId, cwd, context);
+	if (!fresh) return kernel;
+	const prepared = await prepareKernel(kernel, cwd, options, state.latest, api, context).catch(
+		async (error: unknown) => {
+			// Left running unrestored, the kernel would serve the next cell, whose snapshot would replace the restore
+			// point with an empty namespace.
+			kernel.kill();
+			await kernel.exited;
+			throw error;
+		},
+	);
+	kernel = prepared.kernel;
+	if (prepared.notice !== undefined) output.notice(prepared.notice);
+	// Snapshotted in its own process right away, so a later detach compares the kernel with itself.
+	const own = await snapshotNow(kernel, options, state.latest.get(api.conversationId));
+	if (own !== undefined) state.latest.set(api.conversationId, own);
+	return kernel;
 }
 
 /** A python call while the conversation's kernel runs a detached cell: refused at once instead of queued behind it. */
@@ -270,10 +310,6 @@ function firstLine(code: string): string {
 			.find((line) => line.trim() !== "")
 			?.trim() ?? ""
 	);
-}
-
-function contentText(content: ToolResultMessage["content"]): string {
-	return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 }
 
 /**
@@ -339,159 +375,4 @@ function restoreNotice(
 	}
 	if (failed.length > 0) lines.push(`Failed: ${failed.map((each) => `${each.name} (${each.reason})`).join(", ")}`);
 	return lines.join("\n");
-}
-
-async function answerHost(
-	request: HostRequest,
-	calls: CallLog,
-	output: CellOutput,
-	loki: LokiCell,
-	jobs: CellJobs,
-	images: ImageProcessor,
-	api: ToolExecutionApi,
-	context: Context,
-): Promise<unknown> {
-	switch (request.method) {
-		// The kernel's params are wire input; executeTool validates them against the tool's schema.
-		case "tool": {
-			const { name } = request.params;
-			const args = request.params.args as JsonObject;
-			await checkWrites(name, args, loki, calls);
-			if (name === "read" && args.offset === undefined && args.limit === undefined) {
-				return readWhole(args, request.requestId, calls, api, context);
-			}
-			const done = await nestedTool(name, args, request.requestId, calls, api, context);
-			// Durable's schema accepted the arguments of a call that ran, so a write's path is a string.
-			if ((name === "write" || name === "edit") && typeof args.path === "string") calls.wrote(args.path);
-			return done.structuredOutput ?? "";
-		}
-		case "llm":
-			return (
-				(await nestedTool("llm", request.params as JsonObject, request.requestId, calls, api, context))
-					.structuredOutput ?? ""
-			);
-		case "ctx":
-			return request.params.what === "input"
-				? latestInput(apiReader(api), context)
-				: recentEntries(apiReader(api), request.params.limit, context);
-		case "agents":
-			return answerAgents(request.params, request.requestId, calls, jobs, api, context);
-		case "quiz":
-			return (
-				(await nestedTool("quiz_publish", request.params as JsonObject, request.requestId, calls, api, context))
-					.structuredOutput ?? ""
-			);
-		case "memory":
-			return (
-				(await nestedTool("memory", request.params as JsonObject, request.requestId, calls, api, context))
-					.structuredOutput ?? ""
-			);
-		case "show":
-			// `data` is the kernel's base64, decoded and sniffed before Photon reads it.
-			return output.show(request.params.data, imageModel((await api.agent(context)).model, api.models), images);
-		case "job":
-			return answerJob(request.params, jobs, loki, calls, api.conversationId, context);
-	}
-}
-
-// Each subagent action is one nested call of an agents tool; reads share the `agents` tool.
-const AGENT_TOOLS: Readonly<Record<AgentAction, (args: JsonObject) => readonly [string, JsonObject]>> = {
-	spawn: (args) => ["spawn", args],
-	collect: (args) => ["collect", args],
-	send: (args) => ["send", args],
-	merge: (args) => ["merge", args],
-	stop: (args) => ["stop", args],
-	remove: (args) => ["remove", args],
-	finish: (args) => ["finish", args],
-	list: (args) => ["agents", { ...args, action: "list" }],
-	get: (args) => ["agents", { ...args, action: "get" }],
-	recent: (args) => ["agents", { ...args, action: "recent" }],
-};
-
-/** One subagent action of a cell, as one nested call of an agents tool. */
-async function answerAgents(
-	request: Extract<HostRequest, { method: "agents" }>["params"],
-	key: string,
-	calls: CallLog,
-	jobs: CellJobs,
-	api: ToolExecutionApi,
-	context: Context,
-): Promise<unknown> {
-	// The kernel's args are wire input; executeTool validates them against the tool's schema.
-	const [name, params] = AGENT_TOOLS[request.action](request.args as JsonObject);
-	if (request.action === "collect") return collect(params, key, calls, await jobs.watch(), api, context);
-	return (await nestedTool(name, params, key, calls, api, context)).structuredOutput ?? "";
-}
-
-// `collect` parks until its children finish. A message from the user ends the wait: the nested call, cancelled only as a
-// wait, is aborted once the cell ends, and the children run on.
-async function collect(
-	args: JsonObject,
-	key: string,
-	calls: CallLog,
-	watch: SteerWatch,
-	api: ToolExecutionApi,
-	context: Context,
-): Promise<unknown> {
-	try {
-		if (!watch.signal.aborted) {
-			const done = await nestedTool("collect", args, key, calls, api, withAbortSignal(watch.signal, context));
-			return done.structuredOutput ?? "";
-		}
-	} catch (error) {
-		if (!watch.signal.aborted || context.abortSignal?.aborted === true) throw error;
-	} finally {
-		watch.stop();
-	}
-	throw new MessageWaiting(
-		"A message from the user is waiting: end this cell to read it. The children run on; each reports back as an <agent_result> message.",
-	);
-}
-
-// Durable's read stops at its line and byte limits and says so only in a diagnostic, which a program never sees, so
-// `await read(path)` follows the continuation offsets to the end of the file. A line over the byte limit cannot be
-// continued, and is refused rather than cut.
-async function readWhole(
-	args: JsonObject,
-	key: string,
-	calls: CallLog,
-	api: ToolExecutionApi,
-	context: Context,
-): Promise<unknown> {
-	let text = "";
-	for (let offset: number | undefined; ; ) {
-		const page =
-			offset === undefined
-				? await nestedTool("read", args, key, calls, api, context)
-				: await nestedTool("read", { ...args, offset }, `${key}@${offset}`, calls, api, context);
-		// An image comes back as it is.
-		if (typeof page.structuredOutput !== "string") return page.structuredOutput ?? "";
-		// Written by Durable's read tool.
-		const truncation = (page.details as ReadToolDetails | undefined)?.truncation;
-		if (truncation?.firstLineExceedsLimit) {
-			throw new Error(`${String(args.path)}: line ${offset ?? 1} is over read's ${truncation.maxBytes}-byte limit`);
-		}
-		if (truncation?.truncated !== true) return text + page.structuredOutput;
-		// A cut page ends at a line break, which it leaves out.
-		text += `${page.structuredOutput}\n`;
-		offset = (offset ?? 1) + truncation.outputLines;
-	}
-}
-
-// A tool error without a value for programs becomes a `HostError` in the cell; one with a value (bash's exit code)
-// is the program's to read.
-async function nestedTool(
-	name: string,
-	args: JsonObject,
-	key: string,
-	calls: CallLog,
-	api: ToolExecutionApi,
-	context: Context,
-): Promise<NestedToolExecutionResult> {
-	const result = await api.executeTool(name, args, context, { key });
-	calls.add(name, args, result);
-	if (result.isError && result.structuredOutput === undefined) {
-		throw new Error(result.diagnostics.map((diagnostic) => diagnostic.message).join("\n") || `${name} failed`);
-	}
-	return result;
 }

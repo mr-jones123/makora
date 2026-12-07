@@ -38,6 +38,7 @@ from makora_rlm.protocol import (
     HostMethod,
     HostReply,
     HostRequest,
+    MergeRequest,
     RestoreRequest,
     SnapshotRequest,
     PROTOCOL_VERSION,
@@ -224,6 +225,8 @@ class Kernel:
                     self._snapshot(message)
                 case "restore":
                     self._restore(message)
+                case "merge":
+                    self._merge(message)
 
     # Runs on the reader thread, so replies and interrupts reach a cell blocked in synchronous code.
     def _read(self, stdin: BinaryIO, inbox: "asyncio.Queue[dict[str, Any]]") -> None:
@@ -365,6 +368,12 @@ class Kernel:
             request["maxVariableBytes"],
         )
         self.wire.send({"type": "snapshot_result", "id": request["id"], "manifest": manifest})
+
+    def _merge(self, request: MergeRequest) -> None:
+        merged, conflicts, failed = snapshot.merge(self.namespace, self.imports, request["blobDir"], request["plan"])
+        self.wire.send(
+            {"type": "merge_result", "id": request["id"], "merged": merged, "conflicts": conflicts, "failed": failed}
+        )
 
     def _restore(self, request: RestoreRequest) -> None:
         restored, failed = snapshot.restore(self.namespace, self.imports, request["blobDir"], request["manifest"])

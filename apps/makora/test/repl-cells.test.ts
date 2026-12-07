@@ -177,16 +177,72 @@ describe("detached cells", () => {
 		}
 	});
 
-	it("refuse a new cell at once while one is detached, and keep the detached cell's variables after it ends", async () => {
+	it("run a cell in a side kernel while one is detached, from the variables before the detached cell", async () => {
 		const { session } = await open(workspace());
 		try {
-			assert.equal((await turn(session, "import asyncio\nawait asyncio.sleep(3)\nkept = 'yes'")).detached, true);
+			await turn(session, "seen = 'before'");
+			assert.equal(
+				(await turn(session, "import asyncio\nawait asyncio.sleep(4)\nseen = 'detached'")).detached,
+				true,
+			);
+			const side = await turn(session, "print('side sees', seen)");
+			assert.equal(side.detached, false);
+			assert.match(side.text, /runs in a side kernel/);
+			assert.match(side.text, /side sees before/);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("merge the side kernel back: side-only changes are taken, a name both changed goes to side_conflicts", async () => {
+		const { session } = await open(workspace());
+		try {
+			await turn(session, "both = 'start'\nmain_only = 'start'\ngone = 1");
+			const detached = await turn(
+				session,
+				"import asyncio\nawait asyncio.sleep(4)\nboth = 'main'\nmain_only = 'main'",
+			);
+			assert.equal(detached.detached, true);
+			await turn(session, "both = 'side'\nside_only = 'side'\ndel gone");
+			const [done] = await cellDones(session.root);
+			assert.equal(done?.status, "ok", done?.output);
+			assert.match(done?.output ?? "", /Merged from the side kernel: .*side_only/);
+			assert.match(done?.output ?? "", /Changed in both kernels: both\. Each keeps cell 2's value/);
+			const after = await turn(
+				session,
+				"print(both, main_only, side_only, side_conflicts['both'], 'gone' in globals())",
+			);
+			assert.match(after.text, /main main side side False/);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("keep the merged variables across a restart", async () => {
+		const where = workspace();
+		const first = await open(where);
+		await turn(first.session, "import asyncio\nawait asyncio.sleep(3)\nfrom_main = 1");
+		await turn(first.session, "from_side = 2");
+		await cellDones(first.session.root);
+		await first.session.close();
+		const second = await open(where, first.meta);
+		try {
+			const after = await turn(second.session, "print(from_main + from_side)");
+			assert.match(after.text, /\b3\b/);
+		} finally {
+			await second.session.close();
+		}
+	});
+
+	it("refuse a new cell while one is detached when snapshots are off, as no side kernel can merge back", async () => {
+		const where = workspace();
+		writeFileSync(join(where.home, "settings.json"), JSON.stringify({ detachAfterSeconds: 1, snapshots: false }));
+		const { session } = await open(where);
+		try {
+			assert.equal((await turn(session, "import asyncio\nawait asyncio.sleep(3)")).detached, true);
 			const busy = await turn(session, "print('second')");
 			assert.match(busy.text, /Cell 1 is still running in the background \(detached\)/);
 			assert.ok(busy.ms < 3_000, `the refusal took ${busy.ms} ms`);
-			await cellDones(session.root);
-			const after = await turn(session, "kept");
-			assert.match(after.text, /Out: 'yes'/);
 		} finally {
 			await session.close();
 		}

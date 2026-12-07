@@ -84,6 +84,28 @@ export function guards(masker: SecretMasker, loki: LokiCell): Pick<PythonDetails
 	return Object.keys(counts).length === 0 ? {} : { guards: counts };
 }
 
+/**
+ * Snapshot `kernel` as it stands, for later comparison with itself: a pickle differs between processes, so a kernel
+ * restored from another process's snapshot needs one of its own. Undefined when snapshots are off or the kernel died.
+ */
+export async function snapshotNow(
+	kernel: Kernel,
+	options: Pick<PythonToolOptions, "snapshots">,
+	previous: CellSnapshot | undefined,
+): Promise<CellSnapshot | undefined> {
+	const policy = options.snapshots;
+	if (policy.kind === "off" || !policy.enabled()) return undefined;
+	const outcome = await kernel.snapshot(policy.blobDir, previous, MAX_VARIABLE_BYTES);
+	if (outcome.kind === "died") return undefined;
+	// The kernel's manifest is parsed JSON; the protocol types it with readonly arrays, which are not JsonValue.
+	const manifest = outcome.value as JsonRepresentation<SnapshotManifest>;
+	return {
+		id: `sha256:${createHash("sha256").update(JSON.stringify(manifest)).digest("hex")}`,
+		...(previous === undefined ? {} : { parent: previous.id }),
+		...manifest,
+	};
+}
+
 /** What the end of a cell saved: its snapshot and tree when snapshots are on, or why not. */
 type SavedCell = { readonly snapshot?: CellSnapshot; readonly tree?: string; readonly problem?: string };
 
@@ -99,23 +121,13 @@ export async function saveCell(
 		options.kernels.report(conversationId, { state: "running" });
 		return {};
 	}
-	const previous = latest.get(conversationId);
-	const outcome = await kernel.snapshot(policy.blobDir, previous, MAX_VARIABLE_BYTES);
-	if (outcome.kind === "died") {
-		return { problem: `kernel died (${describeExit(outcome.exit)}) while saving the snapshot of cell ${cell}` };
-	}
-	// The kernel's manifest is parsed JSON; the protocol types it with readonly arrays, which are not JsonValue.
-	const manifest = outcome.value as JsonRepresentation<SnapshotManifest>;
 	// Blobs and the tree are written before the result that references them is committed.
-	const snapshot: CellSnapshot = {
-		id: `sha256:${createHash("sha256").update(JSON.stringify(manifest)).digest("hex")}`,
-		...(previous === undefined ? {} : { parent: previous.id }),
-		...manifest,
-	};
+	const snapshot = await snapshotNow(kernel, options, latest.get(conversationId));
+	if (snapshot === undefined) return { problem: `the kernel died while saving the snapshot of cell ${cell}` };
 	latest.set(conversationId, snapshot);
 	options.kernels.report(conversationId, {
 		state: "running",
-		variables: variableCount(manifest),
+		variables: variableCount(snapshot),
 		snapshotCell: cell,
 	});
 	// The tree is a hint for the restore notice; a folder outside git, or a git error, leaves the cell without one.

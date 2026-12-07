@@ -2,7 +2,7 @@
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 
 class SnapshotVar(TypedDict):
@@ -47,6 +47,25 @@ class RestoreRequest(TypedDict):
     id: str
     blobDir: str
     manifest: SnapshotManifest
+
+
+class MergeLoad(TypedDict):
+    blob: str
+    names: list[str]
+    into: Literal["namespace", "conflicts"]
+
+
+class MergePlan(TypedDict):
+    imports: list[str]
+    loads: list[MergeLoad]
+    remove: list[str]
+
+
+class MergeRequest(TypedDict):
+    type: Literal["merge"]
+    id: str
+    blobDir: str
+    plan: MergePlan
 
 
 class CellError(TypedDict):
