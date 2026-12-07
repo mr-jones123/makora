@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import type { CellRecord } from "../src/repl/cells.ts";
 import type { JobRecord } from "../src/repl/jobs.ts";
 import { SPINNER } from "../src/tool-cell.ts";
 import { JobsPanel, lastOutputLine } from "../src/tui/jobs-panel.ts";
@@ -16,7 +17,7 @@ const job = (n: number, command = `sleep ${n}`): JobRecord => ({
 });
 
 const panel = (jobs: readonly JobRecord[], last = "tick 3", width = 80) =>
-	new JobsPanel(() => ({ jobs, lastLine: () => last, now: 192_000, frame: 2 }))
+	new JobsPanel(() => ({ jobs, cells: [], lastLine: () => last, now: 192_000, frame: 2 }))
 		.render(width)
 		.map((line) => stripTerminalSequences(line));
 
@@ -49,6 +50,26 @@ describe("the jobs panel", () => {
 
 	it("draws nothing when no job runs", () => {
 		assert.deepEqual(panel([]), []);
+	});
+});
+
+describe("a detached cell in the jobs panel", () => {
+	it("is listed before the jobs with its number, elapsed time and first code line", () => {
+		const cell: CellRecord = {
+			id: "cell-7",
+			cell: 7,
+			conversationId: 1 as ConversationId,
+			code: "await asyncio.sleep(60)",
+			startedAt: 0,
+			state: { kind: "detached" },
+		};
+		const lines = new JobsPanel(() => ({ jobs: [job(1)], cells: [cell], lastLine: () => "", now: 62_000, frame: 2 }))
+			.render(80)
+			.map((line) => stripTerminalSequences(line));
+		assert.deepEqual(lines, [
+			`${SPINNER[2]} cell 7 · 1m02s · await asyncio.sleep(60)`,
+			`${SPINNER[2]} job-00000001 · 1m02s · sleep 1`,
+		]);
 	});
 });
 

@@ -23,6 +23,7 @@ import { identityOf } from "../agents/family.ts";
 import type { AgentRecord } from "../agents/types.ts";
 import { type ForkRecord, readFork } from "../fork.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
+import type { CellRecord } from "../repl/cells.ts";
 import type { JobRecord } from "../repl/jobs.ts";
 import type { MakoraSession } from "../session.ts";
 import { type TranscriptRow, transcriptRows } from "../transcript-rows.ts";
@@ -72,6 +73,8 @@ export interface FeedState {
 	readonly kernel: KernelStatus;
 	/** The conversation's background jobs still running, for the jobs panel and the dock. */
 	readonly jobs: readonly JobRecord[];
+	/** The conversation's detached cells still running, listed with the jobs. */
+	readonly cells: readonly CellRecord[];
 	/** Something on screen moves: a run, a running tool call or a running job. */
 	readonly animating: boolean;
 }
@@ -111,7 +114,12 @@ export class SessionFeed {
 			conversation.entries(query, limit, undefined, context),
 		);
 		this.#unsubscribeKernels = session.kernels.onChange(() => this.#changed());
-		this.#unsubscribeJobs = session.jobs.onChange(() => this.#changed());
+		const unsubscribeJobs = session.jobs.onChange(() => this.#changed());
+		const unsubscribeCells = session.cells.onChange(() => this.#changed());
+		this.#unsubscribeJobs = () => {
+			unsubscribeJobs();
+			unsubscribeCells();
+		};
 	}
 
 	/** The conversation's fork record, read at `start()`; undefined for a conversation that is not a fork. */
@@ -277,6 +285,7 @@ export class SessionFeed {
 		);
 		const busy = live?.run !== undefined;
 		const jobs = this.session.jobs.running(this.conversation.id);
+		const cells = this.session.cells.running(this.conversation.id);
 		const runningTool = rows.some((row) => row.kind === "tool" && row.cell.status.kind === "running");
 		return {
 			rows,
@@ -293,7 +302,8 @@ export class SessionFeed {
 			graph: this.#graph,
 			kernel: this.session.kernels.status(this.conversation.id),
 			jobs,
-			animating: busy || jobs.length > 0 || runningTool,
+			cells,
+			animating: busy || jobs.length > 0 || cells.length > 0 || runningTool,
 		};
 	}
 
