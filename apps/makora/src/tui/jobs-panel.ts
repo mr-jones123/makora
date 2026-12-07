@@ -5,7 +5,7 @@ import type { JobRecord } from "../repl/jobs.ts";
 import { SPINNER } from "../tool-cell.ts";
 import { formatElapsed } from "./bars.ts";
 import type { SessionFeed } from "./session-feed.ts";
-import { theme } from "./theme.ts";
+import { jobColor, theme } from "./theme.ts";
 
 /** What the panel draws; read at each render. */
 export interface JobsSource {
@@ -64,9 +64,10 @@ function cellLines(cell: CellRecord, now: number, frame: number, width: number):
 }
 
 function jobLines(job: JobRecord, last: string, now: number, frame: number, width: number): string[] {
-	const spinner = theme.shell(SPINNER[frame % SPINNER.length] ?? "");
+	const color = jobColor(job.id);
+	const spinner = color(SPINNER[frame % SPINNER.length] ?? "");
 	const command = job.command.split("\n")[0] ?? "";
-	const head = `${spinner} ${theme.shell(job.id)}${theme.dim(" · ")}${theme.muted(formatElapsed(now - job.startedAt))}${theme.dim(" · ")}${theme.text(command)}`;
+	const head = `${spinner} ${color(job.id)}${theme.dim(" · ")}${theme.muted(formatElapsed(now - job.startedAt))}${theme.dim(" · ")}${theme.text(command)}`;
 	const lines = [truncateToWidth(head, width, "…")];
 	if (last !== "") lines.push(truncateToWidth(theme.dim(`  └ ${last}`), width, "…"));
 	return lines;
