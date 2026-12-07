@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -10,6 +19,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { openApp } from "../src/app.ts";
 import { pythonDetails } from "../src/repl/details.ts";
+import { LokiSession } from "../src/repl/loki.ts";
 import patterns from "../src/repl/secret-patterns.json" with { type: "json" };
 import { SecretMasker } from "../src/repl/secrets.ts";
 import { openSession } from "../src/session.ts";
@@ -203,6 +213,26 @@ describe("Loki checks", () => {
 			[true, false],
 		);
 		assert.deepEqual(results[0]!.details?.guards, { lokiNotes: 1 });
+	});
+
+	it("sends Loki the real path of a working directory reached through a symlink", async () => {
+		// A subagent's checkout under /var/folders on macOS is reached through the /var symlink, while git reports the
+		// root by its real path; Loki refused every bash() there: "shell cwd must be a non-symlinked directory inside the root".
+		const where = workspace();
+		const link = join(where.root, "link");
+		symlinkSync(where.repo, link);
+		const previous = process.env.LOKI_BIN;
+		process.env.LOKI_BIN = where.stub;
+		try {
+			const loki = await new LokiSession().open(link);
+			assert.deepEqual(await loki.check("bash", { command: "echo hi" }), { kind: "run" });
+		} finally {
+			if (previous === undefined) delete process.env.LOKI_BIN;
+			else process.env.LOKI_BIN = previous;
+		}
+		const [call] = lokiCalls(where);
+		assert.deepEqual(call!.args, ["--root", where.repo, "shell-writes", "--harness", "pi"]);
+		assert.equal(JSON.parse(call!.stdin).cwd, where.repo);
 	});
 
 	it("never calls Loki in a repository without a policy", async () => {
