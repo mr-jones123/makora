@@ -25,6 +25,7 @@ import { type MakoraSession, openEphemeralSession, openSession } from "./session
 import { describeCleanup, prepareDeletion, type SessionDeletion } from "./session-delete.ts";
 import {
 	createSession,
+	hasInput,
 	latestSession,
 	listSessions,
 	readSession,
@@ -56,7 +57,7 @@ async function main(): Promise<number> {
 			process.stderr.write(`makora: ${command.message}\n\n${USAGE}\n`);
 			return 2;
 		case "list":
-			return listCommand();
+			return listCommand(command.all);
 		case "usage":
 			return usageCommand(command.target, command.json);
 		case "remove":
@@ -142,16 +143,20 @@ function chooseForPrint(sessionsDir: string, cwd: string, choice: SessionChoice)
 	}
 }
 
-function listCommand(): number {
+function listCommand(all: boolean): number {
 	const sessions = listSessions(homePaths(makoraHome()).sessions);
-	if (sessions.length === 0) {
-		process.stdout.write("No sessions.\n");
+	const shown = all ? sessions : sessions.filter(hasInput);
+	if (shown.length === 0) {
+		process.stdout.write(all ? "No sessions.\n" : "No sessions with input.\n");
 		return 0;
 	}
-	for (const meta of sessions) {
+	for (const meta of shown) {
 		const updated = new Date(meta.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 		process.stdout.write(`${meta.id}  ${updated}  ${tildify(meta.cwd)}  ${meta.title ?? "(untitled)"}\n`);
 	}
+	const empty = sessions.length - shown.length;
+	if (empty > 0)
+		process.stdout.write(`${empty} empty ${empty === 1 ? "session" : "sessions"} not shown; makora ls --all\n`);
 	return 0;
 }
 

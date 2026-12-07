@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openApp } from "../src/app.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
-import { SessionFeed } from "../src/tui/session-feed.ts";
+import { lastAnswer, SessionFeed } from "../src/tui/session-feed.ts";
 
 describe("session feed", () => {
 	it("stops cleanly while a derived refresh is pending and the session then closes", async () => {
@@ -34,5 +34,20 @@ describe("session feed", () => {
 			process.off("unhandledRejection", onRejection);
 		}
 		assert.deepEqual(rejections, []);
+	});
+});
+
+describe("the aside's note", () => {
+	it("is the newest answer that has text, and nothing before one arrives", () => {
+		assert.equal(
+			lastAnswer([
+				{ kind: "assistant", key: "answer", text: "Use the second approach.", streaming: false },
+				{ kind: "user", key: "ask", text: "Which approach?", images: [] },
+				{ kind: "assistant", key: "thinking", text: "  \n ", streaming: false },
+			]),
+			"Use the second approach.",
+		);
+		assert.equal(lastAnswer([{ kind: "user", key: "ask", text: "Which approach?", images: [] }]), undefined);
+		assert.equal(lastAnswer([]), undefined);
 	});
 });

@@ -43,7 +43,8 @@ import {
 } from "../pstack.ts";
 import { quizRequest } from "../quiz/request.ts";
 import { reviewRequest } from "../review/request.ts";
-import { listSessions, type SessionMeta, sessionDatabase } from "../sessions.ts";
+import type { WhenBusy } from "../session.ts";
+import { hasInput, listSessions, type SessionMeta, sessionDatabase } from "../sessions.ts";
 import { type Skill, skillMessage } from "../skills.ts";
 import { updatePlan } from "../update.ts";
 import { formatReport, sessionReport } from "../usage-report.ts";
@@ -62,7 +63,12 @@ export interface CommandHost {
 	/** Close the open session and open `meta` (a new one when undefined). */
 	switchSession(meta: SessionMeta | undefined): Promise<void>;
 	/** Submit `input` to the active conversation as user input. */
-	submit(input: UserInput): Promise<void>;
+	/** Submit input to the shown conversation; while a turn runs it steers, unless `whenBusy` says to queue it. */
+	submit(input: UserInput, whenBusy?: WhenBusy): Promise<void>;
+	/** Open a temporary aside thread over the main conversation, or return to the one already open. */
+	openAside(): Promise<void>;
+	/** Send the queued prompts of the active conversation into its running turn now, the first one or all. */
+	sendQueued(all: boolean): Promise<void>;
 	/** Make conversation `id` of the open session the active one, shown in the main screen. */
 	activate(id: ConversationId): Promise<void>;
 	/** Replace the editor's draft: its text, and the images its tokens `[image #1]`, ... stand for. */
@@ -88,6 +94,19 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 	thinking: { description: "Choose the thinking level", run: chooseThinking },
 	pstack: { description: "Choose the models and thinking levels of pstack's roles", run: pstack },
 	new: { description: "Start a new session in this directory", run: (host) => host.switchSession(undefined) },
+	// The note goes in as a follow-up; without one, the temporary thread where a longer note is worked out opens.
+	btw: {
+		description: "Queue a passing note as a follow-up, or open a temporary aside thread: [text]",
+		// A passing note waits for the running turn to end; Enter steers, which would interrupt it.
+		run: async (host, args) => (args === "" ? host.openAside() : host.submit(args, "followUp")),
+	},
+	send: {
+		description: "Send queued prompts into the running turn now instead of waiting for it: [all]",
+		run: async (host, args) => {
+			if (args !== "" && args !== "all") return host.notice("Usage: /send [all]");
+			await host.sendQueued(args === "all");
+		},
+	},
 	resume: { description: "Resume another session", run: resume },
 	fork: { description: "Fork the conversation before an earlier message, with its variables and files", run: fork },
 	diff: {
@@ -489,7 +508,7 @@ async function chooseThinking(host: CommandHost, args: string): Promise<void> {
 
 async function resume(host: CommandHost): Promise<void> {
 	const current = host.feed().session.meta.id;
-	const sessions = listSessions(host.app.paths.sessions).filter((meta) => meta.id !== current);
+	const sessions = listSessions(host.app.paths.sessions).filter((meta) => meta.id !== current && hasInput(meta));
 	if (sessions.length === 0) return host.info("No other sessions.");
 	const meta = await pickSession(host.dialogs, sessions);
 	if (meta !== undefined) await host.switchSession(meta);

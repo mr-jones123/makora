@@ -11,6 +11,7 @@ import {
 	type InboxState,
 	type LiveState,
 	type ModelRef,
+	type SubmissionId,
 	type TaskGraph,
 	type TaskGraphWatch,
 	type TranscriptItem,
@@ -38,8 +39,12 @@ export interface LocalRow {
 export interface QueuedRow {
 	readonly kind: "queued";
 	readonly key: string;
+	/** The queued submission, which `sendQueued` withdraws to send it now. */
+	readonly id: SubmissionId;
 	readonly mode: "steer" | "followUp";
 	readonly text: string;
+	/** The input as it was queued, images included, so sending it now does not lose them. */
+	readonly content: UserInput;
 }
 
 /** A row the transcript view draws. */
@@ -251,7 +256,16 @@ export class SessionFeed {
 			...(inbox?.items ?? []).flatMap((item): QueuedRow[] =>
 				item.mode === "write"
 					? []
-					: [{ kind: "queued", key: `queued:${item.id}`, mode: item.mode, text: inputText(item.content) }],
+					: [
+							{
+								kind: "queued",
+								key: `queued:${item.id}`,
+								id: item.id,
+								mode: item.mode,
+								text: inputText(item.content),
+								content: item.content,
+							},
+						],
 			),
 		];
 		const tasks = Object.values(this.#graph.tasks);
@@ -300,4 +314,13 @@ function inputText(content: UserInput): string {
 	return typeof content === "string"
 		? content
 		: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+}
+
+/** The newest answer in `rows`, or undefined when the conversation has not answered yet. */
+export function lastAnswer(rows: readonly FeedRow[]): string | undefined {
+	for (let index = rows.length - 1; index >= 0; index--) {
+		const row = rows[index]!;
+		if (row.kind === "assistant" && row.text.trim() !== "") return row.text.trim();
+	}
+	return undefined;
 }

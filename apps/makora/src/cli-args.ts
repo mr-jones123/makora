@@ -20,7 +20,8 @@ export type UsageTarget =
 export type CliCommand =
 	| { readonly kind: "help" }
 	| { readonly kind: "version" }
-	| { readonly kind: "list" }
+	/** `all` also lists the sessions nothing was typed in. */
+	| { readonly kind: "list"; readonly all: boolean }
 	/** Report what one session did, or one line per recent session. */
 	| { readonly kind: "usage"; readonly target: UsageTarget; readonly json: boolean }
 	/** Delete a stored session with its worktrees. */
@@ -67,7 +68,7 @@ export const USAGE = `Usage:
   makora                       new session in this directory
   makora --continue            latest session of this directory
   makora --resume [id]         resume a session (pick one when no id)
-  makora ls                    list sessions
+  makora ls [--all]            list sessions; --all includes the ones nothing was typed in
   makora usage [id] [--json]   report a session's turns, cells, subagents, tokens and cost (default: latest here)
   makora usage --last <n> [--here] [--json]
                                one line per recent session, all directories or only this one
@@ -112,10 +113,11 @@ export function parseCli(argv: readonly string[], fakeEnv: string | undefined): 
 			case "--version":
 				return { kind: "version" };
 			case "ls":
+				return parseList(argv);
 			case "setup":
 			case "update":
 				return index === 0 && argv.length === 1
-					? { kind: arg === "ls" ? "list" : arg }
+					? { kind: arg }
 					: { kind: "error", message: `\`${arg}\` takes no options` };
 			case "rm":
 				return index === 0 && argv.length === 2 && !argv[1]!.startsWith("-")
@@ -230,6 +232,14 @@ function parseBench(args: readonly string[], fake: boolean): CliCommand {
 		fake,
 		...(limit === undefined ? {} : { limit: Number(limit) }),
 	};
+}
+
+/** `makora ls`: every session, or only the ones the user has typed in. */
+function parseList(argv: readonly string[]): CliCommand {
+	const [, ...rest] = argv;
+	if (rest.length === 0) return { kind: "list", all: false };
+	if (rest.length === 1 && rest[0] === "--all") return { kind: "list", all: true };
+	return { kind: "error", message: "`ls` takes only --all" };
 }
 
 // Memory's subcommands take positional arguments and only `--fake`, so they are parsed apart from a run's options.

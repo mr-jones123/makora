@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
 	createSession,
+	hasInput,
 	latestSession,
 	listSessions,
 	lockSession,
 	readSession,
+	removeSession,
 	SessionLockedError,
 	updateSession,
 } from "../src/sessions.ts";
@@ -18,21 +20,42 @@ import { lockInChild } from "./fixtures/lock-child.ts";
 const temporarySessions = () => mkdtempSync(join(tmpdir(), "makora-sessions-"));
 
 describe("session list", () => {
-	it("lists sessions newest updatedAt first and finds the latest one of a cwd", () => {
+	it("lists sessions newest updatedAt first and finds the latest one of a cwd the user has written in", () => {
 		const dir = temporarySessions();
 		const a = createSession(dir, "/work/a", 1_000);
 		const b = createSession(dir, "/work/b", 2_000);
 		const c = createSession(dir, "/work/a", 3_000);
 		updateSession(dir, a, { title: "first prompt" }, 4_000);
+		updateSession(dir, b, { lastInputAt: 2_000 }, 2_000);
 
 		assert.deepEqual(
 			listSessions(dir).map((meta) => meta.id),
 			[a.id, c.id, b.id],
 		);
+		// `c` is newer but nothing was typed in it, so continuing that folder resumes `a`.
 		assert.equal(latestSession(dir, "/work/a")?.id, a.id);
 		assert.equal(latestSession(dir, "/work/b")?.id, b.id);
 		assert.equal(latestSession(dir, "/work/none"), undefined);
 		assert.equal(readSession(dir, a.id)?.title, "first prompt");
+	});
+
+	it("counts a meta from before input was recorded as used when it has a title", () => {
+		const dir = temporarySessions();
+		const meta = createSession(dir, "/w", 1_000);
+		updateSession(dir, meta, { title: "old", titleSource: "first-line" }, 2_000);
+		const read = readSession(dir, meta.id);
+		assert.ok(read !== undefined);
+		assert.equal(read.lastInputAt, undefined);
+		assert.equal(hasInput(read), true);
+		assert.equal(latestSession(dir, "/w")?.id, meta.id);
+	});
+
+	it("removes a session's directory and everything in it", () => {
+		const dir = temporarySessions();
+		const meta = createSession(dir, "/w", 1_000);
+		removeSession(dir, meta.id);
+		assert.equal(existsSync(join(dir, meta.id)), false);
+		assert.equal(readSession(dir, meta.id), undefined);
 	});
 
 	it("gives time-sortable ids and skips directories without a readable meta.json", () => {

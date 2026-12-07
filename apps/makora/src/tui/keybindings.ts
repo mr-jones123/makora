@@ -18,6 +18,8 @@ export const MAKORA_KEYBINDINGS = {
 	"app.back": { defaultKeys: "escape", description: "back to main" },
 	// Enter sends input into a running turn at its next step; this key queues it until the turn ends.
 	"app.message.followUp": { defaultKeys: "alt+enter", description: "queue after turn" },
+	// In a temporary aside thread: queue its last answer as a follow-up of the main conversation, then discard it.
+	"app.aside.send": { defaultKeys: "ctrl+t", description: "send to main" },
 	"app.exit": { defaultKeys: "ctrl+d", description: "exit" },
 	"app.cancel": { defaultKeys: "ctrl+c", description: "cancel" },
 	"app.tools.expand": { defaultKeys: "ctrl+o", description: "expand cells" },
