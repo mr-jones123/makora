@@ -3,7 +3,7 @@
 // own pi shim. Loki runs only in a repository whose working tree has `.loki/loki.json`.
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { git } from "./git-tree.ts";
@@ -27,7 +27,9 @@ export class LokiSession {
 			this.#warned = true;
 			return cell;
 		}
-		return new LokiCell({ kind: "on", bin, root, cwd, before: await dirtyFiles(root) });
+		// Git reports the root by its real path, and Loki refuses a cwd that is a symlink or outside the root: a checkout
+		// under /var/folders on macOS, reached through the /var symlink, had every bash() refused.
+		return new LokiCell({ kind: "on", bin, root, cwd: await realpath(cwd), before: await dirtyFiles(root) });
 	}
 }
 
