@@ -1,5 +1,5 @@
-// makora's next release from conventional commits: which commits change what ships, the version bump, the changelog
-// section, and the release a merged release PR asks for. Pure functions; repo.ts reads git and the files.
+// makora's next release from conventional commits: which commits change what ships, the version bump, and the changelog
+// section of the release commit. Pure functions; repo.ts reads git and the files.
 import { type CommitType, parseCommitMessage } from "./commits.ts";
 
 /** One commit as git reports it. */
@@ -160,7 +160,7 @@ function entry(commit: PlannedCommit): string {
 
 const CHANGELOG_HEADER = `# makora changelog
 
-Generated from conventional commits by \`scripts/release-plan.mjs\` in the release PR; do not edit by hand.
+Generated from conventional commits by \`scripts/release-plan.mjs --write\` in each release commit; do not edit by hand.
 `;
 
 /** `CHANGELOG.md` with `section` as its newest release; `existing` is the current file, undefined when there is none. */
@@ -176,24 +176,4 @@ export function changelogSection(changelog: string, version: string): string | u
 	const body = changelog.slice(changelog.indexOf("\n", start + 1) + 1);
 	const end = body.indexOf("\n## [");
 	return (end === -1 ? body : body.slice(0, end + 1)).trim();
-}
-
-/** A version the merged release PR asks to publish, with its release notes. */
-export interface PendingRelease {
-	readonly version: string;
-	readonly notes: string;
-}
-
-/**
- * The release to publish: package.json's `version` when it is newer than every `released` version (so untagged) and
- * the changelog has its section, which only a release PR writes.
- */
-export function pendingRelease(
-	version: string,
-	released: readonly string[],
-	changelog: string | undefined,
-): PendingRelease | null {
-	if (released.some((tag) => compareVersions(tag, version) >= 0)) return null;
-	const notes = changelog === undefined ? undefined : changelogSection(changelog, version);
-	return notes === undefined ? null : { version, notes };
 }

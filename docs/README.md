@@ -14,7 +14,7 @@ fix one of them in the same change.
 | 3 | Subagents, each with its own worktree and REPL; `wait_agents`; the agents dashboard | **Built**, with pstack model tiers (`/pstack`) |
 | Quiz | `/quiz`: a self-scoring HTML quiz on what a session built and decided | **Built** |
 | Memory | `memory.save` from cells, `/dream` consolidating with a local dreamer model and escalating unsure labels, hybrid search, the session brief, recall before each message, pointers on writes, secrets kept out, the Obsidian wiki | **Built**; open: the notes vault as a source, pruning |
-| Releases | `install.sh`, `makora update`, versioning from conventional commits through a release PR | **Built**; first release 0.1.0 when its release PR merges |
+| Releases | `install.sh`, `makora update`, versions from conventional commits, released by pushing a `makora-v*` tag | **Built** |
 | 4+ | Background service, autonomous mode, evals against Prime Agent, self-evolution, sandboxes | Planned |
 
 Details and open items: [roadmap.md](roadmap.md).

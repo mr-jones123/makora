@@ -240,6 +240,12 @@ The owner's decisions for Makora, newest last. Each entry says what was decided 
   that PR tags `makora-vX.Y.Z` and publishes the GitHub release after the check, the tests and a smoke run of the
   build. The PR is where the owner sees what the next release says and decides when it ships; releasing every push
   would publish each fix separately, with nobody reading the notes first.
+- **The owner tags releases; no bot opens release PRs (owner, 2026-12-07).** Replaces the release PR above. The bot's
+  PR went unmerged, so fixes shipped on `main` (#36, #37) never reached installed makora, and its force-pushed branch
+  needed a `MAKORA_BOT_TOKEN` to get CI. Now the release commit (`release-plan.mjs --write`) goes through a normal PR,
+  and pushing `makora-vX.Y.Z` at its merge commit publishes it: `makora-release.yml` runs only on such tags, checks that
+  `package.json` and `CHANGELOG.md` at the tagged commit match the tag, and builds in CI from a clean checkout. The
+  version still comes from the commits; only the timing is a person's choice.
 - **Images: makora reads the clipboard itself, and fits images with Durable's Photon worker (builder, 2026-11-17).**
   pi's coding agent reads clipboard images in `utils/clipboard-image.ts` with its helpers, but its package exports none
   of them, and makora does not depend on it. Moving them into `packages/tui` was the preferred reuse; it was not done

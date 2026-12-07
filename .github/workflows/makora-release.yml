@@ -1,64 +1,78 @@
 name: makora-release
 
-# Each push to main either publishes the release a merged release PR asks for, or opens (or refreshes) the release PR
-# for the next version: one PR from release/makora that sets apps/makora/package.json's version and prepends the
-# changelog section, as apps/makora/scripts/release-plan.mjs plans them from the conventional commits since the last
-# makora-v* tag.
+# Pushing a makora-v<version> tag publishes that version: the tag must point at a commit whose
+# apps/makora/package.json has that version and whose CHANGELOG.md has its section, as
+# `node apps/makora/scripts/release-plan.mjs --write` writes them in the release commit. The owner decides when to
+# release and pushes the tag; nothing here opens PRs or creates tags on its own.
 on:
   push:
-    branches: [main]
+    tags: ['makora-v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing makora-v<version> tag to rebuild and republish
+        required: true
 
 permissions: {}
 
-# One run at a time, never cancelled: a second push waits until the first has tagged and published.
+# One run at a time, never cancelled: a second tag waits until the first is published.
 concurrency:
   group: makora-release
   cancel-in-progress: false
 
 jobs:
+  # A release needs a tag whose version matches package.json and a changelog section for it.
   plan:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      next: ${{ steps.plan.outputs.next }}
-      pending: ${{ steps.plan.outputs.pending }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22
-
-      - name: Plan
-        id: plan
-        run: |
-          node apps/makora/scripts/release-plan.mjs > plan.json
-          node apps/makora/scripts/release-plan.mjs --pending > pending.json
-          jq '{current, next, bump, commits: [.commits[] | "\(.sha[0:9]) \(.type // "-") \(.subject)"]}' plan.json
-          echo "next=$(jq -r '.next // empty' plan.json)" >> "$GITHUB_OUTPUT"
-          echo "pending=$(jq -r '.version // empty' pending.json)" >> "$GITHUB_OUTPUT"
-
-  # A merged release PR: test and build the version, then tag and publish it.
-  build:
-    needs: plan
-    if: needs.plan.outputs.pending != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
-      VERSION: ${{ needs.plan.outputs.pending }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag
+        id: plan
+        run: |
+          case $TAG in
+            makora-v*) ;;
+            *) echo "::error::$TAG is not a makora-v<version> tag"; exit 1 ;;
+          esac
+          version=${TAG#makora-v}
+          manifest=$(node -p "require('./apps/makora/package.json').version")
+          if [ "$manifest" != "$version" ]; then
+            echo "::error::$TAG says $version, but apps/makora/package.json at that commit says $manifest"
+            exit 1
+          fi
+          if ! grep -q "^## \[$version\]" apps/makora/CHANGELOG.md; then
+            echo "::error::apps/makora/CHANGELOG.md has no section for $version: write the release commit with release-plan.mjs --write"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # Test and build the tagged version.
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -97,12 +111,12 @@ jobs:
           printed=$("makora-$VERSION/bin/makora" --version)
           echo "$printed"
           case $printed in
-            "makora $VERSION ($GITHUB_SHA)") ;;
-            *) echo "::error::expected makora $VERSION ($GITHUB_SHA)"; exit 1 ;;
+            "makora $VERSION ($SHA)") ;;
+            *) echo "::error::expected makora $VERSION ($SHA)"; exit 1 ;;
           esac
 
       - name: Release notes
-        run: node apps/makora/scripts/release-plan.mjs --pending | jq -r .notes > apps/makora/dist/release/notes.md
+        run: node apps/makora/scripts/release-plan.mjs --notes "$VERSION" > apps/makora/dist/release/notes.md
 
       - name: Upload the release files
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -114,16 +128,15 @@ jobs:
             apps/makora/dist/release/notes.md
           if-no-files-found: error
 
-  # Rerun-safe: an existing tag must point at this commit and is kept; an existing release gets its files and notes
-  # replaced instead of a second release.
+  # Rerun-safe: an existing release gets its files and notes replaced instead of a second release.
   publish:
     needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      VERSION: ${{ needs.plan.outputs.pending }}
-      TAG: makora-v${{ needs.plan.outputs.pending }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: makora-v${{ needs.plan.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -131,19 +144,6 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: makora-release
-
-      - name: Tag
-        run: |
-          tagged=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
-          if [ -z "$tagged" ]; then
-            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
-            echo "Tagged $TAG at $GITHUB_SHA."
-          elif [ "$tagged" = "$GITHUB_SHA" ]; then
-            echo "$TAG already points at $GITHUB_SHA."
-          else
-            echo "::error::$TAG already points at $tagged, not $GITHUB_SHA."
-            exit 1
-          fi
 
       - name: Publish the GitHub release
         run: |
@@ -155,69 +155,4 @@ jobs:
           else
             # shellcheck disable=SC2086
             gh release create "$TAG" $files --verify-tag --title "makora $VERSION" --notes-file notes.md
-          fi
-
-  # Unreleased changes: force-update release/makora to main plus one release commit, and open or update its PR.
-  # A PR opened with GITHUB_TOKEN does not trigger workflows, so CI would not run on it: the push and the PR use
-  # MAKORA_BOT_TOKEN (a PAT or GitHub App token with contents and pull-requests write) when it is set. The fallback
-  # GITHUB_TOKEN needs the repository setting "Allow GitHub Actions to create and approve pull requests".
-  release-pr:
-    needs: plan
-    if: needs.plan.outputs.pending == '' && needs.plan.outputs.next != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      BRANCH: release/makora
-      VERSION: ${{ needs.plan.outputs.next }}
-      GH_TOKEN: ${{ secrets.MAKORA_BOT_TOKEN || github.token }}
-    steps:
-      - name: Note the token
-        env:
-          MAKORA_BOT_TOKEN: ${{ secrets.MAKORA_BOT_TOKEN }}
-        run: |
-          if [ -z "$MAKORA_BOT_TOKEN" ]; then
-            echo "::warning::MAKORA_BOT_TOKEN is not set; the release PR is pushed with GITHUB_TOKEN, so CI does not run on it. Close and reopen the PR, or push to it, to run CI."
-          fi
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.MAKORA_BOT_TOKEN || github.token }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 22
-
-      - name: Write the release commit
-        run: |
-          written=$(node apps/makora/scripts/release-plan.mjs --write)
-          if [ "$written" != "$VERSION" ]; then
-            echo "::error::planned $VERSION, wrote $written"
-            exit 1
-          fi
-          node apps/makora/scripts/release-plan.mjs --pending | jq -r .notes > "$RUNNER_TEMP/notes.md"
-          git config user.name "makora-bot"
-          git config user.email "makora-bot@users.noreply.github.com"
-          git switch -C "$BRANCH"
-          git add -- apps/makora/package.json apps/makora/CHANGELOG.md package-lock.json
-          git commit -m "chore(release): makora $VERSION"
-          git push --force origin "$BRANCH"
-
-      - name: Open or update the release PR
-        run: |
-          title="chore(release): makora $VERSION"
-          {
-            echo "Merging this releases makora $VERSION: the makora-release workflow tests and builds it, tags \`makora-v$VERSION\` and publishes the GitHub release. This PR is regenerated on every push to main."
-            echo
-            cat "$RUNNER_TEMP/notes.md"
-          } > "$RUNNER_TEMP/body.md"
-          number=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
-          if [ -n "$number" ]; then
-            gh pr edit "$number" --title "$title" --body-file "$RUNNER_TEMP/body.md"
-          else
-            gh pr create --head "$BRANCH" --base main --title "$title" --body-file "$RUNNER_TEMP/body.md"
           fi

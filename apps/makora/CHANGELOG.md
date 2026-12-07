@@ -1,6 +1,6 @@
 # makora changelog
 
-Generated from conventional commits by `scripts/release-plan.mjs` in the release PR; do not edit by hand.
+Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
 ## [0.9.0](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.0) - 2026-12-04
 

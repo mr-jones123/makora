@@ -152,50 +152,39 @@ the tests and a local check serve releases from `127.0.0.1`. To check a build by
 temporary directory away from the repository and run `bin/makora --version` and `bin/makora --fake -p python` with a
 temporary `MAKORA_HOME`.
 
-### Versions and the release PR
+### Versions and releases
 
-Nobody picks version numbers. `scripts/release-plan.mjs` reads the commits since the last `makora-v*` tag (the
-repository also holds upstream pi's `v*` tags, which it ignores), including the ones merges brought in, and keeps those
-that change a file under `scripts/release/repo.ts`'s shipped paths: `apps/makora/` and every workspace package makora
-depends on, transitively, through its `package.json` (today `packages/ai`, `chord`, `codemode`, `durable`, `schema`,
-`telemetry` and `tui`). The release build fails if the bundle reaches a package outside that list. Among those commits
-`fix` and `revert` bump patch, `feat` minor, `!` or a `BREAKING CHANGE:` footer major, and the other types nothing;
-the highest wins. Below 1.0 each part means one less, as Cargo reads `0.x` versions: a breaking change bumps minor and
-a `feat` bumps patch, so after 0.9.0 a release with features is 0.9.1 and only a breaking change makes it 0.10.0. A `fix(ai):` merged from upstream pi is a patch; a commit only in another app
-is nothing. Before the first tag, the plan starts at the fork point from upstream pi and proposes 0.1.0.
+Version numbers come from the commits; the owner decides when to release. `scripts/release-plan.mjs` reads the commits
+since the last `makora-v*` tag (the repository also holds upstream pi's `v*` tags, which it ignores), including the
+ones merges brought in, and keeps those that change a file under `scripts/release/repo.ts`'s shipped paths:
+`apps/makora/` and every workspace package makora depends on, transitively, through its `package.json` (today
+`packages/ai`, `chord`, `codemode`, `durable`, `schema`, `telemetry` and `tui`). The release build fails if the bundle
+reaches a package outside that list. Among those commits `fix` and `revert` bump patch, `feat` minor, `!` or a
+`BREAKING CHANGE:` footer major, and the other types nothing; the highest wins. Below 1.0 each part means one less, as
+Cargo reads `0.x` versions: a breaking change bumps minor and a `feat` bumps patch, so after 0.9.0 a release with
+features is 0.9.1 and only a breaking change makes it 0.10.0. A `fix(ai):` merged from upstream pi is a patch; a commit
+only in another app is nothing. Before the first tag, the plan starts at the fork point from upstream pi and proposes
+0.1.0.
 
 ```sh
-node apps/makora/scripts/release-plan.mjs             # the plan: { current, next, bump, commits, changelog }
-node apps/makora/scripts/release-plan.mjs --write     # what the release PR commits: the version and CHANGELOG.md
-node apps/makora/scripts/release-plan.mjs --pending   # the release a merged release PR asks for, or null
+node apps/makora/scripts/release-plan.mjs              # the plan: { current, next, bump, commits, changelog }
+node apps/makora/scripts/release-plan.mjs --write      # the release commit: the version and CHANGELOG.md
+node apps/makora/scripts/release-plan.mjs --notes X.Y.Z  # the changelog section of X.Y.Z, the release notes
 ```
 
-`makora-release.yml` runs on every push to `main`, one run at a time:
+To cut a release:
 
-1. **Plan.** Nothing to release and nothing pending: it stops.
-2. **Release PR.** Unreleased changes: it force-pushes `release/makora` as `main` plus one commit
-   `chore(release): makora X.Y.Z` (the version in `apps/makora/package.json` and `package-lock.json`, the new section on
-   top of `apps/makora/CHANGELOG.md`) and opens or updates that PR, with the section as its description. Every push to
-   `main` regenerates it, so it always lists everything unreleased.
-3. **Release.** When `package.json`'s version is newer than every tag and `CHANGELOG.md` has its section, which only
-   the merged release PR brings, it runs `npm ci --ignore-scripts`, the model data, makora's check and tests,
-   `build:release`, and `bin/makora --version` (which must print this commit, not `-dirty`). Then it tags
-   `makora-vX.Y.Z` at the commit and publishes the GitHub release with the tarball, the `.sha256` and the section as
-   notes. A rerun keeps a tag already at that commit (and fails on one elsewhere) and replaces an existing release's
-   files and notes, so it never tags twice or makes a second release.
+1. On a branch from `main`, run `release-plan.mjs --write`, commit `apps/makora/package.json`, `package-lock.json` and
+   `apps/makora/CHANGELOG.md` as `chore(release): makora X.Y.Z`, open a PR and merge it once CI passes.
+2. Tag the merge commit and push the tag: `git tag makora-vX.Y.Z <commit> && git push origin makora-vX.Y.Z`.
 
-To cut a release, merge the release PR. To release more, keep merging to `main`; the PR follows. `CHANGELOG.md` is
-generated: change a release's text by rewording commits before the release PR merges, not by editing the file.
-
-Tokens and settings, once per repository:
-
-- The secret `MAKORA_BOT_TOKEN`, a fine-grained PAT or a GitHub App token with contents and pull-requests write on this
-  repository, which the skills sync uses too. GitHub runs no workflows for a PR pushed with `GITHUB_TOKEN`, so without
-  it the release PR gets no CI: the workflow falls back to `GITHUB_TOKEN` and warns.
-- For that fallback, Settings → Actions → General → Workflow permissions: "Allow GitHub Actions to create and approve
-  pull requests".
-- Tagging and publishing use the workflow's own `GITHUB_TOKEN` with `contents: write`. If a ruleset protects tags,
-  it must let GitHub Actions create `makora-v*`.
+`makora-release.yml` runs on that tag, one run at a time. It checks that `apps/makora/package.json` at the tagged
+commit says X.Y.Z and that `CHANGELOG.md` has its section, then runs `npm ci --ignore-scripts`, the model data,
+makora's check and tests, `build:release`, and `bin/makora --version` (which must print the tagged commit, not
+`-dirty`). It publishes the GitHub release with the tarball, the `.sha256` and the section as notes. A rerun replaces an
+existing release's files and notes, so it never makes a second release; `workflow_dispatch` with a tag rebuilds and
+republishes one. `CHANGELOG.md` is generated: change a release's text by rewording commits before the release commit,
+not by editing the file. Publishing uses the workflow's own `GITHUB_TOKEN` with `contents: write`.
 
 ### Commit messages
 
@@ -211,12 +200,12 @@ share one parser, `scripts/release/commits.ts`.
 | Workflow | Runs | On |
 | --- | --- | --- |
 | `makora.yml` | Node 22 and Python 3.12 (`actions/setup-python`, pinned by commit), `npm ci`, model data, makora `check` and tests; a `loki` job (below) | PRs and pushes to `main` touching `apps/makora`, `packages`, the lockfile |
-| `makora-release.yml` | The release plan; the release PR, or the check, tests, build, tag and GitHub release of a merged one | Pushes to `main` |
+| `makora-release.yml` | The tag check, makora's check and tests, the build and the GitHub release | Pushed `makora-v*` tags |
 | `commit-messages.yml` | `commit-lint.mjs` on the first-parent commits of the PR or the push | All PRs and pushes to `main` |
 | `makora-skills.yml` | `sync-skills --check`; daily `--latest` and a sync PR | See [architecture/skills-pipeline.md](architecture/skills-pipeline.md) |
 | `ci.yml` (upstream) | Root build and check | All PRs |
 
-`makora-skills.yml`'s sync job needs the `MAKORA_BOT_TOKEN` secret; `makora-release.yml` uses it when set.
+`makora-skills.yml`'s sync job needs the `MAKORA_BOT_TOKEN` secret.
 
 ### Loki
 

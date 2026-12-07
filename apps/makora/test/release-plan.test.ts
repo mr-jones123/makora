@@ -4,7 +4,6 @@ import {
 	type Commit,
 	changelogSection,
 	nextVersion,
-	pendingRelease,
 	planRelease,
 	prependChangelog,
 	touchesShipped,
@@ -142,20 +141,5 @@ describe("the changelog", () => {
 		assert.equal(changelogSection(second, "0.2.0"), "### Fixes\n\n- b");
 		assert.equal(changelogSection(second, "0.1.0"), "### Features\n\n- a");
 		assert.equal(changelogSection(second, "0.3.0"), undefined);
-	});
-});
-
-describe("the release a merged release PR asks for", () => {
-	const changelog = prependChangelog(undefined, "## [0.1.0](u) - 2026-11-17\n\n### Features\n\n- a\n");
-
-	it("is package.json's version when it is untagged, newer than every tag, and in the changelog", () => {
-		assert.deepEqual(pendingRelease("0.1.0", [], changelog), { version: "0.1.0", notes: "### Features\n\n- a" });
-	});
-
-	it("is nothing once tagged, for an older version, or without a changelog section", () => {
-		assert.equal(pendingRelease("0.1.0", ["0.1.0"], changelog), null);
-		assert.equal(pendingRelease("0.1.0", ["0.2.0"], changelog), null);
-		assert.equal(pendingRelease("0.0.1", [], undefined), null);
-		assert.equal(pendingRelease("0.2.0", ["0.1.0"], changelog), null);
 	});
 });

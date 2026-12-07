@@ -2,14 +2,13 @@
 // makora's next release from the conventional commits since the last makora-v* tag (scripts/release/plan.ts).
 // Usage: node scripts/release-plan.mjs             print the plan: { current, next, bump, commits, changelog }
 //        node scripts/release-plan.mjs --write     write the next version to package.json, package-lock.json and
-//                                                  CHANGELOG.md, as the release PR carries them; prints the version
-//        node scripts/release-plan.mjs --pending   print the release a merged release PR asks for, { version, notes },
-//                                                  or null
+//                                                  CHANGELOG.md for the release commit; prints the version
+//        node scripts/release-plan.mjs --notes <v> print the changelog section of version <v>, the release notes
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { pendingRelease, planRelease, prependChangelog } from "./release/plan.ts";
+import { changelogSection, planRelease, prependChangelog } from "./release/plan.ts";
 import { commitsSince, releasedVersions, shippedPaths } from "./release/repo.ts";
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -22,13 +21,17 @@ const CHANGELOG = join(APP, "CHANGELOG.md");
 // pi's releases, so the first release's changelog lists the fork's own work and what was merged from upstream since.
 const FORK_POINT = "a40abecaaf39e5a11e6c4850ee5cd8ecda4958cc";
 
-const { values } = parseArgs({ options: { write: { type: "boolean" }, pending: { type: "boolean" } } });
+const { values } = parseArgs({ options: { write: { type: "boolean" }, notes: { type: "string" } } });
 const changelog = existsSync(CHANGELOG) ? readFileSync(CHANGELOG, "utf8") : undefined;
 const released = releasedVersions(ROOT);
 
-if (values.pending) {
-	const { version } = JSON.parse(readFileSync(PACKAGE, "utf8"));
-	console.log(JSON.stringify(pendingRelease(version, released, changelog), null, "\t"));
+if (values.notes !== undefined) {
+	const notes = changelog === undefined ? undefined : changelogSection(changelog, values.notes);
+	if (notes === undefined) {
+		console.error(`release-plan: CHANGELOG.md has no section for ${values.notes}`);
+		process.exit(1);
+	}
+	console.log(notes);
 } else {
 	const current = released[0] ?? null;
 	const commits = commitsSince(ROOT, current === null ? FORK_POINT : `makora-v${current}`);
