@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.4](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.4) - 2026-12-08
+
+### Fixes
+
+- **makora:** deliver a detached cell's or job's end as a steer, and keep it after Esc ([07633e8](https://github.com/mr-jones123/makora/commit/07633e8e63812b7deb8bde3abfe6a67de7d6878a))
+
 ## [0.9.3](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.3) - 2026-12-08
 
 ### Fixes
