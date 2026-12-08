@@ -75,6 +75,8 @@ messages' text only, never the images' bytes. Pasting images into a message is i
 
 ## Background jobs
 
+![Two background jobs, each in its own color in the jobs panel, then their finished rows](../demos/jobs.gif)
+
 A command that outlives its `yield_after` seconds (30 by default) keeps running outside the cell, after the cell ends,
 and the cell gets a `BashResult` whose `.job` is that command:
 
@@ -115,6 +117,35 @@ message from its parent would. The transcript shows it as `job job-3f2a91c0 · d
 left running is reported with `status="lost"` when the session opens again: its command ended with that process.
 Closing a session stops its running jobs, and stopping or removing a subagent stops its jobs without telling it,
 so their results do not wake it again; a finished subagent's jobs run on and wake it when they end.
+
+While jobs run, a panel above the dock lists them, each in its own color, with its elapsed time, its command and its
+last output line; the dock counts them. A finished job's row keeps that color, and a result still waiting for the next
+turn shows as its row marked `(queued)`.
+
+### A message ends a wait
+
+![A cell waiting on a 40-second job; a message from the user ends the wait at once and the job runs on](../demos/steer.gif)
+
+A message you send while a cell waits on a job (`await r.job.result()`, a `bash()` inside its `yield_after`) or on
+subagents (`collect()`, `wait_agents`) ends the wait within a moment: the cell raises `MessageWaiting`, the job or the
+children run on, and the model reads your message. Enter sends a message into the running turn this way; Alt+Enter
+queues it until the turn ends.
+
+## Detached cells
+
+![A cell detaches after 3 s; the next cell runs in a side kernel while it trains](../demos/detach.gif)
+
+A cell still running after 10 seconds (`detachAfterSeconds` in `settings.json`, or `detach_after` on the call)
+detaches: the `python` call returns with the output so far, the cell runs on, and its end arrives as a
+`<cell_done id="cell-N">` message with its output. The jobs panel lists it while it runs. A detached cell keeps its
+`read`, `write`, `edit`, `bash()` and `llm()`; `spawn`, `send`, `collect`, `memory`, `quiz` and `show` say to run them
+in a new cell.
+
+While a cell is detached, the next cells run in a side kernel, restored from the variables before the detached cell.
+When the detached cell ends, the side kernel's changes merge back: a variable only the side changed is taken, and one
+both changed keeps the detached cell's value, with the side's in `side_conflicts[name]`; the `<cell_done>` names
+them. With snapshots off a second cell is refused until the first ends. A detached cell a crash cut off is reported
+once as lost when the session reopens.
 
 ## Loki checks
 

@@ -2,7 +2,6 @@
 // queues to main, and sending queued prompts into a running turn now.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { titleOf } from "../title.ts";
 import { lastAnswer, type SessionFeed } from "./session-feed.ts";
 
 /** What the aside needs of the TUI. */
@@ -58,7 +57,7 @@ export class Aside {
 		await feed.session.submit(feed.session.root, note, BACKGROUND_CONTEXT, "followUp");
 		await this.#host.activate(feed.session.root.id);
 		await this.discard();
-		this.#host.info(`Queued as a follow-up: ${titleOf(note) ?? note}`);
+		this.#host.info(`Queued as a follow-up: ${noteLine(note)}`);
 	}
 
 	/** Forget the aside: its feed stops and the conversation is left behind, since nothing else refers to it. */
@@ -78,6 +77,14 @@ export class Aside {
 		this.#id = undefined;
 		this.#sending = false;
 	}
+}
+
+const NOTE_LINE = 80;
+
+/** The note's first non-empty line as it was written, cut to one short line. */
+export function noteLine(note: string): string {
+	const line = (note.split("\n").find((each) => each.trim() !== "") ?? "").trim();
+	return line.length <= NOTE_LINE ? line : `${line.slice(0, NOTE_LINE - 1)}…`;
 }
 
 /** Send the active conversation's queued prompts into its running turn now, the first one or all. */

@@ -3,6 +3,8 @@
 `/diff` or Ctrl+G opens a full-screen view of the repository's changes and history inside makora, so you do not need
 lazygit or another terminal. Esc returns to the conversation. Internals: [architecture/tui.md](../architecture/tui.md#the-diff-view).
 
+![The model edits app.py; Ctrl+G opens the diff of the change](../demos/diff.gif)
+
 ## Tabs
 
 Tab and Shift+Tab cycle through them.

@@ -32,16 +32,31 @@ Then `/login` to connect a provider. Details: [getting started](docs/getting-sta
 | --- | --- |
 | Durable sessions | SQLite sessions that resume after any crash; one writer per session; `--ephemeral` for none. [sessions](docs/features/sessions.md) |
 | Python REPL | The model works in a persistent kernel: `read`, `write`, `edit`, `bash`, `llm` from cells; variables and a git tree saved after each cell. [repl](docs/features/repl.md) |
+| Detached cells | A cell still running after 10 s lets go of the turn and runs on; the next cells run in a side kernel whose changes merge back. [repl](docs/features/repl.md#detached-cells) |
 | Subagents | `spawn(name, task, mode="write" \| "review")`: own worktree, REPL and budget; messaging; `wait_agents`; work returns only through `merge`; a child's `finish(...)` verdict is checked against its branch, `checks=` run host-side, and `retry=N` (up to 3) sends the failures back to the child. [subagents](docs/features/subagents.md) |
-| Background jobs | A `bash()` command still running after 30 s runs on as the result's `.job`; a `<job_result>` message arrives when it ends. [repl](docs/features/repl.md#background-jobs) |
+| Background jobs | A `bash()` command still running after 30 s runs on as the result's `.job`, in its own color in the jobs panel; a `<job_result>` message arrives when it ends, and a message from you ends any wait on it. [repl](docs/features/repl.md#background-jobs) |
 | Guards | [Loki](https://github.com/alfredosdpiii/loki) checks the agent's writes and shell writes in repositories with a Loki policy; secrets in cell output are masked. [repl](docs/features/repl.md#loki-checks) |
 | `makora usage` | A session's turns, cells, subagents, tokens and cost per model, guards and jobs; `/usage` in the TUI. [cli](docs/reference/cli.md) |
 | Agents dashboard | Ctrl+A: every agent's state, budget, cells, messages and changes; open, diff, merge, stop, remove. [tui](docs/features/tui.md) |
 | `/fork` and `/diff` | Fork a conversation at an earlier point, with that point's variables and files; review changes by tab. [diff](docs/features/diff.md) |
+| Aside thread | `/btw` opens a read-only thread beside the work; Ctrl+T sends its answer back. [tui](docs/features/tui.md#aside-thread) |
 | `/quiz` | A self-scoring HTML quiz on what a session built and decided, with annotated diffs. [quiz](docs/features/quiz.md) |
 | Memory | `/dream` turns a project's sessions into claims with quoted evidence; each session starts with a brief of them, each message you send brings the claims that bear on it, and writing a file names the claims about it; `memory.search` from cells; secrets never enter memory; `/wiki-setup` renders it into an Obsidian vault. [memory](docs/features/memory.md) |
 | Skills | pstack and no-mistakes bundled, used by need: the prompt indexes makora's own skills for the model to use on its own, and a request for engineering work opens with the playbook that fits it (bug fix, feature, refactoring, investigation, ...). The slash menu lists commands only; `/pstack` picks the code and judge models. [skills](docs/features/skills.md) |
 | Accounts | Several provider logins, including Claude Pro/Max, switched with `/accounts`. [accounts](docs/features/accounts.md) |
+
+### See it
+
+Recorded from makora on DeepSeek V4.1 Flash with `docs/demos/record.sh`.
+
+| | |
+| --- | --- |
+| ![Background jobs](docs/demos/jobs.gif) | ![Detached cells and the side kernel](docs/demos/detach.gif) |
+| Background jobs, each in its own color | A detached cell; the next one runs in a side kernel |
+| ![A message ends a wait](docs/demos/steer.gif) | ![Aside thread](docs/demos/aside.gif) |
+| Your message ends a wait; the job runs on | `/btw` aside thread, Ctrl+T sends back |
+| ![Agents dashboard](docs/demos/agents.gif) | ![Diff view](docs/demos/diff.gif) |
+| Ctrl+A agents dashboard | Ctrl+G diff view |
 
 ## How it fits together
 
