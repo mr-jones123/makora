@@ -16,7 +16,6 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { arr, num, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
-import { isUserSteer } from "../repl/steers.ts";
 import {
 	type AgentSelf,
 	AgentSlot,
@@ -27,7 +26,7 @@ import {
 	WaitersDoc,
 } from "./docs.ts";
 import { identityOf } from "./family.ts";
-import { AGENT_MESSAGE_ENTRY, agentMessageText, stateLines } from "./prompts.ts";
+import { agentMessageText, stateLines } from "./prompts.ts";
 import { claimSlot, freeSlot } from "./slots.ts";
 import type { AgentRecord } from "./types.ts";
 
@@ -249,11 +248,10 @@ async function endedNow(
 	conversationId: Api["conversationId"],
 	expired: boolean,
 ): Promise<Ended | undefined> {
-	// A message or a user's steer that came before this wait registered waits in the inbox until this call returns.
+	// A steer that came before this wait registered (a user's message, an agent's, a cell's or job's end) waits in the
+	// inbox until this call returns.
 	const inbox = spec.messages ? (await tx.doc(InboxDoc, conversationId)).items : [];
-	const queued = (item: (typeof inbox)[number]): boolean =>
-		isUserSteer(item) || (item.mode === "steer" && item.entry?.kind === AGENT_MESSAGE_ENTRY);
-	if (inbox.some(queued)) return { kind: "message", text: QUEUED_MESSAGE };
+	if (inbox.some((item) => item.mode === "steer")) return { kind: "message", text: QUEUED_MESSAGE };
 	const agents = (await tx.doc(AgentsDoc, conversationId)).agents;
 	return expired || isOver(spec, agents) ? { kind: "children" } : undefined;
 }

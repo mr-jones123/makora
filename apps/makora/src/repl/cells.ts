@@ -4,8 +4,8 @@
 // `makora.cells` document, so after a crash a cell a previous process left running is reported lost.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, defineDoc, type Harness } from "@earendil-works/pi-durable";
-import { admitInput, identityOf } from "../agents/family.ts";
 import type { CellKernel, CellSnapshot, NestedCall } from "./details.ts";
+import { tellEnd } from "./ends.ts";
 
 /** How a detached cell ended, or that it was lost with the process that ran it. */
 export type CellStatus = "ok" | "error" | "interrupted" | "lost";
@@ -186,7 +186,7 @@ export function cellDoneText(data: CellDoneData): string {
  * The session's cell records, in its `makora.cells` document. A detached cell's end reaches its conversation in the
  * commit that records it, as a job's does (`jobStore` in `session.ts`).
  */
-export function cellStore(harness: Harness): CellStore {
+export function cellStore(harness: Harness, notify: (message: string) => void): CellStore {
 	return {
 		save: (record) =>
 			harness.commit(async (tx) => {
@@ -195,16 +195,20 @@ export function cellStore(harness: Harness): CellStore {
 		async tell(record, data) {
 			const conversation = await harness.conversation(record.conversationId, BACKGROUND_CONTEXT);
 			if (conversation === undefined) throw new Error(`its conversation ${record.conversationId} is gone`);
-			const self = await identityOf(harness, record.conversationId, BACKGROUND_CONTEXT);
-			await harness.commit(async (tx) => {
-				(await tx.doc(CellsDoc)).cells[cellKey(record)] = record;
-				const input = {
-					content: cellDoneText(data),
-					entry: { kind: CELL_DONE_ENTRY, data },
-					requestId: `cell-done:${record.conversationId}:${record.id}:${record.startedAt}`,
-				};
-				await admitInput(tx, { handle: conversation, self }, { ...input, from: "parent" }, "followUp");
-			}, BACKGROUND_CONTEXT);
+			const input = {
+				content: cellDoneText(data),
+				entry: { kind: CELL_DONE_ENTRY, data },
+				requestId: `cell-done:${record.conversationId}:${record.id}:${record.startedAt}`,
+			};
+			await tellEnd(
+				harness,
+				conversation,
+				input,
+				async (tx) => {
+					(await tx.doc(CellsDoc)).cells[cellKey(record)] = record;
+				},
+				notify,
+			);
 		},
 		detached: async () =>
 			Object.values((await harness.snapshot(CellsDoc, BACKGROUND_CONTEXT))?.cells ?? {}).filter(

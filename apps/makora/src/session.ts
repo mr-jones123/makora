@@ -44,6 +44,7 @@ import { openInBrowser } from "./open.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { CellHost, cellStore } from "./repl/cells.ts";
+import { tellEnd } from "./repl/ends.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
@@ -316,8 +317,8 @@ async function open(
 		);
 		if (unfinished.length > 0) notify(`Restored the session; resuming ${unfinished.length} unfinished task(s).`);
 		// Before the tasks resume: a resumed cell may leave a job running at once, and its record must be kept.
-		jobs.attach(jobStore(harness));
-		cells.attach(cellStore(harness), harness);
+		jobs.attach(jobStore(harness, notify));
+		cells.attach(cellStore(harness, notify), harness);
 		harness.resume();
 		await jobs.reportLost();
 		await cells.reportLost();
@@ -549,7 +550,7 @@ async function admitUserInput(
  * conversation in the commit that records it: the root's as a follow-up, a subagent's through its anchor, as a message
  * from its parent would. The record comes masked, like cell output.
  */
-function jobStore(harness: Harness): JobStore {
+function jobStore(harness: Harness, notify: (message: string) => void): JobStore {
 	return {
 		save: (record) =>
 			harness.commit(async (tx) => {
@@ -558,7 +559,6 @@ function jobStore(harness: Harness): JobStore {
 		async tell(record, text) {
 			const conversation = await harness.conversation(record.conversationId, BACKGROUND_CONTEXT);
 			if (conversation === undefined) throw new Error(`its conversation ${record.conversationId} is gone`);
-			const self = await identityOf(harness, record.conversationId, BACKGROUND_CONTEXT);
 			const data: JobResultData = {
 				id: record.id,
 				command: record.command,
@@ -567,15 +567,16 @@ function jobStore(harness: Harness): JobStore {
 				...(record.state.kind === "done" ? { exitCode: record.state.result.exitCode } : {}),
 				output: jobResultBody(record),
 			};
-			await harness.commit(async (tx) => {
-				(await tx.doc(JobsDoc)).jobs[record.id] = record;
-				const input = {
-					content: text,
-					entry: { kind: JOB_RESULT_ENTRY, data },
-					requestId: `job-result:${record.id}`,
-				};
-				await admitInput(tx, { handle: conversation, self }, { ...input, from: "parent" }, "followUp");
-			}, BACKGROUND_CONTEXT);
+			const input = { content: text, entry: { kind: JOB_RESULT_ENTRY, data }, requestId: `job-result:${record.id}` };
+			await tellEnd(
+				harness,
+				conversation,
+				input,
+				async (tx) => {
+					(await tx.doc(JobsDoc)).jobs[record.id] = record;
+				},
+				notify,
+			);
 		},
 		running: async () =>
 			Object.values((await harness.snapshot(JobsDoc, BACKGROUND_CONTEXT))?.jobs ?? {}).filter(
