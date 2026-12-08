@@ -2,6 +2,13 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.3](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.3) - 2026-12-08
+
+### Fixes
+
+- **makora:** keep an aside note's text as written in its notice ([e938d58](https://github.com/mr-jones123/makora/commit/e938d585523161aff07e1ebe48f0797bda7f15d7))
+- **makora:** give each job its own color and show a queued job result as its row ([884ff9c](https://github.com/mr-jones123/makora/commit/884ff9c92c92b5f07b3f68d85f1958fe62ea2bfd))
+
 ## [0.9.2](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.2) - 2026-12-07
 
 ### Features
