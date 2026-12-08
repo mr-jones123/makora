@@ -88,6 +88,8 @@ The first message replaces the splash.
 
 ## The agents dashboard
 
+![Two review subagents; Ctrl+A opens the dashboard on them](../demos/agents.gif)
+
 Ctrl+A opens it; Esc returns. It lists every agent of the session: `main` (the root), its forks by label (`fork 1`),
 and the subagents by name, each indented under the agent it belongs to.
 
@@ -110,6 +112,15 @@ opens its diff against the fork point. The main conversation cannot be removed, 
 
 Details of every column and key: [subagents.md](subagents.md#the-dashboard). Forks:
 [sessions.md](sessions.md#forks).
+
+## Aside thread
+
+![/btw opens a read-only aside; Ctrl+T sends its answer to the main conversation](../demos/aside.gif)
+
+`/btw` opens a temporary thread beside the main conversation, forked from it, where the model may only `read`: a place
+to ask about something without touching the work. Ctrl+T queues its last answer to the main conversation as a
+follow-up and closes it; Esc discards it. `/btw <text>` queues a note to the running turn instead, and `/send [all]`
+sends queued prompts into the running turn now.
 
 ## Keys
 
