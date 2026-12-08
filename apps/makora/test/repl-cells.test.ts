@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Conversation, EntryRecord } from "@earendil-works/pi-durable";
+import { type Conversation, type EntryRecord, InboxDoc, LiveDoc } from "@earendil-works/pi-durable";
 import { openApp } from "../src/app.ts";
 import { CELL_DONE_ENTRY, type CellDoneData, type CellRecord, CellsDoc } from "../src/repl/cells.ts";
 import { pythonDetails } from "../src/repl/details.ts";
@@ -279,6 +279,47 @@ describe("detached cells", () => {
 			assert.equal((await cellDones(third.session.root)).length, 1);
 		} finally {
 			await third.session.close();
+		}
+	});
+});
+
+describe("a detached cell's end", () => {
+	it("ends a wait_agents for a message, so the model reads it in the same turn", async () => {
+		const { session } = await open(workspace());
+		try {
+			const submission = await session.root.submit({ type: "input", content: "detach-wait" }, context);
+			const settled = await Promise.race([submission.wait(context), sleep(15_000).then(() => undefined)]);
+			assert.equal(settled?.status, "done", "the turn never ended");
+			const [done] = await cellDones(session.root);
+			assert.equal(done?.status, "error");
+			assert.match(done?.output ?? "", /boom/);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("is written into the transcript when the turn is aborted while it waits, and starts no run", async () => {
+		const { session } = await open(workspace());
+		try {
+			await session.root.submit({ type: "input", content: "detach-busy" }, context);
+			const deadline = Date.now() + 15_000;
+			for (;;) {
+				const inbox = await session.harness.snapshot(InboxDoc, session.root.id, context);
+				if (inbox?.items.some((item) => item.mode !== "write" && item.entry?.kind === CELL_DONE_ENTRY)) break;
+				if (Date.now() > deadline) throw new Error("the <cell_done> never queued");
+				await sleep(50);
+			}
+			await session.root.abort(context);
+			const [done] = await cellDones(session.root);
+			assert.equal(done?.status, "error");
+			await sleep(500);
+			const all = await entries(session.root);
+			const last = all[all.length - 1]!;
+			assert.equal(last.kind, CELL_DONE_ENTRY);
+			assert.equal(last.model![0]!.role, "user");
+			assert.equal((await session.harness.snapshot(LiveDoc, session.root.id, context))?.run, undefined);
+		} finally {
+			await session.close();
 		}
 	});
 });

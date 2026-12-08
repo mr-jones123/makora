@@ -68,6 +68,18 @@ export const FAKE_SCRIPTS: readonly { readonly keyword: string; readonly cells: 
 			'for name in ["slice-a", "slice-b"]:\n    await spawn(name, "review", mode="review", budget={"minutes": 5})\nresults = await collect(["slice-a", "slice-b"])\nfor name, record in results.items():\n    print(name, record["state"]["kind"], record["state"]["result"]["summary"].strip()[:200])',
 		],
 	},
+	// A detached cell that fails while the turn waits for a message, or runs a cell that holds the turn.
+	{
+		keyword: "detach-wait",
+		cells: [
+			'import asyncio\nawait asyncio.sleep(2)\nraise RuntimeError("boom")',
+			{ wait: { names: [], policy: "any" } },
+		],
+	},
+	{
+		keyword: "detach-busy",
+		cells: ['import asyncio\nawait asyncio.sleep(2)\nraise RuntimeError("boom")', "import time\ntime.sleep(8)"],
+	},
 	{ keyword: "crash", cells: ["import os; os._exit(1)"] },
 	{ keyword: "scribble", cells: ['await write("late.txt", "late\\n")\nimport os; os._exit(1)'] },
 	{ keyword: "edit", cells: ['print(await edit("notes.txt", "world", "there"))'] },
