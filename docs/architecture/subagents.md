@@ -297,7 +297,10 @@ refused.
 
 Text the user types into an opened child takes the same path as a user input (`MakoraSession.submit` in
 `src/session.ts`): a steer while it runs, a wake-up that queues for a slot once it finished, refused while queued or
-removed. Its new result is recorded and reported like the first.
+removed. The new result of a round the user woke is recorded in the child's record, and the parent is not sent another
+`<agent_result>`: the user reads the answer in the child's own conversation, and the parent would take it for a late
+report (`wokenByUser` in the child's runtime, read by the anchor's `report`). A parent waiting on the child is still
+woken, and a round an agent wakes or adds to is reported as before.
 
 ## `wait_agents` and `collect`
 

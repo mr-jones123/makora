@@ -3,6 +3,7 @@
 // finished child is woken: it queues for a running slot, and its anchor submits the input as the start of its next run,
 // unless its budget keeps it stopped.
 import type { Context } from "@earendil-works/chord/context";
+import type { Draft } from "@earendil-works/chord/delta";
 import {
 	type ConversationHandle,
 	type ConversationId,
@@ -17,9 +18,11 @@ import {
 import { totalCost } from "../usage.ts";
 import {
 	AgentControl,
+	type AgentRuntime,
 	type AgentSelf,
 	AgentSelfDoc,
 	AgentsDoc,
+	type AgentsState,
 	type Relationship,
 	roundKeys,
 	SELF_KEY,
@@ -120,30 +123,63 @@ export async function admitInput(
 	if (self === undefined) return handle.submit(tx, { ...draft, whenBusy: rootWhenBusy });
 	const doc = await tx.doc(AgentsDoc, self.parentConversationId);
 	const record = doc.agents[self.name]!;
-	const runtime = doc.runtime[self.name]!;
 	switch (record.state.kind) {
 		case "queued":
 			throw new AgentUnreachable(`${self.name} is queued for a running slot; message it once it runs`);
 		case "removed":
 			throw new AgentUnreachable(`${self.name} was removed`);
 		case "running":
-			try {
-				return await handle.submit(tx, { ...draft, whenBusy: "steer", whenIdle: "reject" });
-			} catch (error) {
-				if (!(error instanceof ConversationIdle)) throw error;
-				throw new AgentUnreachable(`${self.name} is finishing its run; send again once it is done`);
-			}
+			return steerRunning(tx, doc, handle, self.name, { ...draft, from: input.from });
 		case "done":
 		case "stopped":
 		case "merged": {
 			const refusal = await wakeRefusal(tx, record, input.from);
 			if (refusal !== undefined) throw new AgentUnreachable(refusal);
+			const runtime = doc.runtime[self.name]!;
 			await tx.signal(runtime.anchor, AgentControl, roundKeys(runtime.round).control, { kind: "wake" });
-			doc.runtime[self.name] = { ...runtime, held };
+			doc.runtime[self.name] = {
+				...reportedRound(runtime),
+				held,
+				...(input.from === "user" ? { wokenByUser: true as const } : {}),
+			};
 			doc.agents[self.name] = { ...record, state: { kind: "queued" } };
 			return undefined;
 		}
 	}
+}
+
+/** Steer running child `name` with `draft`; an agent that adds to a round the user woke is owed its result. */
+async function steerRunning(
+	tx: Tx,
+	doc: Draft<AgentsState>,
+	handle: ConversationHandle,
+	name: string,
+	draft: HeldDraft & { readonly from: AgentInput["from"] },
+): Promise<SubmissionId> {
+	const { from, ...input } = draft;
+	let id: SubmissionId;
+	try {
+		id = await handle.submit(tx, { ...input, whenBusy: "steer", whenIdle: "reject" });
+	} catch (error) {
+		if (!(error instanceof ConversationIdle)) throw error;
+		throw new AgentUnreachable(`${name} is finishing its run; send again once it is done`);
+	}
+	const runtime = doc.runtime[name]!;
+	if (from !== "user" && runtime.wokenByUser) doc.runtime[name] = reportedRound(runtime);
+	return id;
+}
+
+type HeldDraft = {
+	readonly type: "input";
+	readonly content: UserInput;
+	readonly requestId: string;
+	readonly entry?: InputEntry;
+};
+
+/** `runtime` for a round whose result the parent is told. */
+function reportedRound(runtime: AgentRuntime): AgentRuntime {
+	const { wokenByUser: _user, ...reported } = runtime;
+	return reported;
 }
 
 /**

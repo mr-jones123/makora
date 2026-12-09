@@ -34,6 +34,11 @@ export type AgentRuntime = {
 	readonly round: number;
 	/** The input that woke the finished child, while it is queued for a running slot. */
 	readonly held?: HeldInput;
+	/**
+	 * The user woke this round by typing into the finished child, and no agent has added to it: its result stays in the
+	 * child's record and transcript, and the parent is not told again.
+	 */
+	readonly wokenByUser?: true;
 	/** What the child claimed with `finish(...)` in this run; the anchor moves it into the result and clears it. */
 	readonly verdict?: Verdict;
 	/** Which run of its task this is, counting the host's retries after failed checks; 1 when unset. */

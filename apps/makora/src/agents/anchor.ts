@@ -269,7 +269,7 @@ async function start(task: Task, runtime: Runtime, context: Context): Promise<vo
 		const doc = await tx.doc(AgentsDoc, runtime.conversationId);
 		const current = doc.agents[task.input.name]!;
 		if (current.state.kind !== "queued") return running({ phase: "release" });
-		const { anchor, round: previous, held, attempt } = doc.runtime[current.name]!;
+		const { anchor, round: previous, held, attempt, wokenByUser } = doc.runtime[current.name]!;
 		const round = previous + 1;
 		const keys = roundKeys(round);
 		const notify = { taskId: task.id, key: keys.settled };
@@ -284,7 +284,12 @@ async function start(task: Task, runtime: Runtime, context: Context): Promise<vo
 		}
 		doc.agents[current.name] = { ...current, state: { kind: "running" } };
 		// A run the host retried after failed checks keeps its count until the child reports.
-		doc.runtime[current.name] = { anchor, round, ...(attempt === undefined ? {} : { attempt }) };
+		doc.runtime[current.name] = {
+			anchor,
+			round,
+			...(attempt === undefined ? {} : { attempt }),
+			...(wokenByUser ? { wokenByUser } : {}),
+		};
 		// Every run, first or woken, gets the whole of `minutes`; the spend in `usd` counts across runs.
 		const minutes = current.budget.minutes;
 		return {
@@ -439,8 +444,10 @@ async function report(task: Task, runtime: Runtime, round: number, context: Cont
 	const parentSelf = await identityOf(runtime, runtime.conversationId, context);
 	const name = task.input.name;
 	await runtime.commit(async (tx) => {
-		const record = (await tx.doc(AgentsDoc, runtime.conversationId)).agents[name]!;
-		if (record.state.kind === "removed") return running({ phase: "release" });
+		const doc = await tx.doc(AgentsDoc, runtime.conversationId);
+		const record = doc.agents[name]!;
+		// The user reads a round they woke in the child's own conversation; the parent would take it for a new report.
+		if (record.state.kind === "removed" || doc.runtime[name]!.wokenByUser) return running({ phase: "release" });
 		const data: AgentResultData = { name, state: record.state };
 		try {
 			await admitInput(
