@@ -25,7 +25,8 @@ It still uses them, in two ways ported from Ultron (MIT):
   `skills.proactive: false` leaves the index out.
 - **The playbook router.** A message you send that asks for engineering work opens its run with the poteto-mode
   playbook that fits it, whole: keyword routes over your message pick Bug fix, Feature, Refactoring, Investigation,
-  Opening a PR, Babysit and others (first match wins). A question never opens a playbook that changes code; it falls to
+  Opening a PR, Babysit, Hillclimb, Session pickup, Pause safely, Autonomous run and others (first match wins). A
+  request to formally verify (TLA+, model check, prove an invariant) opens the `verify-rules` skill the same way. A question never opens a playbook that changes code; it falls to
   Investigation. Of a long message only the first and last 40 words are read, where the request stands, not the paste.
   A playbook is shown once per context, stored before your message (the TUI shows `playbook · Bug fix`), and never
   copied into memory. `skills.playbooks: false` turns it off.

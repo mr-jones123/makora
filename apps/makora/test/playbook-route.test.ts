@@ -13,7 +13,6 @@ import { createSession } from "../src/sessions.ts";
 import { discoverSkills, renderSkillIndex } from "../src/skills.ts";
 
 const context = BACKGROUND_CONTEXT;
-const PLAYBOOKS = join(INSTALL.skills, "poteto-mode", "playbooks");
 const route = (text: string) => routePlaybook(text)?.file;
 
 describe("routing a message to a playbook", () => {
@@ -41,6 +40,52 @@ describe("routing a message to a playbook", () => {
 		assert.notEqual(route("make it a slides deck for the team about the release"), "feature");
 	});
 
+	// Each new route next to the messages that must keep their old route, or none.
+	const LABELED: readonly (readonly [string, string | undefined])[] = [
+		["formally verify the cell delivery", "verify-rules"],
+		["write a TLA+ model of the job queue", "verify-rules"],
+		["model check the lock path for races", "verify-rules"],
+		["prove that the retry path holds its invariant", "verify-rules"],
+		["check every interleaving of the two writers", "verify-rules"],
+		["hillclimb the build time for the monorepo", "hillclimb"],
+		["get the test suite under 60 seconds", "hillclimb"],
+		["make startup 40% faster than it is now", "hillclimb"],
+		["keep improving the bundle size until it stops moving", "hillclimb"],
+		["pick up where the last session left off", "session-pickup"],
+		["take over the work from the other agent", "session-pickup"],
+		["pause safely here, I need to go", "pause-safely"],
+		["stop here so I can resume tomorrow", "pause-safely"],
+		["fix the tests and don't stop until they pass", "autonomous-run"],
+		["run the migration autonomously overnight", "autonomous-run"],
+		["keep going", undefined],
+		["going to bed, keep going on the fix", "bug-fix"],
+		["the dashboard got slow after the last change", "perf-issue"],
+		["make the build faster please", "perf-issue"],
+		["the parser crashes on an empty file, fix it", "bug-fix"],
+		["verify the fix landed on main", "bug-fix"],
+		["add a --json flag to makora usage please", "feature"],
+		["how does the lock path work?", "investigation"],
+		["can you formally verify this?", "verify-rules"],
+		["is the session resumed after a crash?", "investigation"],
+	];
+
+	it("routes each labeled message to its playbook, and keeps the old routes", () => {
+		const wrong = LABELED.filter(([text, file]) => route(text) !== file).map(
+			([text, file]) => `${JSON.stringify(text)}: wanted ${file}, got ${route(text)}`,
+		);
+		assert.deepEqual(wrong, []);
+	});
+
+	it("opens a skill route with the skill, named by its path when it is too long to add whole", () => {
+		const entry = playbookEntry("write a TLA+ model of the job queue", INSTALL.skills, new Set(), 1)!;
+		assert.deepEqual(entry.data, { playbook: "verify-rules", title: "Formal verification" });
+		const text = (entry.model![0] as { content: string }).content;
+		assert.match(text, /Follow the verify-rules skill below as its playbook/);
+		assert.match(text, /Read .*\/verify-rules\/SKILL\.md now, before the first edit\./);
+		const climb = playbookEntry("hillclimb the build time for the monorepo", INSTALL.skills, new Set(), 1)!;
+		assert.match((climb.model![0] as { content: string }).content, /### Hillclimb/);
+	});
+
 	it("reads only the edges of a long message, where the request stands", () => {
 		const paste = Array.from({ length: 200 }, () => "the build fails with a crash").join(" ");
 		assert.equal(route(`summarize this log for me:\n${paste}\nwhat does it say overall?`), "investigation");
@@ -48,13 +93,16 @@ describe("routing a message to a playbook", () => {
 	});
 
 	it("opens the run with the playbook whole, once per context", () => {
-		const entry = playbookEntry("the parser crashes on an empty file, fix it", PLAYBOOKS, new Set(), 1)!;
+		const entry = playbookEntry("the parser crashes on an empty file, fix it", INSTALL.skills, new Set(), 1)!;
 		assert.equal(entry.kind, PLAYBOOK_ENTRY);
 		assert.deepEqual(entry.data, { playbook: "bug-fix", title: "Bug fix" });
 		const text = (entry.model![0] as { content: string }).content;
 		assert.match(text, /^\[playbook\] This request reads as a Bug fix\. Follow poteto-mode's Bug fix playbook/);
 		assert.match(text, /### Bug fix/);
-		assert.equal(playbookEntry("fix the crash in the parser please", PLAYBOOKS, new Set(["bug-fix"]), 1), undefined);
+		assert.equal(
+			playbookEntry("fix the crash in the parser please", INSTALL.skills, new Set(["bug-fix"]), 1),
+			undefined,
+		);
 	});
 });
 

@@ -395,7 +395,7 @@ async function open(
 					})
 				: undefined;
 			const playbook = app.settings.skills.playbooks
-				? playbookEntry(text, PLAYBOOKS, await shownPlaybooks(conversation, submitContext), Date.now())
+				? playbookEntry(text, INSTALL.skills, await shownPlaybooks(conversation, submitContext), Date.now())
 				: undefined;
 			// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
 			if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
@@ -584,9 +584,6 @@ function jobStore(harness: Harness, notify: (message: string) => void): JobStore
 			),
 	};
 }
-
-// poteto-mode's playbooks, which the router opens a message with.
-const PLAYBOOKS = join(INSTALL.skills, "poteto-mode", "playbooks");
 
 /** The playbooks `conversation` was shown since its last compaction: one is shown once per context. */
 async function shownPlaybooks(conversation: Conversation, context: Context): Promise<Set<string>> {
