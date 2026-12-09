@@ -48,7 +48,7 @@ import {
 	topBar,
 	viewingLabel,
 } from "./bars.ts";
-import { pasteInto } from "./clipboard.ts";
+import { type PasteTarget, pasteImagePath, pasteInto } from "./clipboard.ts";
 import { type CommandHost, pickSession, runCommand, slashCommands } from "./commands.ts";
 import { type DashboardRow, dashboardRows } from "./dashboard.ts";
 import { Dialogs } from "./dialogs.ts";
@@ -171,6 +171,7 @@ class MakoraTui implements CommandHost {
 		this.#editor = new RoundedEditor(this.#tui, editorTheme, { paddingX: 1 });
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), options.cwd));
 		this.#editor.onSubmit = (text) => this.#submitted(text, "steer");
+		this.#editor.onPaste = (text) => pasteImagePath(text, this.#pasteTarget());
 		this.#transcript = new TranscriptView(() => ({
 			rows: this.#feed?.state.rows ?? [],
 			hasEarlier: this.#feed?.state.hasEarlier ?? false,
@@ -495,19 +496,23 @@ class MakoraTui implements CommandHost {
 		return true;
 	}
 
-	/** Ctrl+V: copied files as their paths, a clipboard image as an attachment, else the clipboard's text. */
+	/** Ctrl+V: one copied image file or a clipboard image as an attachment, other copied files as paths, else text. */
 	paste(): boolean {
-		const target = {
+		void pasteInto(this.#pasteTarget())
+			.then(() => this.#tui.requestRender())
+			.catch((error: unknown) => this.notice(`Could not paste: ${describeError(error)}`));
+		return true;
+	}
+
+	#pasteTarget(): PasteTarget {
+		return {
 			editor: this.#editor,
 			attachments: this.#attachments,
 			model: imageModel(this.#feed?.state.model, this.app.models),
 			images: this.app.images,
-			notice: (message: string) => this.notice(message),
+			notice: (message) => this.notice(message),
+			render: () => this.#tui.requestRender(),
 		};
-		void pasteInto(target)
-			.then(() => this.#tui.requestRender())
-			.catch((error: unknown) => this.notice(`Could not paste: ${describeError(error)}`));
-		return true;
 	}
 
 	openAgents(): boolean {

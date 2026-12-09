@@ -41,14 +41,18 @@ from reviewer-b (sibling)`) and the first 6 lines of the text, with `… N more 
 
 Ctrl+V pastes from the system clipboard, in this order:
 
-1. Files copied in Finder are inserted as their paths, one per line.
+1. One copied image file (PNG, JPEG, GIF, WebP or BMP) is attached as in step 2. Other files copied in Finder are
+   inserted as their paths, one per line.
 2. An image is attached. It shows in the editor as a token, `[image #1]`, which moves and deletes as one character,
    and the line above the editor lists it: `image #1 · png · 1280×800 · 210 KB`. Images larger than 2000×2000 pixels
    or 4.5 MB (the model's own limits when it declares them) are scaled down and re-encoded first, by Photon in a worker
    thread, so pasting a large photo does not freeze the screen.
 3. Otherwise the clipboard's text is inserted, as the terminal's own paste does (a long text becomes `[paste #1 …]`).
 
-Dragging a file into the terminal pastes its path as text; it is not attached, since the model can read files.
+The terminal's own paste (Cmd+V on macOS) and a file dragged into the terminal arrive as text. When that text is only
+the path of an image file, the image is attached in place of the path: a terminal that holds a clipboard image pastes
+the path of a file it saved. Any other text, a path inside a sentence or several paths are inserted as they are. A
+model that cannot see images keeps the path.
 
 Deleting a token leaves its image out, and undo brings both back. Ctrl+C clears the text and the images together. On
 Enter the message goes out as its text, with the tokens numbered `[image #1]`, `[image #2]`, … in order, followed by
@@ -134,7 +138,7 @@ sends queued prompts into the running turn now.
 | Ctrl+A | Agents dashboard | `app.agents` |
 | Ctrl+L | Model picker | `app.model.select` |
 | Ctrl+G | Diff view ([diff.md](diff.md)) | `app.diff` |
-| Ctrl+V (also Alt+V on Windows) | Paste copied files as paths, an image as an attachment, or text ([Images](#images)) | `app.clipboard.pasteImage` |
+| Ctrl+V (also Alt+V on Windows) | Paste an image or one copied image file as an attachment, other copied files as paths, or text ([Images](#images)) | `app.clipboard.pasteImage` |
 | d (dashboard) | Diff of the selected agent's work against its base commit | `app.agents.diff` |
 | m (dashboard) | Merge the selected write subagent | `app.agents.merge` |
 | s (dashboard) | Stop the selected running or queued subagent | `app.agents.stop` |

@@ -1,4 +1,5 @@
-// pi-tui's Editor drawn inside a rounded box instead of between two rules.
+// pi-tui's Editor drawn inside a rounded box instead of between two rules, with a hook that sees a terminal paste
+// before the editor inserts it.
 import {
 	Editor,
 	stripTerminalSequences,
@@ -11,6 +12,15 @@ import { theme } from "./theme.ts";
 /** An Editor with side borders and rounded corners; the autocomplete list renders below the box. */
 export class RoundedEditor extends Editor {
 	#bottom = "";
+	/** Takes a terminal paste's text before the editor inserts it; true when it did, and the editor inserts nothing. */
+	onPaste?: (text: string) => boolean;
+
+	override handleInput(data: string): void {
+		// pi-tui's terminal hands a bracketed paste over whole, in one call (the `paste` event in its `terminal.ts`).
+		const whole = this.onPaste !== undefined && data.startsWith(PASTE_START) && data.endsWith(PASTE_END);
+		if (whole && this.onPaste?.(data.slice(PASTE_START.length, -PASTE_END.length))) return;
+		super.handleInput(data);
+	}
 
 	protected override renderTopBorder(width: number, hiddenLineCount: number): string {
 		return theme.border(`╭${stripTerminalSequences(super.renderTopBorder(width, hiddenLineCount))}╮`);
@@ -36,3 +46,6 @@ export class RoundedEditor extends Editor {
 		return super.handleMouse({ ...event, x: event.x - 1, width: Math.max(1, event.width - 2) });
 	}
 }
+
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
