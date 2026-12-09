@@ -86,6 +86,45 @@ async function anchorEnded(session: MakoraSession, conversation: Conversation, n
 	});
 }
 
+/** Wait until the anchor of `conversation`'s finished child `name` sleeps again: its notify and report steps are over. */
+async function anchorRested(session: MakoraSession, conversation: Conversation, name: string): Promise<void> {
+	await until(`${name}'s anchor to rest`, async () => {
+		const doc = (await session.harness.snapshot(AgentsDoc, conversation.id, context))!;
+		const kind = doc.agents[name]!.state.kind;
+		if (kind === "queued" || kind === "running") return undefined;
+		const graph = await session.harness.watchTaskGraph(context);
+		const anchor = graph.value.tasks[String(doc.runtime[name]!.anchor)];
+		await graph.stop();
+		return anchor?.state.status === "sleeping" ? true : undefined;
+	});
+}
+
+/** Spawn the root's review child `reviewer` and wait for its first run: its conversation and when that run ended. */
+async function finishedReviewer(session: MakoraSession): Promise<{ child: Conversation; firstAt: number }> {
+	await cell(session.root, 'await spawn("reviewer", "review", mode="review")');
+	const first = (await settled(session, session.root, ["reviewer"])).reviewer!;
+	assert.ok(first.state.kind === "done");
+	return { child: (await session.harness.conversation(first.conversationId, context))!, firstAt: first.state.at };
+}
+
+/** The done state of the root's child `name` once a round of it ended after `at`. */
+function doneAfter(session: MakoraSession, name: string, at: number) {
+	return until(`${name}'s next result`, async () => {
+		const state = (await records(session, session.root.id))[name]!.state;
+		return state.kind === "done" && state.at > at ? state : undefined;
+	});
+}
+
+/** How many `<agent_result>` entries of child `name` the root has, once the child's anchor and the root are at rest. */
+async function resultReports(session: MakoraSession, name: string): Promise<number> {
+	await anchorRested(session, session.root, name);
+	await session.root.waitForIdle(context);
+	const page = await session.root.entries({}, 200, undefined, context);
+	return page.items.filter(
+		(entry) => entry.kind === AGENT_RESULT_ENTRY && (entry.data as AgentResultData).name === name,
+	).length;
+}
+
 function git(cwd: string, args: readonly string[]): string {
 	return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
@@ -288,31 +327,30 @@ describe("subagents", () => {
 		}
 	});
 
-	it("watch the run a user starts by typing into a finished child, then record and report its new result", async () => {
+	it("tell the parent about a finished child's later round only when an agent woke it or added to it", async () => {
 		const where = workspace();
 		const session = await open(where);
 		try {
-			await cell(session.root, 'await spawn("reviewer", "review", mode="review")');
-			const first = (await settled(session, session.root, ["reviewer"])).reviewer!;
-			assert.ok(first.state.kind === "done");
-			const firstAt = first.state.at;
-			const child = (await session.harness.conversation(first.conversationId, context))!;
+			const { child, firstAt } = await finishedReviewer(session);
 
 			await session.submit(child, "```python\nprint('asked again')\n```", context);
 			const woken = (await records(session, session.root.id)).reviewer?.state.kind;
 			assert.ok(woken === "queued" || woken === "running", `the input woke it (${woken})`);
-			const second = await until("the second result", async () => {
-				const record = (await records(session, session.root.id)).reviewer!;
-				return record.state.kind === "done" && record.state.at > firstAt ? record.state : undefined;
-			});
+			const second = await doneAfter(session, "reviewer", firstAt);
 			assert.match(second.result.summary, /asked again/);
+			assert.equal(await resultReports(session, "reviewer"), 1, "the user's own round is not reported");
 
-			await session.root.waitForIdle(context);
-			const page = await session.root.entries({}, 200, undefined, context);
-			const reports = page.items.filter(
-				(entry) => entry.kind === AGENT_RESULT_ENTRY && (entry.data as AgentResultData).name === "reviewer",
+			await cell(session.root, 'print(await send("reviewer", "one more look please"))');
+			const third = await doneAfter(session, "reviewer", second.at);
+			assert.equal(await resultReports(session, "reviewer"), 2, "a round the parent woke is reported");
+
+			await session.submit(child, "```python\nimport time\ntime.sleep(6)\n```", context);
+			await until("the woken run to start", async () =>
+				(await records(session, session.root.id)).reviewer?.state.kind === "running" ? true : undefined,
 			);
-			assert.equal(reports.length, 2, "the parent heard about both runs");
+			await cell(session.root, 'print(await send("reviewer", "the parent has a note"))');
+			await doneAfter(session, "reviewer", third.at);
+			assert.equal(await resultReports(session, "reviewer"), 3, "a round the parent added to is reported");
 		} finally {
 			await session.close();
 		}
