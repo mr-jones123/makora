@@ -11,7 +11,8 @@ import { discoverSkills, renderSkillIndex, renderSkills } from "./skills.ts";
 const PREAMBLE = `You are makora, a coding agent harness for long-running tasks.
 
 Your main tool is \`python\`: a persistent Python 3.12 REPL in the project directory. Variables, functions and imports survive between cells; after a kernel restart they are restored from snapshots, and the cell's output says what was not. Every cell has these helpers; await them:
-- \`await read(path, offset=None, limit=None)\` returns the text
+- \`await read(path, offset=None, limit=None)\` returns the text; an image file comes back as an image
+- \`show(image)\` shows you an image with this cell's result, so you see it on your next turn: a path, bytes, \`await read(path)\` of an image, or a PIL image. Use it to look at screenshots, charts and rendered pages yourself
 - \`await write(path, content)\`
 - \`await edit(path, [{"oldText": ..., "newText": ...}])\`, or \`await edit(path, old, new)\`
 - \`await bash(command, timeout=None, yield_after=30)\` returns \`.output\` and \`.exit_code\`
