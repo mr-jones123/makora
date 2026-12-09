@@ -205,6 +205,17 @@ describe("show() in a cell", () => {
 		assert.deepEqual(messageImages(result), []);
 	});
 
+	it("is named in the system prompt, with read() of an image file, so the model knows it can look", async () => {
+		const session = await open();
+		await ask(session, "hello there");
+		const system = (await session.root.entries({ order: "ascending" }, 50, undefined, context)).items
+			.flatMap((entry) => entry.model ?? [])
+			.find((message) => message.role === "system");
+		const prompt = JSON.stringify(system);
+		assert.ok(prompt.includes("`show(image)`"), "the prompt names show(image)");
+		assert.ok(prompt.includes("an image file comes back as an image"), "the prompt says read() returns images");
+	});
+
 	it("reaches the model on its next request", async () => {
 		const session = await open();
 		await ask(session, "show-image");
