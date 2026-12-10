@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.6](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.6) - 2026-12-10
+
+### Features
+
+- **makora:** bundle project-notes, which writes docs/ and an Obsidian note with a Pele diagram ([8738038](https://github.com/mr-jones123/makora/commit/873803844620e0e4b194d6625be99f3474ce1fde))
+
 ## [0.9.5](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.5) - 2026-12-10
 
 ### Features
