@@ -2,6 +2,18 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.5](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.5) - 2026-12-10
+
+### Features
+
+- **makora:** attach the image when a paste is an image file's path ([0d0dec4](https://github.com/mr-jones123/makora/commit/0d0dec4712636bf8d0b4134faa60028ea15fa6d1))
+- **makora:** route formal verification, hillclimb, session pickup, pause and autonomous runs ([5ea7435](https://github.com/mr-jones123/makora/commit/5ea743554e3feba7ee6df0dc97208a785b7df17f))
+
+### Fixes
+
+- **makora:** do not report a subagent round the user woke to its parent ([8359e2f](https://github.com/mr-jones123/makora/commit/8359e2f01baf864cadb9e1bc83dd568bfb8e31f5))
+- **makora:** tell the model it can look at images with show() ([9506dd6](https://github.com/mr-jones123/makora/commit/9506dd626b4592d5830a29c0f4dd89b1e9ed7fcf))
+
 ## [0.9.4](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.4) - 2026-12-08
 
 ### Fixes
