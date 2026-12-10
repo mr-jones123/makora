@@ -2,6 +2,7 @@
 // the cwd, context files, and skills with the pstack role lines when pstack's skills are among them.
 import { homedir } from "node:os";
 import { defineExtension, section } from "@earendil-works/pi-durable";
+import { identityOf } from "./agents/family.ts";
 import { discoverContextFiles, renderContextFiles } from "./context-files.ts";
 import { INSTALL } from "./install.ts";
 import type { HomePaths } from "./paths.ts";
@@ -36,14 +37,15 @@ Subagents work in parallel, each in its own git worktree with its own REPL, unde
 const PSTACK_ENTRY = "poteto-mode";
 
 /**
- * The makora extension for the home at `paths`; sections are rendered from the conversation's cwd and the `pstack`
- * choices at each request.
+ * The makora extension for the home at `paths`; sections are rendered from the conversation's cwd, the `pstack`
+ * choices and the `notes` section's text at each request.
  */
 export function makoraExtension(
 	paths: HomePaths,
 	pstack: () => PstackConfig,
 	proactive: () => boolean,
 	brief: (cwd: string) => Promise<string | undefined>,
+	notes: () => string | undefined,
 ) {
 	return defineExtension({
 		name: "makora",
@@ -64,6 +66,10 @@ export function makoraExtension(
 				return parts.length === 0 ? undefined : parts.join("\n\n");
 			}),
 			section("memory_brief", (input) => (input.env === undefined ? undefined : brief(input.env.cwd))),
+			// A subagent writes no notes: its parent writes up the work it handed out.
+			section("notes", async (input, context) =>
+				(await identityOf(input.read, input.conversationId, context)) === undefined ? notes() : undefined,
+			),
 		],
 	});
 }

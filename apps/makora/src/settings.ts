@@ -9,6 +9,7 @@ import type { HarnessSettings, ModelRef } from "@earendil-works/pi-durable";
 import { DEFAULT_DREAM_MODEL, type DreamerModel, parseDreamModel } from "./memory/dreamer.ts";
 import { DEFAULT_EMBED, type EmbedConfig } from "./memory/embed.ts";
 import { DEFAULT_WIKI_FOLDER, folderProblem } from "./memory/wiki-setup.ts";
+import { type NotesConfig, type NotesSettings, notesConfig, parseNotes } from "./notes.ts";
 import { type PstackConfig, type PstackSettings, parsePstack, pstackConfig, pstackSettings } from "./pstack.ts";
 
 /** The contents of `settings.json`. */
@@ -35,6 +36,8 @@ export interface MakoraSettings {
 	readonly pstack?: PstackSettings;
 	/** Memory: the wiki's vault and folder, embeddings, and the dream budget. */
 	readonly memory?: MemorySettings;
+	/** Project notes: the vault folder they go into, and whether finished work is written up unasked. */
+	readonly notes?: NotesSettings;
 	readonly skills?: {
 		/** List makora's own user-invoked skills in the prompt for the model to use on its own; default true. */
 		readonly proactive?: boolean;
@@ -99,6 +102,8 @@ export interface SettingsFile {
 	readonly pstack: PstackConfig;
 	/** The memory choices in effect, defaults filled in. */
 	readonly memory: MemoryConfig;
+	/** The notes choices in effect: the vault defaults to memory's, and the folder is never the one `/wiki` owns. */
+	readonly notes: NotesConfig;
 	/** What parsing the file dropped, one message each; empty when nothing was. */
 	readonly warnings: readonly string[];
 	/** Whether the user approved `approval`'s command for its repository. */
@@ -200,6 +205,10 @@ export function openSettings(file: string): SettingsFile {
 				recall: memory.recall ?? true,
 			};
 		},
+		get notes() {
+			const { notes, memory } = current();
+			return notesConfig(notes, memory?.vault, memory?.folder ?? DEFAULT_WIKI_FOLDER);
+		},
 		get warnings() {
 			return parsed().warnings;
 		},
@@ -247,11 +256,12 @@ function parseSettings(raw: unknown): ParsedSettings {
 		agents,
 		pstack,
 		memory,
+		notes,
 		skills,
 	} = raw as Record<string, unknown>;
 	const settings: {
 		-readonly [Key in keyof MakoraSettings]: MakoraSettings[Key];
-	} = {};
+	} = { ...parseNotes(notes) };
 	for (const key of ["model", "titleModel"] as const) {
 		const ref = key === "model" ? model : titleModel;
 		if (typeof ref !== "object" || ref === null) continue;

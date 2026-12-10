@@ -6,14 +6,14 @@ descriptions of model-invocable skills and reads a skill's file when a task matc
 
 ## Bundled skills
 
-Makora ships 69 skills in `apps/makora/skills`, generated from pinned upstream sources:
+Makora ships 71 skills in `apps/makora/skills`, generated from pinned upstream sources:
 
 | Group | Skills | Source |
 | --- | --- | --- |
 | pstack | `poteto-mode` and its playbooks, `how`, `why`, `interrogate`, `swarm`, `arena`, `architect`, `figure-it-out`, `show-me-your-work`, `teach`, `technical-writing`, … and 24 `principle-*` skills | `cursor/plugins` (pstack) |
 | Companions | `deslop`, `control-cli`, `control-ui`, `verify-this` | `cursor/plugins` (cursor-team-kit) |
 | no-mistakes | `no-mistakes` | `kunchenguid/no-mistakes` |
-| Makora overlays | `makora-adapter` (maps Cursor terms to makora), `create-skill`, `review`, `verify-rules`, `session-quiz` (what `/quiz` runs; [quiz.md](quiz.md)), `stitch-fuzz` (fuzzing with STITCH++) | `apps/makora/skills-src` |
+| Makora overlays | `makora-adapter` (maps Cursor terms to makora), `create-skill`, `review`, `verify-rules`, `session-quiz` (what `/quiz` runs; [quiz.md](quiz.md)), `stitch-fuzz` (fuzzing with STITCH++), `project-notes` ([below](#project-notes)) | `apps/makora/skills-src` |
 
 Most pstack skills are user-invoked only (`disable-model-invocation: true`): the model is not offered them by name.
 It still uses them, in two ways ported from Ultron (MIT):
@@ -47,6 +47,34 @@ branch, `run_in_background` becomes spawning and then `wait_agents`, and `resume
 A model slug in a pstack skill becomes the role's tier (see below). Steps that need something makora lacks are skipped
 with a `Skipped in Makora:` line. The adapter changes in the same PR as the makora API it maps to
 ([subagents.md](subagents.md)).
+
+## Project notes
+
+`project-notes` writes up a piece of work twice: technical docs in the project's `docs/`, and a simpler note in your
+Obsidian vault. The model reads it when you ask ("write this up", "save it to my notes", `/skill:project-notes`), and,
+with `notes.auto` on, at the end of work that changed behaviour, fixed a bug or measured something, once the work is
+verified.
+
+| Write-up | Where | Style |
+| --- | --- | --- |
+| Reference docs, research notes, results, invalidated runs | the project's `docs/` | `references/docs-style.md`: exact values, what a feature does not prove, counts with denominators, evidence by file and line, a limits section |
+| Work logs, debugging stories, decisions, concept notes | `<notes.vault>/<notes.folder>/<Project>/` | `references/obsidian-style.md`: the same facts in short sentences, at most five bullets a list, one diagram, a link to the doc |
+
+The note's diagram is Mermaid text rendered to SVG by `scripts/render.mjs` with a Pele 1.13.0 build that ships in the
+skill (214 KB, MIT; flowcharts, sequence and state diagrams). It needs no install and no network. The `.mmd` file is
+kept beside the `.svg` in the project folder's `assets/`. Text that is no supported diagram exits 1 with Pele's error;
+no other renderer is tried. In `docs/` a diagram stays a `mermaid` code block.
+
+What it does not do:
+
+- It writes nothing without a vault: with neither `notes.vault` nor `memory.vault` set, the prompt has no notes
+  section, and the skill asks where the vault is when you run it.
+- It never writes into `memory.folder` (default `makora`), which `/wiki` owns. A `notes.folder` equal to it is
+  ignored and the default `engineering notes` is used.
+- A subagent's prompt has no notes section: the parent writes up the work it handed out.
+- Makora does not check what the model wrote against the two style files. They are instructions, not a gate.
+
+Settings: `notes.vault`, `notes.folder`, `notes.auto` ([configuration](../reference/configuration.md)).
 
 ## pstack model roles
 

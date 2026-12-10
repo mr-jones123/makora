@@ -40,6 +40,7 @@ import { projectOf } from "./memory/project.ts";
 import { RECALL_ENTRY, type RecallData, recallClaims, recallText } from "./memory/recall.ts";
 import { memoryPath, openMemory } from "./memory/store.ts";
 import { createMemoryTool } from "./memory/tool.ts";
+import { renderNotes } from "./notes.ts";
 import { openInBrowser } from "./open.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
@@ -233,6 +234,7 @@ async function open(
 				() => app.settings.pstack,
 				() => app.settings.skills.proactive,
 				async (cwd) => (await briefs(cwd))?.text,
+				() => renderNotes(app.settings.notes, app.settings.memory.folder, INSTALL.skills),
 			),
 		);
 		registry.install(repl.extension);
