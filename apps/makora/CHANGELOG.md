@@ -2,6 +2,13 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.7](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.7) - 2026-12-11
+
+### Fixes
+
+- **makora:** give a project-notes diagram its own background ([26070ed](https://github.com/mr-jones123/makora/commit/26070ed06e9295bec3ea7a5b979bdd057d290c5d))
+- **makora:** place every waiting steer at one tool boundary, and say when a sent prompt is read ([cbaa2fd](https://github.com/mr-jones123/makora/commit/cbaa2fd0abc488065de78a1a29cf6a5e02411584))
+
 ## [0.9.6](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.6) - 2026-12-10
 
 ### Features
