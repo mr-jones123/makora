@@ -136,6 +136,8 @@ describe("the bundled project-notes skill", () => {
 			const svg = readFileSync(join(dir, `${name}.svg`), "utf8");
 			assert.ok(svg.startsWith("<svg "), name);
 			assert.ok(svg.includes("prefers-color-scheme: dark"), name);
+			// The picture paints its own background: a viewer's page may be light while the system is dark.
+			assert.ok(svg.includes("background: var(--pele-bg)"), name);
 		}
 		assert.ok(readFileSync(join(dir, "flow.svg"), "utf8").includes("Bug fix playbook"));
 	});

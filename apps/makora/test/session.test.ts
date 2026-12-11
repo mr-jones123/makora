@@ -92,6 +92,30 @@ describe("open session", () => {
 		}
 	});
 
+	it("places every waiting steer at one tool boundary, so none waits behind another", async () => {
+		const home = mkdtempSync(join(tmpdir(), "makora-home-"));
+		const app = openApp(home, true);
+		try {
+			const session = await openSession(app, createSession(app.paths.sessions, home), {}, BACKGROUND_CONTEXT);
+			const turn = await session.submit(
+				session.root,
+				"```python\nimport time\ntime.sleep(3)\n```",
+				BACKGROUND_CONTEXT,
+			);
+			await session.submit(session.root, "first steer", BACKGROUND_CONTEXT, "steer");
+			await session.submit(session.root, "second steer", BACKGROUND_CONTEXT, "steer");
+			await turn?.wait(BACKGROUND_CONTEXT);
+			await session.root.waitForIdle(BACKGROUND_CONTEXT);
+			const page = await session.root.entries({ order: "ascending" }, 100, undefined, BACKGROUND_CONTEXT);
+			const kinds = page.items.flatMap((entry) => (entry.model?.[0] === undefined ? [] : [entry.model[0].role]));
+			const result = kinds.indexOf("toolResult");
+			assert.deepEqual(kinds.slice(result, result + 3), ["toolResult", "user", "user"], kinds.join(" "));
+			await session.close();
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	});
+
 	it("leaves a prompt that already settled where it is", async () => {
 		const home = mkdtempSync(join(tmpdir(), "makora-home-"));
 		const app = openApp(home, true);
