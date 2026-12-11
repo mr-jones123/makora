@@ -8,9 +8,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { PeleError, render } from "./vendor/pele-notes.js";
 
-// Pele ignores Mermaid themes; it reads these variables from the SVG's root (https://pele.run/theming).
+// Pele ignores Mermaid themes; it reads these variables from the SVG's root (https://pele.run/theming). The SVG
+// paints its own background, so its text stays readable on a page whose theme differs from the system's.
 const COLORS = `<style>
-.pele { --pele-bg: #ffffff; --pele-fg: #1c1c1c; --pele-muted: #656565; --pele-line: #808080; --pele-surface: #fcfcfc; --pele-surface-alt: #f1f1f1; --pele-border: #c9c9c9; --pele-accent: #1680f3; }
+.pele { background: var(--pele-bg); border-radius: 6px; --pele-bg: #ffffff; --pele-fg: #1c1c1c; --pele-muted: #656565; --pele-line: #808080; --pele-surface: #fcfcfc; --pele-surface-alt: #f1f1f1; --pele-border: #c9c9c9; --pele-accent: #1680f3; }
 @media (prefers-color-scheme: dark) {
 .pele { --pele-bg: #1f1f1f; --pele-fg: #f5f5f5; --pele-muted: #acacac; --pele-line: #939393; --pele-surface: #121212; --pele-surface-alt: #2c2c2c; --pele-border: #4e4e4e; --pele-accent: #6aaeff; }
 }
