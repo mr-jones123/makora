@@ -105,7 +105,7 @@ export class TranscriptView implements Component {
 						...prefixed(
 							theme.muted("› "),
 							"  ",
-							`${row.text} (${row.mode === "steer" ? "steering" : "queued"})`,
+							`${row.text} (${row.mode === "steer" ? "steering, read after this step" : "queued"})`,
 							width,
 							theme.muted,
 						),

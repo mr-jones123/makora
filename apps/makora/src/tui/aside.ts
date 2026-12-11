@@ -101,7 +101,7 @@ export async function sendQueued(host: AsideHost, all: boolean): Promise<void> {
 		else if (outcome === "placed") placed++;
 	}
 	const counts = [
-		...(sent === 0 ? [] : [`sent ${sent}`]),
+		...(sent === 0 ? [] : [`sent ${sent}, read when the model's current step ends`]),
 		...(placed === 0 ? [] : [`already in the turn: ${placed}`]),
 	];
 	host.info(counts.length === 0 ? "Nothing left to send." : `Queued prompts: ${counts.join(", ")}.`);

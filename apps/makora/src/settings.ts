@@ -144,6 +144,8 @@ export function openSettings(file: string): SettingsFile {
 		retry: { maxRetries: 3 },
 		compaction: { enabled: true },
 		toolExecution: "parallel",
+		// A job's or cell's end is a steer too: one per boundary would make the user's message wait behind them.
+		steeringMode: "all",
 	};
 	const write = (next: MakoraSettings): void => {
 		const temporary = `${file}.${process.pid}.tmp`;
