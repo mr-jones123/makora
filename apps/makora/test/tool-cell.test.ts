@@ -43,6 +43,20 @@ describe("tool summary line", () => {
 		assert.equal(line({ ...multiline, args: { command: "cd a\n  make" } }), "◌ bash · cd a ⏎ make");
 	});
 
+	it("previews a wait_agents call by the children it names, or the message an empty list waits for", () => {
+		const waitCell = (args: Record<string, unknown>): ToolCell => ({
+			callId: "w",
+			name: "wait_agents",
+			args,
+			status: { kind: "pending" },
+		});
+		assert.equal(line(waitCell({ names: [] })), "◌ wait_agents · a message");
+		assert.equal(
+			line(waitCell({ names: ["reviewer-a", "writer"], policy: "all" })),
+			"◌ wait_agents · reviewer-a, writer",
+		);
+	});
+
 	it("stays within the width in every state, truncating the preview first", () => {
 		const long = { command: `printf '${"x".repeat(200)}'` };
 		const states: ToolCellStatus[] = [

@@ -1,0 +1,4 @@
+code ParkedHasAwake=holds WakeNotMissed=holds EndNeverLost=holds EndReadOnce=holds
+broken_park_anyway ParkedHasAwake=breaks WakeNotMissed=holds EndNeverLost=holds EndReadOnce=holds
+broken_no_inbox_check ParkedHasAwake=holds WakeNotMissed=breaks EndNeverLost=holds EndReadOnce=holds
+broken_two_commits ParkedHasAwake=breaks WakeNotMissed=holds EndNeverLost=breaks EndReadOnce=holds

@@ -71,6 +71,7 @@ export function toolSummary(
 
 /** A one-line preview of a call's arguments: the command, the path, a cell's first line, or compact JSON. */
 export function argumentPreview(name: string, args: Readonly<Record<string, unknown>>): string {
+	if (name === "wait_agents") return waitPreview(args.names);
 	const key = PREVIEW_KEYS[name];
 	const value = key === undefined ? undefined : args[key];
 	if (name === "python" && typeof value === "string") {
@@ -83,6 +84,12 @@ export function argumentPreview(name: string, args: Readonly<Record<string, unkn
 	}
 	const text = typeof value === "string" ? value : Object.keys(args).length === 0 ? "" : JSON.stringify(args);
 	return text.replace(/\s*\n\s*/g, " ⏎ ").trim();
+}
+
+/** The children a `wait_agents` call names, or what an empty list waits for: a message, not `{"names":[]}`. */
+function waitPreview(names: unknown): string {
+	const named = Array.isArray(names) ? names.filter((each) => typeof each === "string") : [];
+	return named.length === 0 ? "a message" : named.join(", ");
 }
 
 const PREVIEW_KEYS: Readonly<Record<string, string>> = {

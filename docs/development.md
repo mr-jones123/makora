@@ -83,7 +83,9 @@ specs/check.sh specs/agent-retry      # one
 `specs/check.sh` (a port of Ultron's) checks each rule in a run of its own with everystate 0.3.1, a native TLA+ model
 checker with TLC's command line (`npx` fetches it; no Java), and prints the shortest bad sequence when a verdict
 differs. `specs/agent-retry` covers `spawn(..., retry=N)`: the checks judged once per attempt, the failures sent once,
-no run after the parent's stop, no retry past the usd budget, at most N retries and one result.
+no run after the parent's stop, no retry past the usd budget, at most N retries and one result. `specs/empty-wait`
+covers an empty `wait_agents`: it returns at once when nothing is running, otherwise it parks with a report still to
+come, a wake that has gone by is never missed, and a job's end is never lost.
 
 A spec's `view.mjs` gives its states and steps in the user's words for the statechart skill, which checks the spec and
 draws it as a Mermaid chart, with the shortest path to each broken rule:

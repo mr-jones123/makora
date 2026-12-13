@@ -136,6 +136,7 @@ Subagent scripts, used by `test/agents.test.ts`, `test/agents-crash.test.ts` and
 | `message-sibling`, `message-parent`, `message-writer` | One `send` to `slow-a`, to the parent, or to `writer` |
 | `steady` | `sleep 3`, then reads `README.md` |
 | `wait-message` | `wait_agents` for a message, then writes `CHANGES.md` |
+| `wait-nothing`, `wait-job`, `wait-child` | An empty `wait_agents` with nothing running, with a background job running, and with a child that messages the parent |
 | `write-change` | Writes `CHANGES.md` |
 | `review` | Reads `README.md` |
 | `slow` | `sleep 3` through `bash` |

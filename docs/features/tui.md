@@ -21,7 +21,8 @@ Top to bottom:
 
 Each tool call is one line that keeps its height while its state changes: `<marker> <tool> · <argument preview> ·
 <duration>`. Markers: a spinner while running, `✓` success, `✗` error, `◌` pending or parked. The model's calls are
-Python cells, shown as `✓ python · cell 3 · <first line of the code> · 2.3s`. Ctrl+O toggles expanded mode for all
+Python cells, shown as `✓ python · cell 3 · <first line of the code> · 2.3s`; a `wait_agents` call shows the children
+it names, or `a message` for the empty list that waits only for one. Ctrl+O toggles expanded mode for all
 calls, which adds the arguments (a cell's code), the last 20 lines of output, and for a cell one `↳` line per call it
 made, such as `↳ ✓ bash · echo hello; sleep 2 · 2.1s` ([repl.md](repl.md#cells-in-the-tui)).
 

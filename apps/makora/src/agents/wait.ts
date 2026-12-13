@@ -4,7 +4,9 @@
 // checking whether the children already finished happen in one commit, so no finish falls between them. A steer from the
 // user ends a `wait_agents` too, so it is read at the next tool boundary. A child gives
 // its running slot to the queue in the commit that parks it, so its own children can run, and once its wait is over it
-// claims a slot again (`slots.ts`) and returns only when it holds one. The root holds no slot.
+// claims a slot again (`slots.ts`) and returns only when it holds one. The root holds no slot. An empty
+// `wait_agents`, which waits only for a message, returns at once in the root when nothing of the conversation can
+// report back, so the turn never parks on a report that cannot come.
 import type { Context } from "@earendil-works/chord/context";
 import {
 	defineTool,
@@ -16,6 +18,8 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { arr, num, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
+import { CellsDoc } from "../repl/cells.ts";
+import { JobsDoc } from "../repl/jobs.ts";
 import {
 	type AgentSelf,
 	AgentSlot,
@@ -31,7 +35,10 @@ import { claimSlot, freeSlot } from "./slots.ts";
 import type { AgentRecord } from "./types.ts";
 
 const WaitParameters = obj({
-	names: arr(str(), { description: "Children to wait for; [] waits only for a message" }),
+	names: arr(str(), {
+		description:
+			"Children to wait for; [] waits only for a message to arrive, and returns at once when nothing is running",
+	}),
 	policy: opt(oneOf(["any", "all"] as const, { description: "any (default): the first to finish; all: every one" })),
 });
 
@@ -150,7 +157,9 @@ async function waitFor(
 	const step = await api.commit(async (tx): Promise<Step> => {
 		const waiters = await tx.doc(WaitersDoc, api.conversationId);
 		const ended =
-			at.phase === "slot" ? at.ended : (message ?? (await endedNow(tx, spec, api.conversationId, expired)));
+			at.phase === "slot"
+				? at.ended
+				: (message ?? (await endedNow(tx, spec, api.conversationId, expired, self === undefined)));
 		const run = await runOf(tx, self);
 		if (ended === undefined) {
 			const keys = { key: `wait-${parks}`, slot: `slot-${parks}` };
@@ -241,19 +250,53 @@ async function wakingMessage(api: Api, context: Context): Promise<Ended | undefi
 
 const QUEUED_MESSAGE = "A message for you is queued; you will read it right after this call.";
 
-/** How the wait ended by now, read in `tx`: a message queued, the deadline passed, or the children finished. */
+/** What an empty `wait_agents` with nothing running returns: the wait it describes has nothing to wait for. */
+const NOTHING_RUNNING =
+	"Nothing is running: no subagents, no background jobs, no detached cells. An empty `wait_agents` waits only for a message, and with nothing running only the user could send one, so this call returned at once. End your turn, or print the value you kept.";
+
+/**
+ * How the wait ended by now, read in `tx`: a message queued, the deadline passed, the children finished, or (in `root`,
+ * the user's own conversation) nothing left to wait for.
+ */
 async function endedNow(
 	tx: Tx,
 	spec: WaitSpec,
 	conversationId: Api["conversationId"],
 	expired: boolean,
+	root: boolean,
 ): Promise<Ended | undefined> {
 	// A steer that came before this wait registered (a user's message, an agent's, a cell's or job's end) waits in the
 	// inbox until this call returns.
 	const inbox = spec.messages ? (await tx.doc(InboxDoc, conversationId)).items : [];
 	if (inbox.some((item) => item.mode === "steer")) return { kind: "message", text: QUEUED_MESSAGE };
 	const agents = (await tx.doc(AgentsDoc, conversationId)).agents;
-	return expired || isOver(spec, agents) ? { kind: "children" } : undefined;
+	if (expired || isOver(spec, agents)) return { kind: "children" };
+	// The root's `[]` waits only for a message, so with nothing of its conversation running the only wake left is the
+	// user's next message: say so now rather than park the turn until they type. A model that read a background
+	// command's empty output as "still running" otherwise waits on a report that cannot come. A child's `[]` still
+	// parks: its parent, a sibling or a later user message can message it.
+	if (root && spec.names.length === 0 && !(await reportsBack(tx, conversationId, agents))) {
+		return { kind: "message", text: NOTHING_RUNNING };
+	}
+	return undefined;
+}
+
+/**
+ * Whether anything of `conversationId` can still report back to it: a child queued or running, a running job, or a
+ * detached cell. Their ends and messages reach the conversation as inputs, which wake a parked wait.
+ */
+async function reportsBack(
+	tx: Tx,
+	conversationId: Api["conversationId"],
+	agents: Readonly<Record<string, AgentRecord>>,
+): Promise<boolean> {
+	if (Object.values(agents).some((child) => child.state.kind === "queued" || child.state.kind === "running")) {
+		return true;
+	}
+	const jobs = Object.values((await tx.doc(JobsDoc)).jobs);
+	if (jobs.some((job) => job.conversationId === conversationId && job.state.kind === "running")) return true;
+	const cells = Object.values((await tx.doc(CellsDoc)).cells);
+	return cells.some((cell) => cell.conversationId === conversationId && cell.state.kind === "detached");
 }
 
 /** Whether the wait `spec` describes is over for `agents`: one or all of its children finished. */

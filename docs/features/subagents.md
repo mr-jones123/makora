@@ -39,6 +39,11 @@ The model also has a second tool next to `python`: `wait_agents(names, policy="a
 until one or all of the named children finish, or until a message for the model arrives. A parked wait holds no
 process, so a session can wait for an hour without a running cell.
 
+`wait_agents([])` names no child: it waits only for a message, which is how a turn waits for a background job or a
+detached cell to end. In your own conversation, with nothing running (no subagent, no job, no detached cell) nothing
+but you could end that wait, so it returns at once and says so instead of parking the turn until you type. A
+subagent's own `[]` still parks: its parent, a sibling or you can message it.
+
 ### Example: code review
 
 ```python

@@ -315,6 +315,12 @@ same wait inside a cell. Both live in `src/agents/wait.ts`.
   for messages (`wait_agents`, not `collect`), and the message is the tool result.
 - **A message that came first.** If a message arrived as a steer before the wait registered, `wait_agents` returns at
   once and says a message is queued, so it never blocks on a message already in the inbox.
+- **Nothing running.** `names` may be `[]`: the call then waits only for a message, which is how a turn waits for the
+  end of a detached cell or a background job. In the root conversation, when nothing of it is running (no child queued
+  or running, no running job, no detached cell) only the user's next message could end it, so the call returns at once
+  and says so. Otherwise a model that read the empty output of a command that finished in the background as "still
+  running" parked the turn until the user typed into it (`reportsBack` in `src/agents/wait.ts`). A child's `[]` still
+  parks: its parent, a sibling or a later user message can message it.
 - **`collect`'s timeout** is a memoized deadline; at the deadline it returns the records as they are.
 - **Slots.** A child's call frees its run's slot when it parks and claims one again before it returns
   ([A waiting child gives its slot back](#the-anchor)).
@@ -374,7 +380,7 @@ The `makora-agents` extension (`src/agents/extension.ts`) registers:
 | `send` | cells | Message the parent, a sibling, a child, or all |
 | `merge`, `stop`, `remove` | cells | See [Merge, stop and remove](#merge-stop-and-remove) |
 | `agents` | cells (`agents.list()`, `agents.get(name)`, `agents.recent(name, limit=6)`) | Read the caller's children's records and recent messages |
-| `wait_agents` | the model | Park until one or all named children finish, or a message arrives |
+| `wait_agents` | the model | Park until one or all named children finish, or a message arrives; `[]` waits for a message, and returns at once when nothing is running |
 
 It also registers the anchor and `CostStop` tasks, the `beforeTool` hook that re-adds a missing worktree with its
 approved setup command, and the
