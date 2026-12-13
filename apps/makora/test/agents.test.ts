@@ -169,7 +169,7 @@ async function lastResult(conversation: Conversation, tool: string): Promise<str
 
 /** The records of conversation `id`'s children, by name. */
 async function records(session: MakoraSession, id: ConversationId): Promise<Record<string, AgentRecord>> {
-	return { ...((await session.harness.snapshot(AgentsDoc, id, context))?.agents ?? {}) };
+	return { ...(await session.harness.snapshot(AgentsDoc, id, context))?.agents };
 }
 
 // Children run real kernels and a fake model streaming at a fixed rate, so the test waits on committed state with a
@@ -617,6 +617,82 @@ describe("subagents", () => {
 			assert.match(limits, /size: Agent message is too long: 16385 chars exceeds 16384/);
 			assert.match(limits, /fourth: Agent message rate limit exceeded: 3 messages, then one per 1 s/);
 			await settled(session, session.root, ["reviewer-a"]);
+			await session.root.waitForIdle(context);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("wait_agents with no names returns at once with nothing running, and parks while a job or a child is", async () => {
+		const where = workspace();
+		const session = await open(where);
+		// The newest entry, the marker a wait result of the next turn is newer than.
+		const newest = async (conversation: Conversation) =>
+			(await conversation.entries({ order: "descending" }, 1, undefined, context)).items[0]?.id ?? 0;
+		// The output of the `wait_agents` result of the turn started after `after`.
+		const waitResult = (conversation: Conversation, after: number) =>
+			until(
+				"the empty wait to return",
+				async () => {
+					const page = await conversation.entries({ order: "descending" }, 20, undefined, context);
+					for (const entry of page.items) {
+						if (entry.id <= after) break;
+						const message = entry.model?.[0];
+						if (message?.role === "toolResult" && message.toolName === "wait_agents") {
+							return messageText(message);
+						}
+					}
+					return undefined;
+				},
+				15_000,
+			);
+		// A turn whose empty wait must park, because something can still report back and end it.
+		const parks = async (content: string) => {
+			const before = await newest(session.root);
+			const turn = await session.root.submit({ type: "input", content }, context);
+			assert.equal(
+				(await waitResult(session.root, before)).startsWith("Nothing is running"),
+				false,
+				`${content}: the wait returned at once instead of parking`,
+			);
+			assert.equal((await turn.wait(context)).status, "done", `${content}: what reported back did not end the wait`);
+		};
+		try {
+			// Nothing is running: only the user's next message could end the wait, so the call says so and the turn ends.
+			const idle = await session.root.submit({ type: "input", content: "wait-nothing" }, context);
+			assert.match(await waitResult(session.root, 0), /^Nothing is running: /m);
+			assert.equal((await idle.wait(context)).status, "done", "the turn settles instead of holding a parked call");
+
+			// A background job of the conversation is running, then a child that can message this conversation.
+			await parks("wait-job");
+			await parks("wait-child");
+			await settled(session, session.root, ["talker"]);
+			await session.root.waitForIdle(context);
+
+			// A child's empty wait keeps parking: its parent, a sibling or the user can still message it.
+			await cell(session.root, 'await spawn("waiter", "wait-message", mode="review")');
+			const waiter = (await records(session, session.root.id)).waiter!;
+			await parkedForMessages(session, waiter.conversationId);
+			const waiterConversation = (await session.harness.conversation(waiter.conversationId, context))!;
+			const parked = await waiterConversation.entries({ order: "descending" }, 20, undefined, context);
+			assert.equal(
+				parked.items.some((entry) => {
+					const message = entry.model?.[0];
+					return (
+						message?.role === "toolResult" &&
+						message.toolName === "wait_agents" &&
+						messageText(message).startsWith("Nothing is running")
+					);
+				}),
+				false,
+				"the child's wait returned at once instead of parking",
+			);
+			await session.submit(waiterConversation, "go on then", context);
+			assert.equal(
+				(await settled(session, session.root, ["waiter"])).waiter?.state.kind,
+				"done",
+				"the message ended the child's wait and it went on",
+			);
 			await session.root.waitForIdle(context);
 		} finally {
 			await session.close();

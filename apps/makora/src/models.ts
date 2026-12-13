@@ -80,6 +80,16 @@ export const FAKE_SCRIPTS: readonly { readonly keyword: string; readonly cells: 
 		keyword: "detach-busy",
 		cells: ['import asyncio\nawait asyncio.sleep(2)\nraise RuntimeError("boom")', "import time\ntime.sleep(8)"],
 	},
+	// An empty `wait_agents` with nothing running, and the same wait with a job or a child to report back.
+	{ keyword: "wait-nothing", cells: [{ wait: { names: [], policy: "any" } }] },
+	{
+		keyword: "wait-job",
+		cells: ['print(await bash("sleep 3; echo late", yield_after=1))', { wait: { names: [], policy: "any" } }],
+	},
+	{
+		keyword: "wait-child",
+		cells: ['await spawn("talker", "message-parent", mode="review")', { wait: { names: [], policy: "any" } }],
+	},
 	{ keyword: "crash", cells: ["import os; os._exit(1)"] },
 	{ keyword: "scribble", cells: ['await write("late.txt", "late\\n")\nimport os; os._exit(1)'] },
 	{ keyword: "edit", cells: ['print(await edit("notes.txt", "world", "there"))'] },
