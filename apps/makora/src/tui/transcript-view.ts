@@ -2,6 +2,7 @@
 import { type Component, Markdown, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { type ToolCell, type ToolSummary, type ToolTone, toolSummary } from "../tool-cell.ts";
 import type { CellRow, JobRow } from "../transcript-rows.ts";
+import { linkifyText } from "./links.ts";
 import type { FeedRow } from "./session-feed.ts";
 import { jobColor, markdownTheme, type Paint, theme } from "./theme.ts";
 
@@ -84,7 +85,7 @@ export class TranscriptView implements Component {
 					lines.push(truncateToWidth(`${theme.accent("↩ ")}${theme.bold(theme.text(row.title))}`, width, "…"));
 					const text = row.text.split("\n");
 					const shown = expanded ? text : text.slice(0, AGENT_LINES);
-					lines.push(...prefixed("  ", "  ", shown.join("\n"), width, theme.muted));
+					lines.push(...prefixed("  ", "  ", linkifyText(shown.join("\n")), width, theme.muted));
 					if (shown.length < text.length) lines.push(theme.dim(`  … ${text.length - shown.length} more lines`));
 					break;
 				}
@@ -200,7 +201,7 @@ function prefixed(first: string, rest: string, text: string, width: number, pain
 /** A user message on the prompt background, each line padded to the full width so the band is even. */
 function userLines(text: string, images: readonly string[], width: number): string[] {
 	const inner = Math.max(1, width - 1);
-	return prefixed(theme.accent(" › "), "   ", userText(text, images), inner, (line) => line).map((line) =>
+	return prefixed(theme.accent(" › "), "   ", linkifyText(userText(text, images)), inner, (line) => line).map((line) =>
 		theme.prompt(`${line}${" ".repeat(Math.max(0, width - visibleWidth(line)))}`),
 	);
 }
