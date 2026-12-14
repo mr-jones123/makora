@@ -2,6 +2,23 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.8](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.8) - 2026-12-14
+
+### Features
+
+- **makora:** clickable links in user messages and child reports ([516deb3](https://github.com/mr-jones123/makora/commit/516deb37edfdcf32d08687c7fa6235abf9b782e6))
+- **makora:** clickable links in the plan pane ([fe48ac7](https://github.com/mr-jones123/makora/commit/fe48ac7f42e8d339f2207652bd3e3543809767b6))
+- **makora:** the plan pane's rows, mermaid rendering and state ([9afa65a](https://github.com/mr-jones123/makora/commit/9afa65a63e6246770551730f49f96973b7834bc2))
+- **makora:** a technical-docs playbook, with an Obsidian and Pele section ([b34991c](https://github.com/mr-jones123/makora/commit/b34991c1a8d5187dcfea51fa194c040562da0ec3))
+- **makora:** a plan skill, routed before the first edit ([9aeca2c](https://github.com/mr-jones123/makora/commit/9aeca2c2b2d141737963eaaba7281bc918a88c80))
+- **makora:** plan mode keeps code still while the plan is written ([7c311c6](https://github.com/mr-jones123/makora/commit/7c311c632a1a92ae4d42ad24c919eb341732b91e))
+
+### Fixes
+
+- **makora:** a running cell's row waits at the bottom of the transcript ([89d772e](https://github.com/mr-jones123/makora/commit/89d772ed8f0dd8285f0b6427cb56649ce6e8032d))
+- **makora:** review and notes requests open their skills, not technical-docs ([53173e1](https://github.com/mr-jones123/makora/commit/53173e1272868805a8179e3f446cf8106bf0184c))
+- **makora:** return an empty wait_agents at once when nothing is running ([58cf7d9](https://github.com/mr-jones123/makora/commit/58cf7d9ead78d01e5a8dc85d923197f1b219bb6f))
+
 ## [0.9.7](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.7) - 2026-12-11
 
 ### Fixes
