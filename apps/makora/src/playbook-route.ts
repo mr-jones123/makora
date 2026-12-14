@@ -64,6 +64,10 @@ const ROUTES: readonly (readonly [Target, RegExp])[] = [
 	[playbook("prototype", "Prototype"), /\b(prototype|quick spike|throwaway sketch)\b/i],
 	[playbook("multi-phase-plan", "Multi-phase plan"), /\b(multi-?phase plan|stacked prs?|migration plan)\b/i],
 	[
+		skill("plan", "Plan"),
+		/\b(let'?s? |we should |help me |i want to )?(plan|design|think through) (this|it|out|mode|the \w+)\b|\bwrite (a|the) plan\b/i,
+	],
+	[
 		playbook("bug-fix", "Bug fix"),
 		/\b(fix(es)?|bug|broken|crash(es|ing)?|regression|fails?|failing|doesn'?t work|not working|wrong)\b/i,
 	],

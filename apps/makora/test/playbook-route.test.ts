@@ -67,6 +67,10 @@ describe("routing a message to a playbook", () => {
 		["how does the lock path work?", "investigation"],
 		["can you formally verify this?", "verify-rules"],
 		["is the session resumed after a crash?", "investigation"],
+		["plan this change with me before you code", "plan"],
+		["let's design the retention policy", "plan"],
+		["think through the migration with me", "plan"],
+		["write a plan for plan mode", "plan"],
 	];
 
 	it("routes each labeled message to its playbook, and keeps the old routes", () => {
