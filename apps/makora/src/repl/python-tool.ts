@@ -31,6 +31,7 @@ import { answerHost } from "./host-calls.ts";
 import { type CellJobs, startedJobs } from "./job-calls.ts";
 import type { JobRunner } from "./jobs.ts";
 import { LokiSession } from "./loki.ts";
+import { PlanGuard, PlanModeDoc, planDir } from "./plan-mode.ts";
 import { SecretMasker } from "./secrets.ts";
 import { type CellRoute, SideKernels } from "./side-kernel.ts";
 import type { UserSteers } from "./steers.ts";
@@ -53,6 +54,10 @@ export interface PythonToolOptions {
 	readonly snapshots: SnapshotPolicy;
 	/** The cwd of a conversation whose agent sets none. */
 	readonly defaultCwd: string;
+	/** The session's ID: its plans folder is `<home>/plans/<sessionId>`, where plan mode lets a cell write. */
+	readonly sessionId: string;
+	/** The makora home, which holds the sessions' plans folders. */
+	readonly home: string;
 	/** Prepares the images a cell shows the model. */
 	readonly images: ImageProcessor;
 	/** The session's background jobs, which run `bash()` commands. */
@@ -184,6 +189,12 @@ async function runRoutedCell(
 	await api.details({ kernel: base }, context);
 	const calls = new CallLog(masker);
 	const guard = await state.loki.open(kernel.cwd);
+	const planDoc = await api.snapshot(PlanModeDoc, api.conversationId, context);
+	const plan = new PlanGuard({
+		on: planDoc?.on === true,
+		dir: planDir(options.home, options.sessionId),
+		cwd: kernel.cwd,
+	});
 	const run = new CellRun(api, options, context);
 	const jobs: CellJobs = {
 		runner: options.jobs,
@@ -199,6 +210,7 @@ async function runRoutedCell(
 		env: new NodeExecutionEnv({ cwd: kernel.cwd }),
 		calls,
 		loki: guard,
+		plan,
 		jobs,
 	};
 	const before = state.latest.get(api.conversationId);
@@ -211,7 +223,7 @@ async function runRoutedCell(
 				run.detached
 					? answerDetached(request, { ...detached, harness: run.harness() }, run.context)
 					: run.attached(request, () =>
-							answerHost(request, calls, output, guard, jobs, options.images, api, context),
+							answerHost(request, calls, output, guard, plan, jobs, options.images, api, context),
 						),
 		},
 		run.context,

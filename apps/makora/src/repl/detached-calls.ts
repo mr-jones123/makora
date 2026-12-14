@@ -20,6 +20,7 @@ import { type EntryReader, latestInput, recentEntries } from "./history.ts";
 import { answerJob, type CellJobs } from "./job-calls.ts";
 import { llmTool } from "./llm-tool.ts";
 import type { LokiCell } from "./loki.ts";
+import type { PlanGuard } from "./plan-mode.ts";
 
 /** What a detached cell's calls run on: the session's harness, the cell's folder, and its guards and logs. */
 export type DetachedCell = {
@@ -29,6 +30,7 @@ export type DetachedCell = {
 	readonly env: ExecutionEnv;
 	readonly calls: CallLog;
 	readonly loki: LokiCell;
+	readonly plan: PlanGuard;
 	readonly jobs: CellJobs;
 };
 
@@ -62,7 +64,7 @@ const HANDLERS = {
 			: recentEntries(reader, request.params.limit, context);
 	},
 	job: (request, cell, context) =>
-		answerJob(request.params, cell.jobs, cell.loki, cell.calls, cell.conversationId, context),
+		answerJob(request.params, cell.jobs, cell.loki, cell.plan, cell.calls, cell.conversationId, context),
 	agents: async (request) => {
 		throw refused(`${request.params.action}()`);
 	},
@@ -77,7 +79,7 @@ const HANDLERS = {
 	},
 } satisfies Handlers;
 
-/** `read`, `write` or `edit` on the cell's folder, checked by Loki first, as the cell's nested call would be. */
+/** `read`, `write` or `edit` on the cell's folder, checked by plan mode and Loki first, as a nested call would be. */
 async function answerFileTool(
 	request: Extract<HostRequest, { method: "tool" }>,
 	cell: DetachedCell,
@@ -87,7 +89,7 @@ async function answerFileTool(
 	// The kernel's args are wire input; each tool validates what it reads, as its nested call would.
 	const args = request.params.args as JsonObject;
 	if (name !== "read" && name !== "write" && name !== "edit") throw refused(`${name}()`);
-	await checkWrites(name, args, cell.loki, cell.calls);
+	await checkWrites(name, args, cell.loki, cell.plan, cell.calls);
 	const result = await runTool(name, args, cell, context);
 	if ((name === "write" || name === "edit") && typeof args.path === "string") cell.calls.wrote(args.path);
 	return result;

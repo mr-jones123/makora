@@ -11,6 +11,7 @@ import type { CellOutput } from "./cell-output.ts";
 import { apiReader, latestInput, recentEntries } from "./history.ts";
 import { answerJob, type CellJobs } from "./job-calls.ts";
 import type { LokiCell } from "./loki.ts";
+import type { PlanGuard } from "./plan-mode.ts";
 import type { SteerWatch } from "./steers.ts";
 
 /** Answer one host request of an attached cell through its tool call's `api`. */
@@ -19,6 +20,7 @@ export async function answerHost(
 	calls: CallLog,
 	output: CellOutput,
 	loki: LokiCell,
+	plan: PlanGuard,
 	jobs: CellJobs,
 	images: ImageProcessor,
 	api: ToolExecutionApi,
@@ -26,7 +28,7 @@ export async function answerHost(
 ): Promise<unknown> {
 	switch (request.method) {
 		case "tool":
-			return answerTool(request, calls, loki, api, context);
+			return answerTool(request, calls, loki, plan, api, context);
 		// The kernel's params are wire input; executeTool validates them against the tool's schema.
 		case "llm":
 		case "quiz":
@@ -53,25 +55,29 @@ export async function answerHost(
 			// `data` is the kernel's base64, decoded and sniffed before Photon reads it.
 			return output.show(request.params.data, imageModel((await api.agent(context)).model, api.models), images);
 		case "job":
-			return answerJob(request.params, jobs, loki, calls, api.conversationId, context);
+			return answerJob(request.params, jobs, loki, plan, calls, api.conversationId, context);
 	}
 }
 
 // The host methods that are one nested call of one tool.
 const SINGLE_TOOLS = { llm: "llm", quiz: "quiz_publish", memory: "memory" } as const;
 
-/** `read`, `write`, `edit` or another tool a cell names: checked by Loki first, a whole-file read paged through. */
+/**
+ * `read`, `write`, `edit` or another tool a cell names: checked by plan mode and Loki first, a whole-file read paged
+ * through.
+ */
 async function answerTool(
 	request: Extract<HostRequest, { method: "tool" }>,
 	calls: CallLog,
 	loki: LokiCell,
+	plan: PlanGuard,
 	api: ToolExecutionApi,
 	context: Context,
 ): Promise<unknown> {
 	const { name } = request.params;
 	// The kernel's params are wire input; executeTool validates them against the tool's schema.
 	const args = request.params.args as JsonObject;
-	await checkWrites(name, args, loki, calls);
+	await checkWrites(name, args, loki, plan, calls);
 	if (name === "read" && args.offset === undefined && args.limit === undefined) {
 		return readWhole(args, request.requestId, calls, api, context);
 	}

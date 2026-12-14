@@ -1,9 +1,10 @@
 // Session directories: one per session under `<home>/sessions/<id>`, holding Durable's `session.sqlite`, the
 // `meta.json` the session list reads, and the lock that keeps one writer per session.
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { uuidv7 } from "@earendil-works/pi-ai";
+import { planDir } from "./repl/plan-mode.ts";
 
 /** What the session list shows of one session; Durable owns everything else. */
 export interface SessionMeta {
@@ -99,9 +100,14 @@ export function latestSession(sessionsDir: string, cwd: string): SessionMeta | u
 	return listSessions(sessionsDir).find((meta) => meta.cwd === cwd && hasInput(meta));
 }
 
-/** Remove the directory of session `id`, its `meta.json` included; a directory that is already gone is not an error. */
+/**
+ * Remove the directory of session `id`, its `meta.json` included, and its plans folder; a directory that is already
+ * gone is not an error.
+ */
 export function removeSession(sessionsDir: string, id: string): void {
 	rmSync(sessionDir(sessionsDir, id), { recursive: true, force: true });
+	// `<sessionsDir>/../plans/<id>`: the plans folders sit beside the sessions, under the same home.
+	rmSync(planDir(dirname(sessionsDir), id), { recursive: true, force: true });
 }
 
 /** Apply `change` to the stored meta, stamp `updatedAt`, and return the result. */

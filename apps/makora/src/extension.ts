@@ -1,12 +1,14 @@
 // The `makora` extension: the system prompt sections every makora conversation gets: the REPL and subagents preamble,
-// the cwd, context files, and skills with the pstack role lines when pstack's skills are among them.
+// plan mode when it is on, the cwd, context files, and skills with the pstack role lines when pstack's skills are.
 import { homedir } from "node:os";
-import { defineExtension, section } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
+import { type ConversationId, defineExtension, section } from "@earendil-works/pi-durable";
 import { identityOf } from "./agents/family.ts";
 import { discoverContextFiles, renderContextFiles } from "./context-files.ts";
 import { INSTALL } from "./install.ts";
 import type { HomePaths } from "./paths.ts";
 import { type PstackConfig, renderPstackRoles } from "./pstack.ts";
+import { planDir, planSectionText } from "./repl/plan-mode.ts";
 import { discoverSkills, renderSkillIndex, renderSkills } from "./skills.ts";
 
 const PREAMBLE = `You are makora, a coding agent harness for long-running tasks.
@@ -38,19 +40,27 @@ const PSTACK_ENTRY = "poteto-mode";
 
 /**
  * The makora extension for the home at `paths`; sections are rendered from the conversation's cwd, the `pstack`
- * choices and the `notes` section's text at each request.
+ * choices, the `notes` section's text and plan mode at each request.
  */
 export function makoraExtension(
 	paths: HomePaths,
+	sessionId: string,
 	pstack: () => PstackConfig,
 	proactive: () => boolean,
 	brief: (cwd: string) => Promise<string | undefined>,
 	notes: () => string | undefined,
+	planMode: (conversationId: ConversationId, context: Context) => Promise<boolean>,
 ) {
 	return defineExtension({
 		name: "makora",
 		sections: [
 			section("preamble", () => PREAMBLE, { tag: false }),
+			// Off, the section is absent, as a section rendering undefined leaves it.
+			section("plan_mode", async (input, context) =>
+				(await planMode(input.conversationId, context))
+					? planSectionText(planDir(paths.home, sessionId))
+					: undefined,
+			),
 			section("cwd", (input) => input.env?.cwd),
 			section("context_files", (input) =>
 				input.env === undefined ? undefined : renderContextFiles(discoverContextFiles(input.env.cwd, paths.agents)),

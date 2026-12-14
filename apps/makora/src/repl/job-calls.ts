@@ -9,6 +9,7 @@ import { type CallLog, checkWrites } from "./call-log.ts";
 import type { LiveBashCall, PythonDetails } from "./details.ts";
 import type { JobRecord, JobRunner } from "./jobs.ts";
 import type { LokiCell } from "./loki.ts";
+import type { PlanGuard } from "./plan-mode.ts";
 import type { SteerWatch } from "./steers.ts";
 
 /**
@@ -34,6 +35,7 @@ export async function answerJob(
 	request: JobRequest,
 	jobs: CellJobs,
 	loki: LokiCell,
+	plan: PlanGuard,
 	calls: CallLog,
 	conversationId: ConversationId,
 	context: Context,
@@ -42,7 +44,7 @@ export async function answerJob(
 	const signal = context.abortSignal;
 	switch (request.action) {
 		case "start":
-			return startJob(request, jobs, loki, calls, conversationId, signal);
+			return startJob(request, jobs, loki, plan, calls, conversationId, signal);
 		case "wait":
 			return waitJob(request, jobs, signal);
 		case "get":
@@ -59,6 +61,7 @@ async function startJob(
 	request: Extract<JobRequest, { action: "start" }>,
 	jobs: CellJobs,
 	loki: LokiCell,
+	plan: PlanGuard,
 	calls: CallLog,
 	conversationId: ConversationId,
 	signal: AbortSignal | undefined,
@@ -67,7 +70,7 @@ async function startJob(
 	if (typeof request.command !== "string" || request.command.trim() === "") throw new Error("bash needs a command");
 	const timeout = seconds(request.timeout, "timeout");
 	const args: JsonObject = { command: request.command, ...(timeout === undefined ? {} : { timeout }) };
-	await checkWrites("bash", args, loki, calls);
+	await checkWrites("bash", args, loki, plan, calls);
 	const shown = calls.preview(args);
 	const startedAt = Date.now();
 	const slot = jobs.live.push({ args: shown, position: calls.size, startedAt }) - 1;

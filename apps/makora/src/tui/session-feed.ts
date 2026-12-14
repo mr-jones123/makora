@@ -25,6 +25,7 @@ import { type ForkRecord, readFork } from "../fork.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
 import type { CellRecord } from "../repl/cells.ts";
 import type { JobRecord } from "../repl/jobs.ts";
+import { PlanModeDoc } from "../repl/plan-mode.ts";
 import type { MakoraSession } from "../session.ts";
 import { resultRow, type TranscriptRow, transcriptRows } from "../transcript-rows.ts";
 import { totalCost } from "../usage.ts";
@@ -133,6 +134,11 @@ export class SessionFeed {
 	 */
 	get agent(): AgentRecord | undefined {
 		return this.#record;
+	}
+
+	/** Whether the conversation's plan mode is on, as its document holds it now. */
+	async planMode(): Promise<boolean> {
+		return (await this.session.harness.snapshot(PlanModeDoc, this.conversation.id, BACKGROUND_CONTEXT))?.on === true;
 	}
 
 	/** Start watching; resolves once the first values are in. */

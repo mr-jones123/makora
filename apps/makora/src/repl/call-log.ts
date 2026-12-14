@@ -3,6 +3,7 @@
 import type { JsonObject } from "@earendil-works/pi-durable";
 import { MAX_RECORDED_CALLS, type NestedCall, type PythonDetails } from "./details.ts";
 import type { LokiCell } from "./loki.ts";
+import type { PlanGuard } from "./plan-mode.ts";
 import type { SecretMasker } from "./secrets.ts";
 
 /** How a recorded call ended. */
@@ -73,10 +74,24 @@ function preview(args: JsonObject): JsonObject {
 	);
 }
 
-/** Raise Loki's refusal of nested call `name` in the cell, recorded as a failed call that never ran. */
-export async function checkWrites(name: string, args: JsonObject, loki: LokiCell, calls: CallLog): Promise<void> {
-	const verdict = await loki.check(name, args);
-	if (verdict.kind === "run") return;
+/**
+ * Raise the refusal of nested call `name` in the cell, recorded as a failed call that never ran: plan mode's, before
+ * any write, then Loki's.
+ */
+export async function checkWrites(
+	name: string,
+	args: JsonObject,
+	loki: LokiCell,
+	plan: PlanGuard,
+	calls: CallLog,
+): Promise<void> {
+	const verdict = plan.check(name, args);
+	if (verdict.kind === "refused") {
+		calls.add(name, args, { isError: true });
+		throw new Error(verdict.message);
+	}
+	const lokiVerdict = await loki.check(name, args);
+	if (lokiVerdict.kind === "run") return;
 	calls.add(name, args, { isError: true });
-	throw new Error(verdict.message);
+	throw new Error(lokiVerdict.message);
 }

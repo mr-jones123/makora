@@ -1,7 +1,7 @@
 // One open session: its lock, its Durable harness over `session.sqlite` (or memory, when ephemeral), its root
 // conversation, the Python kernels of its conversations, its git writes, and its quiz tool. An ephemeral session removes
 // its worktrees when it closes.
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { uuidv7 } from "@earendil-works/pi-ai";
@@ -48,6 +48,7 @@ import { CellHost, cellStore } from "./repl/cells.ts";
 import { tellEnd } from "./repl/ends.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
+import { PlanModeDoc, planDir } from "./repl/plan-mode.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
 import { isUserSteer, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
@@ -218,6 +219,8 @@ async function open(
 			kernels,
 			snapshots: snapshotPolicy(app, meta, dir),
 			defaultCwd: meta.cwd,
+			sessionId: meta.id,
+			home: app.paths.home,
 			images: app.images,
 			jobs,
 			steers,
@@ -231,10 +234,17 @@ async function open(
 		registry.install(
 			makoraExtension(
 				app.paths,
+				meta.id,
 				() => app.settings.pstack,
 				() => app.settings.skills.proactive,
 				async (cwd) => (await briefs(cwd))?.text,
 				() => renderNotes(app.settings.notes, app.settings.memory.folder, INSTALL.skills),
+				async (conversationId, context) => {
+					if ((await harness.snapshot(PlanModeDoc, conversationId, context))?.on !== true) return false;
+					// The cell's guard lets a write into the plans folder; the first one needs the folder to exist.
+					mkdirSync(planDir(app.paths.home, meta.id), { recursive: true });
+					return true;
+				},
 			),
 		);
 		registry.install(repl.extension);
@@ -478,11 +488,14 @@ async function open(
 			const inFlight = naming;
 			if (inFlight !== undefined) await inFlight.catch(() => {});
 			// A launch that wrote nothing leaves no work, so it is removed as if it had never opened. The entries are what
-			// decide, read before the storage closes: a record can outlive an input the meta did not see.
+			// decide, read before the storage closes: a record can outlive an input the meta did not see. A plan-mode
+			// toggle before any turn is work the user did, so it keeps the session too.
 			let unwritten = false;
 			if (sessionsDir !== undefined && current.lastInputAt === undefined) {
 				try {
-					unwritten = (await root.entries({}, 1, undefined, BACKGROUND_CONTEXT)).items.length === 0;
+					unwritten =
+						(await root.entries({}, 1, undefined, BACKGROUND_CONTEXT)).items.length === 0 &&
+						(await harness.snapshot(PlanModeDoc, root.id, BACKGROUND_CONTEXT)) === undefined;
 				} catch {
 					// Cleanup must not keep the harness from closing; a directory left behind is hidden and never listed.
 				}

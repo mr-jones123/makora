@@ -50,6 +50,7 @@ The `makora` extension (`src/extension.ts`) contributes sections that Durable re
 | Section | Content |
 | --- | --- |
 | `preamble` | "You are makora, a coding agent harness for long-running tasks.", then the REPL: `python` is the main tool, variables survive restarts through snapshots, the helper signatures (`read`, `write`, `edit`, `bash`, `llm`, `ctx`), and how to work (file and shell work through the helpers, large data in variables with short printed summaries, long jobs in the background with `bash`). Then subagents: `spawn` with its modes and budget, `collect` and the `wait_agents` tool, `<agent_result>` and `<agent_message>`, `send`, `merge`, and `agents.*`, `stop` and `remove` |
+| `plan_mode` | Absent unless `/plan` is on: that plan mode is on, the session's plans folder, and that only a plan under it may be written |
 | `cwd` | The conversation's working directory |
 | `context_files` | `~/.makora/AGENTS.md`, then every `AGENTS.md` from the git root down to the cwd |
 | `skills` | `<available_skills>` with name, description and path of each model-invocable skill |

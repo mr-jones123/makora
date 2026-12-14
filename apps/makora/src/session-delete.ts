@@ -15,6 +15,7 @@ import { readFork } from "./fork.ts";
 import { GitWrites } from "./git/writes.ts";
 import { reapKernels } from "./kernel/manager.ts";
 import { git } from "./repl/git-tree.ts";
+import { planDir } from "./repl/plan-mode.ts";
 import { lockSession, type SessionMeta, sessionDatabase, sessionDir } from "./sessions.ts";
 import { removeWorktree } from "./worktrees.ts";
 
@@ -91,6 +92,7 @@ export async function prepareDeletion(app: MakoraApp, meta: SessionMeta, context
 				reapKernels(join(dir, "kernels"));
 				await applyCleanup(plan, new GitWrites());
 				rmSync(dir, { recursive: true, force: true });
+				rmSync(planDir(app.paths.home, meta.id), { recursive: true, force: true });
 			},
 			release: () => lock.release(),
 		};

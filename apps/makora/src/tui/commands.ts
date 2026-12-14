@@ -1,6 +1,6 @@
 // Slash commands: the table the editor's autocomplete lists and the TUI dispatches typed commands through.
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -42,6 +42,7 @@ import {
 	type TierModel,
 } from "../pstack.ts";
 import { quizRequest } from "../quiz/request.ts";
+import { PlanModeDoc, planDir } from "../repl/plan-mode.ts";
 import { reviewRequest } from "../review/request.ts";
 import type { WhenBusy } from "../session.ts";
 import { hasInput, listSessions, type SessionMeta, sessionDatabase } from "../sessions.ts";
@@ -133,6 +134,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 		description: "Consolidate the claims sessions saved, in the background: [sweep | status [id] | cancel [id]]",
 		run: dream,
 	},
+	plan: { description: "Write only a plan, not code: [on | off]", run: plan },
 	"wiki-setup": { description: "Render memory into an Obsidian vault: <vault> [folder]", run: wikiSetup },
 	wiki: { description: "Render memory into the vault again", run: async (host) => host.info(wikiCommand(host.app)) },
 	update: { description: "Update makora to the latest release; restart to use it", run: update },
@@ -299,6 +301,19 @@ async function dream(host: CommandHost, args: string): Promise<void> {
 		default:
 			return host.notice(`/dream takes nothing, sweep, setup, status [id] or cancel [id], not ${action}.`);
 	}
+}
+
+/** `/plan [on | off]`: turn the active conversation's plan mode on or off, nothing typed toggling it. */
+async function plan(host: CommandHost, args: string): Promise<void> {
+	if (args !== "" && args !== "on" && args !== "off") return host.notice("Usage: /plan [on | off]");
+	const { conversation, session } = host.feed();
+	const on = args === "" ? !(await host.feed().planMode()) : args === "on";
+	await session.harness.commit(async (tx) => {
+		(await tx.doc(PlanModeDoc, conversation.id)).on = on;
+	}, BACKGROUND_CONTEXT);
+	const dir = planDir(host.app.paths.home, session.meta.id);
+	if (on) mkdirSync(dir, { recursive: true });
+	host.notice(on ? `Plan mode on; plans go to ${tildify(dir)}` : "Plan mode off");
 }
 
 /** `/wiki-setup <vault> [folder]`; a vault path with spaces is quoted. */

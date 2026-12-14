@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
@@ -20,10 +19,11 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import { openApp } from "../src/app.ts";
 import { pythonDetails } from "../src/repl/details.ts";
 import { LokiSession } from "../src/repl/loki.ts";
+import { PlanModeDoc, planDir } from "../src/repl/plan-mode.ts";
 import patterns from "../src/repl/secret-patterns.json" with { type: "json" };
 import { SecretMasker } from "../src/repl/secrets.ts";
 import { openSession } from "../src/session.ts";
-import { latestSession } from "../src/sessions.ts";
+import { createSession, latestSession, listSessions, removeSession } from "../src/sessions.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
@@ -72,27 +72,59 @@ function lokiCalls(where: Where): { args: string[]; cwd: string; stdin: string }
 		.map((line) => JSON.parse(line));
 }
 
-/** Run `makora --fake -p <prompt>` in the repository with `LOKI_BIN` set to `loki`. */
-async function makora(prompt: string, where: Where, loki = where.stub) {
-	const child = spawn(
+/**
+ * Run `makora --fake -p <prompt>` in the repository with `LOKI_BIN` set to `loki`, in the session its first input names
+ * or in `resume`. Whether a plan-mode run kept its write out cannot be read afterwards: `makora` deletes the plans
+ * folder with a session it had nothing else in, so the session's own record is read back with `sessionGuard`.
+ */
+function makora(prompt: string, where: Where, loki = where.stub, resume?: string): void {
+	const result = spawnSync(
 		process.execPath,
-		["--import", join(APP, "src/source.ts"), join(APP, "src/main.ts"), "--fake", "-p", prompt],
-		{ cwd: where.repo, env: { ...process.env, MAKORA_HOME: where.home, MAKORA_FAKE: "", LOKI_BIN: loki } },
+		[
+			"--import",
+			join(APP, "src/source.ts"),
+			join(APP, "src/main.ts"),
+			"--fake",
+			"-p",
+			prompt,
+			...(resume === undefined ? [] : ["--resume", resume]),
+		],
+		{
+			cwd: where.repo,
+			env: { ...process.env, MAKORA_HOME: where.home, MAKORA_FAKE: "", LOKI_BIN: loki },
+			encoding: "utf8",
+			timeout: 0,
+		},
 	);
-	let stderr = "";
-	child.stderr.on("data", (chunk: Buffer) => {
-		stderr += chunk.toString();
-	});
-	const [code] = await once(child, "exit");
-	assert.equal(code, 0, stderr);
+	assert.equal(result.status, 0, result.stderr);
 }
 
 const cell = (code: string) => `\`\`\`python\n${code}\n\`\`\``;
 
-/** The root conversation's python results of the latest session, oldest first, with their text. */
-async function pythonResults(where: Where) {
+/** Turn plan mode on or off in the root conversation of session `id`, as `/plan` does. */
+async function setPlan(where: Where, id: string, on: boolean): Promise<void> {
 	const app = openApp(where.home, true);
-	const meta = latestSession(app.paths.sessions, where.repo);
+	const meta = listSessions(app.paths.sessions).find((each) => each.id === id);
+	assert.ok(meta !== undefined);
+	const session = await openSession(app, meta, {}, BACKGROUND_CONTEXT);
+	try {
+		await session.harness.commit(async (tx) => {
+			(await tx.doc(PlanModeDoc, session.root.id)).on = on;
+		}, BACKGROUND_CONTEXT);
+		// The plans folder outlives the process that made it; `/plan` makes it in the process it runs in.
+		if (on) mkdirSync(planDir(where.home, id), { recursive: true });
+	} finally {
+		await session.close();
+	}
+}
+
+/** The root conversation's python results of session `id`, or of the latest one, oldest first, with their text. */
+async function pythonResults(where: Where, id?: string) {
+	const app = openApp(where.home, true);
+	const meta =
+		id === undefined
+			? latestSession(app.paths.sessions, where.repo)
+			: listSessions(app.paths.sessions).find((each) => each.id === id);
 	assert.ok(meta !== undefined);
 	const session = await openSession(app, meta, {}, BACKGROUND_CONTEXT);
 	try {
@@ -179,7 +211,7 @@ describe("Loki checks", () => {
 		);
 		const hook = lokiCalls(where).find((call) => call.args[2] === "hook");
 		assert.deepEqual(
-			[...hook!.args.slice(3)].sort(),
+			hook!.args.slice(3).sort(),
 			["--file", "--file", join(where.repo, "app.py"), join(where.repo, "made.py")].sort(),
 		);
 		const [result] = await pythonResults(where);
@@ -245,6 +277,86 @@ describe("Loki checks", () => {
 
 // Split so this file never holds a whole key.
 const KEY = ["sk-ant-", "api03-", "FAKE0a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R"].join("");
+
+describe("plan mode", () => {
+	it("refuses a write outside the plans folder, leaving the code unchanged", async () => {
+		const where = workspace({}, false);
+		const write = cell(
+			'try:\n    await write("app.py", "x = 2\\n")\nexcept HostError as error:\n    print("refused:", error)',
+		);
+		// A first run opens the session, so the mode can be set on it before the write that must be refused.
+		makora("python", where);
+		const app = openApp(where.home, true);
+		const id = latestSession(app.paths.sessions, where.repo)!.id;
+		await setPlan(where, id, true);
+		makora(write, where, where.stub, id);
+		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 1\n");
+		const result = (await pythonResults(where)).at(-1)!;
+		const dir = planDir(where.home, id);
+		// The resumed run also reports the kernel it restored, so the cell's output is the last thing it says.
+		assert.ok(
+			result.text.includes(
+				`refused: plan mode: write the plan under ${dir}, not the code (write ${join(where.repo, "app.py")} was refused)`,
+			),
+			result.text,
+		);
+		assert.deepEqual(
+			result.details?.calls?.map((each) => each.isError),
+			[true],
+		);
+	});
+
+	it("writes the plan inside the plans folder", async () => {
+		const where = workspace({}, false);
+		makora("python", where);
+		const app = openApp(where.home, true);
+		const id = latestSession(app.paths.sessions, where.repo)!.id;
+		await setPlan(where, id, true);
+		const plan = join(planDir(where.home, id), "plan.md");
+		makora(cell(`await write(${JSON.stringify(plan)}, "# Plan\\n")`), where);
+		assert.equal(readFileSync(plan, "utf8"), "# Plan\n");
+	});
+
+	it("writes wherever the cell asks with the mode off", async () => {
+		const where = workspace({}, false);
+		makora(cell('await write("app.py", "x = 2\\n")'), where);
+		const app = openApp(where.home, true);
+		await setPlan(where, latestSession(app.paths.sessions, where.repo)!.id, false);
+		makora(cell('await write("app.py", "x = 3\\n")'), where);
+		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 3\n");
+	});
+
+	it("keeps the mode per session: the same write runs in the session it is off for", async () => {
+		const where = workspace({}, false);
+		const write = cell('await write("app.py", "x = 2\\n")');
+		// Two sessions, neither of them writing yet: the mode is set on each before the cell that tries.
+		makora("python", where);
+		const app = openApp(where.home, true);
+		const on = latestSession(app.paths.sessions, where.repo)!.id;
+		makora("python", where);
+		const off = latestSession(app.paths.sessions, where.repo)!.id;
+		assert.notEqual(on, off);
+		await setPlan(where, on, true);
+		await setPlan(where, off, false);
+		makora(write, where, where.stub, on);
+		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 1\n");
+		assert.match((await pythonResults(where, on)).at(-1)!.text, /plan mode: write the plan under/);
+		makora(write, where, where.stub, off);
+		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 2\n");
+		assert.doesNotMatch((await pythonResults(where, off)).at(-1)!.text, /plan mode/);
+	});
+
+	it("removes the session's plans folder with the session", async () => {
+		const where = workspace({}, false);
+		const app = openApp(where.home, true);
+		const id = createSession(app.paths.sessions, where.repo).id;
+		const dir = planDir(where.home, id);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "plan.md"), "# Plan\n");
+		removeSession(app.paths.sessions, id);
+		assert.equal(existsSync(dir), false);
+	});
+});
 
 describe("secret masking", () => {
 	it("masks every flagged example of the rules and leaves every passing one alone", () => {
