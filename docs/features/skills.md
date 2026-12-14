@@ -13,7 +13,7 @@ Makora ships 71 skills in `apps/makora/skills`, generated from pinned upstream s
 | pstack | `poteto-mode` and its playbooks, `how`, `why`, `interrogate`, `swarm`, `arena`, `architect`, `figure-it-out`, `show-me-your-work`, `teach`, `technical-writing`, … and 24 `principle-*` skills | `cursor/plugins` (pstack) |
 | Companions | `deslop`, `control-cli`, `control-ui`, `verify-this` | `cursor/plugins` (cursor-team-kit) |
 | no-mistakes | `no-mistakes` | `kunchenguid/no-mistakes` |
-| Makora overlays | `makora-adapter` (maps Cursor terms to makora), `create-skill`, `review`, `verify-rules`, `session-quiz` (what `/quiz` runs; [quiz.md](quiz.md)), `stitch-fuzz` (fuzzing with STITCH++), `project-notes` ([below](#project-notes)) | `apps/makora/skills-src` |
+| Makora overlays | `makora-adapter` (maps Cursor terms to makora), `create-skill`, `plan`, `review`, `technical-docs`, `verify-rules`, `session-quiz` (what `/quiz` runs; [quiz.md](quiz.md)), `stitch-fuzz` (fuzzing with STITCH++), `project-notes` ([below](#project-notes)) | `apps/makora/skills-src` |
 
 Most pstack skills are user-invoked only (`disable-model-invocation: true`): the model is not offered them by name.
 It still uses them, in two ways ported from Ultron (MIT):
@@ -26,7 +26,10 @@ It still uses them, in two ways ported from Ultron (MIT):
 - **The playbook router.** A message you send that asks for engineering work opens its run with the poteto-mode
   playbook that fits it, whole: keyword routes over your message pick Bug fix, Feature, Refactoring, Investigation,
   Opening a PR, Babysit, Hillclimb, Session pickup, Pause safely, Autonomous run and others (first match wins). A
-  request to formally verify (TLA+, model check, prove an invariant) opens the `verify-rules` skill the same way. A question never opens a playbook that changes code; it falls to
+  request to formally verify (TLA+, model check, prove an invariant) opens the `verify-rules` skill the same way, one
+  to write or rewrite a README, `docs/` or a design note opens `technical-docs`, one to review code, a diff, a pull
+  request or a document opens `review`, and "write this up" or "save this to my notes" opens `project-notes`. A
+  question never opens a playbook that changes code; it falls to
   Investigation. Of a long message only the first and last 40 words are read, where the request stands, not the paste.
   A playbook is shown once per context, stored before your message (the TUI shows `playbook · Bug fix`), and never
   copied into memory. `skills.playbooks: false` turns it off.

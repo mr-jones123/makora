@@ -71,6 +71,15 @@ describe("routing a message to a playbook", () => {
 		["let's design the retention policy", "plan"],
 		["think through the migration with me", "plan"],
 		["write a plan for plan mode", "plan"],
+		["write the readme for this project", "technical-docs"],
+		["rewrite our docs so an agent cannot miss the limits", "technical-docs"],
+		["draft a design doc for the retention policy", "technical-docs"],
+		["document this feature in the docs", "technical-docs"],
+		["review the readme for mistakes", "review"],
+		["code review the changes on this branch", "review"],
+		["review my pull request", "review"],
+		["save this to my notes", "project-notes"],
+		["write this up as an obsidian note", "project-notes"],
 	];
 
 	it("routes each labeled message to its playbook, and keeps the old routes", () => {

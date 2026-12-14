@@ -64,6 +64,18 @@ const ROUTES: readonly (readonly [Target, RegExp])[] = [
 	[playbook("prototype", "Prototype"), /\b(prototype|quick spike|throwaway sketch)\b/i],
 	[playbook("multi-phase-plan", "Multi-phase plan"), /\b(multi-?phase plan|stacked prs?|migration plan)\b/i],
 	[
+		skill("project-notes", "Project notes"),
+		/\b(save (this|it) to (my |the )?(notes|vault|obsidian)|write (this|it) up|obsidian note|project notes)\b/i,
+	],
+	[
+		skill("review", "Review"),
+		/\b(code review|review (the|this|my|our) (code|diff|changes|pr|pull request|branch|readme|docs?|documentation)|review it)\b/i,
+	],
+	[
+		skill("technical-docs", "Technical docs"),
+		/\b(write|rewrite|update|improve|draft) (the |a |our )?(readme|docs?|documentation|design doc|reference)\b|\b(technical docs|document (this|the|it)|explain (this|the) (feature|design) in the docs?)\b/i,
+	],
+	[
 		skill("plan", "Plan"),
 		/\b(let'?s? |we should |help me |i want to )?(plan|design|think through) (this|it|out|mode|the \w+)\b|\bwrite (a|the) plan\b/i,
 	],
@@ -117,7 +129,7 @@ const QUESTION =
 const STATUS = /^(so |i see,? |and |but |also |ok(ay)?,? )*(did|is|are|was|were|has|have)\b/i;
 // "lets add a flag?" and "fix the parser, and what broke it?" ask for the change.
 const REQUEST =
-	/^(ok(ay)?,? |so |and |also |yes,? )*(lets|let's|please|fix|add|implement|build|make|create|rename|refactor|clean ?up|prune|babysit|open|ship|land|prototype|eval(uate)?|investigate|debug|trace|pause|resume|pick up|verify|formally|model[- ]check|hill-?climb|i (want|need) (a|an|it to|makora to|this to|the \w+ to))\b/i;
+	/^(ok(ay)?,? |so |and |also |yes,? )*(lets|let's|please|fix|add|implement|build|make|create|rename|refactor|clean ?up|prune|babysit|open|ship|land|prototype|eval(uate)?|investigate|debug|trace|pause|resume|pick up|verify|formally|model[- ]check|hill-?climb|review|document|draft|write|i (want|need) (a|an|it to|makora to|this to|the \w+ to))\b/i;
 // "how do I fix the failing test" asks for the fix.
 const FIX = /\b(fix|repair|solve)\b/i;
 // A document to write is not a feature to build.
