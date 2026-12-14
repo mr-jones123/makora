@@ -1,5 +1,6 @@
 // The TUI's own state: which view is shown, the selected agent, and whether tool cells are expanded.
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { INITIAL_PLAN, reducePlan, type PlanAction, type PlanState } from "./plan-state.ts";
 
 /** A screen the diff view can be opened over. */
 export type BaseView =
@@ -18,6 +19,8 @@ export interface UiState {
 	readonly view: View;
 	/** Tool cells show their arguments and output tail. */
 	readonly expanded: boolean;
+	/** The plan pane, beside the main screen when open. */
+	readonly plan: PlanState;
 }
 
 /** A change to the UI state. */
@@ -30,18 +33,21 @@ export type UiAction =
 	| { readonly type: "closeView" }
 	| { readonly type: "showMain" }
 	/** Move the agents view's selection by `delta` rows within `order`, the rows' display order. */
-	| { readonly type: "moveSelection"; readonly delta: number; readonly order: readonly ConversationId[] };
+	| { readonly type: "moveSelection"; readonly delta: number; readonly order: readonly ConversationId[] }
+	| { readonly type: "plan"; readonly action: PlanAction };
 
 const MAIN: View = { kind: "main" };
 
 /** The initial UI state. */
-export const INITIAL_UI: UiState = { view: MAIN, expanded: false };
+export const INITIAL_UI: UiState = { view: MAIN, expanded: false, plan: INITIAL_PLAN };
 
 /** The state after `action`. */
 export function reduceUi(state: UiState, action: UiAction): UiState {
 	switch (action.type) {
 		case "toggleExpanded":
 			return { ...state, expanded: !state.expanded };
+		case "plan":
+			return { ...state, plan: reducePlan(state.plan, action.action) };
 		case "openAgents":
 			return { ...state, view: { kind: "agents", selected: undefined } };
 		case "openDiff":

@@ -20,6 +20,14 @@ export const MAKORA_KEYBINDINGS = {
 	"app.message.followUp": { defaultKeys: "alt+enter", description: "queue after turn" },
 	// In a temporary aside thread: queue its last answer as a follow-up of the main conversation, then discard it.
 	"app.aside.send": { defaultKeys: "ctrl+t", description: "send to main" },
+	"app.plan": { defaultKeys: "ctrl+p", description: "plan" },
+	// The plan pane's own keys; only the pane reads them, so they may share keys with the editor's.
+	"app.plan.up": { defaultKeys: "up", description: "up" },
+	"app.plan.down": { defaultKeys: "down", description: "down" },
+	"app.plan.pageUp": { defaultKeys: "pageUp", description: "page up" },
+	"app.plan.pageDown": { defaultKeys: "pageDown", description: "page down" },
+	"app.plan.ask": { defaultKeys: "a", description: "ask" },
+	"app.plan.close": { defaultKeys: "escape", description: "back" },
 	"app.exit": { defaultKeys: "ctrl+d", description: "exit" },
 	"app.cancel": { defaultKeys: "ctrl+c", description: "cancel" },
 	"app.tools.expand": { defaultKeys: "ctrl+o", description: "expand cells" },
