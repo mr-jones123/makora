@@ -8,7 +8,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openApp } from "../src/app.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
-import { lastAnswer, SessionFeed } from "../src/tui/session-feed.ts";
+import type { ToolCellStatus } from "../src/tool-cell.ts";
+import { type FeedRow, holdRunningTools, lastAnswer, SessionFeed } from "../src/tui/session-feed.ts";
 
 describe("session feed", () => {
 	it("stops cleanly while a derived refresh is pending and the session then closes", async () => {
@@ -34,6 +35,26 @@ describe("session feed", () => {
 			process.off("unhandledRejection", onRejection);
 		}
 		assert.deepEqual(rejections, []);
+	});
+});
+
+describe("the row of a running cell", () => {
+	it("goes after what arrived while it ran, so a message never reads under its spinner", () => {
+		const tool = (status: ToolCellStatus): FeedRow => ({
+			kind: "tool",
+			key: "tool",
+			cell: { callId: "c1", name: "python", args: {}, status },
+		});
+		const asked: FeedRow = { kind: "user", key: "asked", text: "run the suite", images: [] };
+		const told: FeedRow = { kind: "user", key: "told", text: "child says hi", images: [] };
+		const keys = (rows: readonly FeedRow[]) => rows.map((row) => row.key);
+
+		const running = tool({ kind: "running", startedAt: 0 });
+		assert.deepEqual(keys(holdRunningTools([asked, running, told])), ["asked", "told", "tool"]);
+		// Only a running row moves: a call that finished stays where it happened.
+		const done = tool({ kind: "done", isError: false, durationMs: 1_200 });
+		assert.deepEqual(keys(holdRunningTools([asked, done, told])), ["asked", "tool", "told"]);
+		assert.deepEqual(keys(holdRunningTools([asked, told])), ["asked", "told"]);
 	});
 });
 

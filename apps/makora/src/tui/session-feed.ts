@@ -52,6 +52,16 @@ export interface QueuedRow {
 /** A row the transcript view draws. */
 export type FeedRow = TranscriptRow | LocalRow | QueuedRow;
 
+/**
+ * `rows` with a running tool call's row last. A cell that is still running holds the turn, so what arrives while it
+ * runs, a child's message or its result, reads above the spinner instead of under it.
+ */
+export function holdRunningTools(rows: readonly FeedRow[]): FeedRow[] {
+	const running = rows.filter((row) => row.kind === "tool" && row.cell.status.kind === "running");
+	if (running.length === 0) return [...rows];
+	return [...rows.filter((row) => !running.includes(row)), ...running];
+}
+
 /** Everything the main screen shows of the session, as of the last change. */
 export interface FeedState {
 	readonly rows: readonly FeedRow[];
@@ -264,7 +274,7 @@ export class SessionFeed {
 	#compute(): FeedState {
 		const live = this.#view?.docs["pi.live"] as LiveState | undefined;
 		const inbox = this.#view?.docs["pi.inbox"] as InboxState | undefined;
-		const rows: FeedRow[] = [
+		const rows: FeedRow[] = holdRunningTools([
 			...(this.#local.get(undefined) ?? []),
 			...transcriptRows(this.#entries, live, (entry) => this.#local.get(entry.id) ?? []),
 			...(inbox?.items ?? []).flatMap((item): FeedRow[] => {
@@ -283,7 +293,7 @@ export class SessionFeed {
 					},
 				];
 			}),
-		];
+		]);
 		const tasks = Object.values(this.#graph.tasks);
 		const busyConversations = new Set(
 			tasks.filter((task) => task.state.status !== "sleeping").map((task) => task.conversationId),
