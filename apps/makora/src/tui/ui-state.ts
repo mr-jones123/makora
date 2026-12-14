@@ -1,6 +1,6 @@
 // The TUI's own state: which view is shown, the selected agent, and whether tool cells are expanded.
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { INITIAL_PLAN, reducePlan, type PlanAction, type PlanState } from "./plan-state.ts";
+import { INITIAL_PLAN, type PlanAction, type PlanState, reducePlan } from "./plan-state.ts";
 
 /** A screen the diff view can be opened over. */
 export type BaseView =

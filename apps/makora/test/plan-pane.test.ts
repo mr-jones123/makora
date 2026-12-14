@@ -8,7 +8,9 @@ import { INITIAL_PLAN, reducePlan } from "../src/tui/plan-state.ts";
 
 describe("plan pane", () => {
 	it("parses headings, steps and fenced mermaid into rows", () => {
-		const rows = planRows("# Title\n\nWhy: the lockout\n\n1. do a\n2. do b\n\n```mermaid\nflowchart TD\nA --> B\n```");
+		const rows = planRows(
+			"# Title\n\nWhy: the lockout\n\n1. do a\n2. do b\n\n```mermaid\nflowchart TD\nA --> B\n```",
+		);
 		assert.deepEqual(
 			rows.map((row) => row.kind),
 			["heading", "text", "step", "step", "diagram"],

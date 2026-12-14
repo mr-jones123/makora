@@ -1,7 +1,8 @@
 // Terminal rendering of a plan's mermaid block: box-drawing art through lovely-mermaid, or the source framed when
 // the diagram cannot be drawn. A port of pi's mermaid transformer (MIT), trimmed to what a plan pane needs.
-import { render } from "lovely-mermaid";
+
 import { truncateToWidth } from "@earendil-works/pi-tui";
+import { render } from "lovely-mermaid";
 
 /** The diagram `source` as terminal lines at most `width` columns, or the framed source when it cannot be drawn. */
 export function renderMermaid(source: string, width: number): string[] {
@@ -21,5 +22,9 @@ export function renderMermaid(source: string, width: number): string[] {
 /** `rows` in a single-line box of `width` columns. */
 function boxed(rows: readonly string[], width: number): string[] {
 	const inner = width - 2;
-	return ["┌" + "─".repeat(inner) + "┐", ...rows.map((row) => "│" + truncateToWidth(row, inner) + "│"), "└" + "─".repeat(inner) + "┘"];
+	return [
+		"┌" + "─".repeat(inner) + "┐",
+		...rows.map((row) => "│" + truncateToWidth(row, inner) + "│"),
+		"└" + "─".repeat(inner) + "┘",
+	];
 }
