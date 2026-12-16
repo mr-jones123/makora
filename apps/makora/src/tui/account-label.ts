@@ -1,5 +1,8 @@
 // The status row's account label: how much of the current login's plan is used, and a warning when it must log in again.
+import type { MakoraApp } from "../app.ts";
 import type { AccountSummary, PlanUsage } from "../auth/types.ts";
+import { fetchPlanUsage } from "../auth/usage.ts";
+import { FAKE_MODEL } from "../models.ts";
 
 /** The label and whether it shows in the warning color. */
 export interface AccountLabel {
@@ -37,4 +40,58 @@ export function accountLabel(
 		...(warn ? ["login expires soon · /login"] : []),
 	];
 	return { text: parts.join(" · "), warn };
+}
+
+/** The status row's label for the shown model's provider, read again by `refresh` and with fresh usage by `refreshUsage`. */
+export class AccountStatus {
+	readonly #app: MakoraApp;
+	#label: AccountLabel | undefined;
+	#usage: PlanUsage | undefined;
+
+	constructor(app: MakoraApp) {
+		this.#app = app;
+	}
+
+	/** The label as last read; undefined before the first read. */
+	get label(): AccountLabel | undefined {
+		return this.#label;
+	}
+
+	/** Read `provider`'s accounts again and update the label; nothing without a provider. */
+	refresh(provider: string | undefined): void {
+		if (provider === undefined) return;
+		void this.#app.auth
+			.accounts(provider)
+			.then(async (accounts) => {
+				const label = accountLabel(accounts, provider, this.#usage, Date.now());
+				if (label !== undefined) this.#label = label;
+				else if (provider === FAKE_MODEL.provider) this.#label = { text: "fake model", warn: false };
+				else {
+					const check = await this.#app.models.checkAuth(provider);
+					this.#label = {
+						text:
+							check === undefined
+								? "not logged in · /login"
+								: `${check.type === "api_key" ? "api key" : "oauth"}${check.source ? ` · ${check.source}` : ""}`,
+						warn: check === undefined,
+					};
+				}
+			})
+			.catch(() => {
+				// Both reads go through auth.json; a corrupt or unreadable file is the failure the user can fix.
+				this.#label = { text: "auth file unreadable", warn: true };
+			});
+	}
+
+	/** Fetch `provider`'s plan usage, then refresh the label with it. */
+	async refreshUsage(provider: string | undefined): Promise<void> {
+		if (provider === undefined || provider === FAKE_MODEL.provider) return;
+		try {
+			this.#usage = await fetchPlanUsage(this.#app.models, this.#app.auth, provider);
+		} catch {
+			// Plan usage is a network read; without it the label just has no usage window.
+			this.#usage = undefined;
+		}
+		this.refresh(provider);
+	}
 }

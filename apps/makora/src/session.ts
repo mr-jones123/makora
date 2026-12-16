@@ -11,7 +11,6 @@ import {
 	defineExtension,
 	type EntryDraft,
 	Harness,
-	InboxDoc,
 	MemoryStorage,
 	type ModelRef,
 	type Report,
@@ -24,8 +23,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCodingTools, createReadTool } from "@earendil-works/pi-durable/tools";
 import { type Agents, createAgents } from "./agents/extension.ts";
-import { admitInput, type InputTarget, identityOf } from "./agents/family.ts";
-import { wakeMessageWaiter } from "./agents/wait.ts";
+import { identityOf } from "./agents/family.ts";
 import type { SetupPolicy, SetupRequest } from "./agents/worktree.ts";
 import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.ts";
 import { makoraExtension } from "./extension.ts";
@@ -49,9 +47,9 @@ import { tellEnd } from "./repl/ends.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import { PlanModeDoc, planDir } from "./repl/plan-mode.ts";
-import { answerMessage, createPlanReadyTool, type PlanAnswer, recordAnswer } from "./repl/plan-review.ts";
+import { answerMessage, createPlanReadyTool, type PlanAnswer } from "./repl/plan-review.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
-import { isUserSteer, UserSteers } from "./repl/steers.ts";
+import { admitUserInput, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
 import {
 	lockSession,
@@ -564,42 +562,6 @@ async function open(
 			if (unwritten && sessionsDir !== undefined) removeSession(sessionsDir, current.id);
 		},
 	};
-}
-
-/**
- * Admit the user's `input` into `target` and return its submission; undefined for a finished subagent it wakes. A
- * subagent's input is admitted through its anchor, so the run it starts is watched and recorded. An input queued as a
- * steer ends the conversation's waits: its cells' host waits through `steers`, and its parked `wait_agents`. A plan
- * review `answer` is recorded in the admission's commit.
- */
-async function admitUserInput(
-	harness: Harness,
-	steers: UserSteers,
-	target: InputTarget,
-	input: UserInput,
-	whenBusy: WhenBusy,
-	context: Context,
-	answer?: PlanAnswer,
-): Promise<Submission | undefined> {
-	const conversationId = target.handle.id;
-	const admitted = await harness.commit(async (tx) => {
-		if (answer !== undefined) await recordAnswer(tx, conversationId, answer);
-		const request = { content: input, requestId: `user-input:${uuidv7()}`, from: "user" } as const;
-		const id = await admitInput(tx, target, request, whenBusy);
-		const items = id === undefined ? [] : (await tx.doc(InboxDoc, conversationId)).items;
-		return { id, steer: items.some((item) => item.id === id && isUserSteer(item)) };
-	}, context);
-	if (admitted.steer) {
-		steers.arrived(conversationId);
-		// The wake cannot share the admission's commit: an admission and a signal each read the tables before they write,
-		// and a commit reads none after its first write. A wait that parks after the admission sees the input in the
-		// inbox; a crash before the wake leaves a parked wait to its children.
-		await harness.commit((tx) => wakeMessageWaiter(tx, conversationId, target.self, { kind: "steer" }), context);
-	}
-	if (admitted.id === undefined) return undefined;
-	const submission = await harness.submission(admitted.id, context);
-	if (submission === undefined) throw new Error("The input was not admitted");
-	return submission;
 }
 
 /**
