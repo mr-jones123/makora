@@ -139,10 +139,12 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 	keybindings: {
 		description: "Show every key binding, with your overrides",
 		run: async (host) => {
-			await host.dialogs.show(
-				(finish) => new KeybindingsPanel(() => host.dialogs.rows, finish),
-				{ width: "70%", minWidth: 60, maxHeight: `${PANEL_HEIGHT_PERCENT}%`, anchor: "center" },
-			);
+			await host.dialogs.show((finish) => new KeybindingsPanel(() => host.dialogs.rows, finish), {
+				width: "70%",
+				minWidth: 60,
+				maxHeight: `${PANEL_HEIGHT_PERCENT}%`,
+				anchor: "center",
+			});
 		},
 	},
 	"wiki-setup": { description: "Render memory into an Obsidian vault: <vault> [folder]", run: wikiSetup },

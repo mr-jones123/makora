@@ -20,7 +20,12 @@ function rendered(panel: KeybindingsPanel): string[] {
 describe("the key bindings panel", () => {
 	it("lists every section, and a remapped key as the user set it", () => {
 		withOverrides({ "app.agents": "ctrl+b" });
-		const lines = rendered(new KeybindingsPanel(() => 200, () => {}));
+		const lines = rendered(
+			new KeybindingsPanel(
+				() => 200,
+				() => {},
+			),
+		);
 		for (const section of KEYBINDING_SECTIONS) assert.ok(lines.some((line) => line.includes(` ${section.title} `)));
 		const agents = lines.find((line) => /\bagents\s+│$/.test(line));
 		assert.match(agents ?? "", /│ {3}ctrl\+b +agents/);

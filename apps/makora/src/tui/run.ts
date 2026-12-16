@@ -36,17 +36,7 @@ import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, s
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
 import { Aside, sendQueued } from "./aside.ts";
 import { type Attachment, Attachments, attachmentLine, composeInput } from "./attachments.ts";
-import {
-	dockLine,
-	dockOf,
-	exitHint,
-	Line,
-	rule,
-	statusLine,
-	terminalTitle,
-	topBar,
-	viewingLabel,
-} from "./bars.ts";
+import { dockLine, dockOf, exitHint, Line, rule, statusLine, terminalTitle, topBar, viewingLabel } from "./bars.ts";
 import { type PasteTarget, pasteImagePath, pasteInto } from "./clipboard.ts";
 import { type CommandHost, pickSession, runCommand, slashCommands } from "./commands.ts";
 import { type DashboardRow, dashboardRows } from "./dashboard.ts";
