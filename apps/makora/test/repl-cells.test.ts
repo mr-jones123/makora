@@ -13,6 +13,7 @@ import { pythonDetails } from "../src/repl/details.ts";
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession, type SessionMeta } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -24,7 +25,7 @@ function workspace(): Workspace {
 	const where = { home: join(root, "home"), repo: join(root, "repo") };
 	mkdirSync(where.home);
 	mkdirSync(where.repo);
-	writeFileSync(join(where.home, "settings.json"), JSON.stringify({ detachAfterSeconds: 1 }));
+	writeSettings(where.home, { detachAfterSeconds: 1 });
 	writeFileSync(join(where.repo, "notes.txt"), "alpha\n");
 	git(where.repo, ["init", "-q", "-b", "main"]);
 	git(where.repo, ["add", "notes.txt"]);
@@ -236,7 +237,7 @@ describe("detached cells", () => {
 
 	it("refuse a new cell while one is detached when snapshots are off, as no side kernel can merge back", async () => {
 		const where = workspace();
-		writeFileSync(join(where.home, "settings.json"), JSON.stringify({ detachAfterSeconds: 1, snapshots: false }));
+		writeSettings(where.home, { detachAfterSeconds: 1, snapshots: false });
 		const { session } = await open(where);
 		try {
 			assert.equal((await turn(session, "import asyncio\nawait asyncio.sleep(3)")).detached, true);

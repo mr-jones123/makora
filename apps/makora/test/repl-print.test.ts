@@ -21,6 +21,7 @@ import { openApp } from "../src/app.ts";
 import { pythonDetails } from "../src/repl/details.ts";
 import { openSession } from "../src/session.ts";
 import { latestSession } from "../src/sessions.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
@@ -33,6 +34,7 @@ function workspace(): { home: string; repo: string } {
 	mkdirSync(repo);
 	writeFileSync(join(repo, "README.md"), "# demo\n");
 	execFileSync("git", ["init", "-q"], { cwd: repo });
+	writeSettings(home);
 	return { home, repo };
 }
 
@@ -134,7 +136,7 @@ describe("the python REPL in print mode", () => {
 	it("restarts a dead kernel empty and says so when snapshots are off", async () => {
 		const where = workspace();
 		mkdirSync(where.home, { recursive: true });
-		writeFileSync(join(where.home, "settings.json"), `${JSON.stringify({ snapshots: false })}\n`);
+		writeSettings(where.home, { snapshots: false });
 		assert.equal((await makora(["-p", "python"], where)).code, 0);
 		await makora(["--continue", "-p", "crash"], where);
 		const after = await makora(["--continue", "-p", "remember"], where);
@@ -159,7 +161,8 @@ describe("the python REPL in print mode", () => {
 		assert.equal(run.code, 0, run.stderr);
 		assert.match(run.stdout, /```\n42\n```/);
 		assert.equal(existsSync(join(where.home, "sessions")), false);
-		assert.deepEqual(readdirSync(where.home), ["python"]);
+		// settings.json is the test's own, written before the run.
+		assert.deepEqual(readdirSync(where.home).sort(), ["python", "settings.json"]);
 	});
 
 	it("edits a file through Durable's edit tool, recorded as a nested call", async () => {
@@ -231,11 +234,9 @@ describe("the python REPL in print mode", () => {
 
 	it("says no earlier cell saved a snapshot when snapshots were off for them", async () => {
 		const where = workspace();
-		mkdirSync(where.home, { recursive: true });
-		const settings = join(where.home, "settings.json");
-		writeFileSync(settings, `${JSON.stringify({ snapshots: false })}\n`);
+		writeSettings(where.home, { snapshots: false });
 		assert.equal((await makora(["-p", "python"], where)).code, 0);
-		writeFileSync(settings, `${JSON.stringify({ snapshots: true })}\n`);
+		writeSettings(where.home, { snapshots: true });
 		const after = await makora(["--continue", "-p", "remember"], where);
 		assert.match(
 			after.stdout,

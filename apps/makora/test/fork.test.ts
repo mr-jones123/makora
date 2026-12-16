@@ -11,6 +11,7 @@ import { createFork, type Fork, forkPoints, forkRef, listForks, removeFork } fro
 import { type MakoraSession, openEphemeralSession, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -28,7 +29,9 @@ function workspace(git = true): { home: string; repo: string } {
 			cwd: repo,
 		});
 	}
-	return { home: join(root, "home"), repo };
+	const home = join(root, "home");
+	writeSettings(home);
+	return { home, repo };
 }
 
 function open(where: { home: string; repo: string }): Promise<MakoraSession> {

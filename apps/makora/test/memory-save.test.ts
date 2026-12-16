@@ -10,6 +10,7 @@ import { saveClaim } from "../src/memory/save.ts";
 import { type MemoryStore, memoryPath, openMemory, selectClaims } from "../src/memory/store.ts";
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -23,6 +24,7 @@ function workspace(): { root: string; repo: string; head: string; app: MakoraApp
 	writeFileSync(join(repo, "cache.ts"), "export const CACHE = '~/.cache/demo';\n");
 	git("add", ".");
 	git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+	writeSettings(join(root, "home"));
 	return { root, repo, head: git("rev-parse", "HEAD"), app: openApp(join(root, "home"), true) };
 }
 

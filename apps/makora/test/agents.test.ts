@@ -20,6 +20,7 @@ import { messageText } from "../src/transcript-rows.ts";
 import { removeRow } from "../src/tui/agent-actions.ts";
 import { loadAgents } from "../src/tui/agents.ts";
 import { dashboardRows } from "../src/tui/dashboard.ts";
+import { writeSettings as writeHomeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -37,10 +38,7 @@ function workspace(settings: Record<string, unknown> = {}): Workspace {
 	};
 	mkdirSync(where.home);
 	mkdirSync(where.repo);
-	writeFileSync(
-		join(where.home, "settings.json"),
-		JSON.stringify({ worktrees: { review: where.review, write: where.write }, ...settings }),
-	);
+	writeHomeSettings(where.home, { worktrees: { review: where.review, write: where.write }, ...settings });
 	writeFileSync(join(where.repo, "README.md"), "# demo\n");
 	git(where.repo, ["init", "-q", "-b", "main"]);
 	git(where.repo, ["add", "README.md"]);
@@ -56,7 +54,7 @@ function open(where: Workspace, options: OpenOptions = {}): Promise<MakoraSessio
 /** Write the home's settings: worktrees under the workspace, and `agents`. */
 function writeSettings(where: Workspace, agents: Record<string, unknown>): void {
 	const worktrees = { review: where.review, write: where.write };
-	writeFileSync(join(where.home, "settings.json"), JSON.stringify({ worktrees, agents }));
+	writeHomeSettings(where.home, { worktrees, agents });
 }
 
 /** Set the repository's worktree setup command. */
@@ -1232,13 +1230,10 @@ describe("subagents when something goes wrong", () => {
 
 			const blocker = join(where.home, "blocker");
 			writeFileSync(blocker, "");
-			writeFileSync(
-				join(where.home, "settings.json"),
-				JSON.stringify({
-					worktrees: { review: where.review, write: join(blocker, "write") },
-					agents: { maxRunning: 1 },
-				}),
-			);
+			writeHomeSettings(where.home, {
+				worktrees: { review: where.review, write: join(blocker, "write") },
+				agents: { maxRunning: 1 },
+			});
 			await cell(
 				session.root,
 				'await spawn("blocked", "write-change", mode="write")\nawait spawn("after", "review", mode="review")',

@@ -12,6 +12,7 @@ import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { discoverSkills } from "../src/skills.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -23,7 +24,7 @@ function workspace(): Workspace {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-quiz-")));
 	const home = join(root, "home");
 	const repo = join(root, "repo");
-	mkdirSync(home);
+	writeSettings(home);
 	mkdirSync(repo);
 	git(repo, ["init", "-q", "-b", "main"]);
 	writeFileSync(join(repo, "README.md"), "# demo\n");

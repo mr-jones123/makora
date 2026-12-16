@@ -16,6 +16,7 @@ import { SECOND_FAKE_MODEL } from "../src/models.ts";
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession, readSession } from "../src/sessions.ts";
 import { messageImages, messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -48,6 +49,7 @@ const PICTURE: ImageContent = { type: "image", data: png(64, 48).toString("base6
 // One home for the file, so the Python environment is built once.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-images-")));
 const home = join(root, "home");
+writeSettings(home);
 const repo = join(root, "repo");
 mkdirSync(repo);
 writeFileSync(join(repo, "README.md"), "# demo\n");

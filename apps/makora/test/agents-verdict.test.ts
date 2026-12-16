@@ -20,6 +20,7 @@ import { openApp } from "../src/app.ts";
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -31,7 +32,7 @@ function workspace() {
 	mkdirSync(home);
 	mkdirSync(repo);
 	const worktrees = { review: join(root, "review-worktrees"), write: join(root, "write-worktrees") };
-	writeFileSync(join(home, "settings.json"), JSON.stringify({ worktrees }));
+	writeSettings(home, { worktrees });
 	writeFileSync(join(repo, "README.md"), "# demo\n");
 	for (const args of [
 		["init", "-q", "-b", "main"],

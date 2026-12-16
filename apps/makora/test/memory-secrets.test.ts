@@ -10,6 +10,7 @@ import { memoryPath, openMemory } from "../src/memory/store.ts";
 import { renderWiki, wikiData } from "../src/memory/wiki.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -23,6 +24,7 @@ function workspace(): { root: string; repo: string; home: string } {
 	const repo = join(root, "repo");
 	mkdirSync(repo);
 	execFileSync("git", ["init", "-q"], { cwd: repo });
+	writeSettings(join(root, "home"));
 	return { root, repo, home: join(root, "home") };
 }
 
