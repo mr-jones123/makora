@@ -16,6 +16,13 @@ Top to bottom:
 | Attachments | Only while the draft has images: `image #1 · png · 1280×800 · 210 KB` for each ([Images](#images)) |
 | Editor | A rounded box; `/` opens command autocomplete |
 
+### Mermaid diagrams
+
+A ```` ```mermaid ```` block in the model's answer draws as box art in the theme's colors (borders, labels, edges),
+the same renderer as the plan pane. The block shows as source while it streams and is drawn once its closing fence
+arrives, so it never reflows token by token. A diagram that cannot be drawn, or is wider than the screen, stays as
+source; one drawn with warnings stays as source with the first warning below it.
+
 ### Tool calls
 
 Each tool call is one line that keeps its height while its state changes: `<marker> <tool> · <argument preview> ·
