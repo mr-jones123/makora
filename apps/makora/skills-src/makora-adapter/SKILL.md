@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 pstack skills use Cursor names. In Makora, read this once per session, then map each Cursor name in a pstack skill with the tables below. When this text arrives embedded in `poteto-mode`, it is already read. Do not read it again. `<pstack>` means the folder that holds the bundled skills, one level up from the skill file you are reading. If a Cursor field has no row, drop it and say so.
 
-Makora gives you two tools. `python` is a persistent Python REPL whose cells call `await read(...)`, `await write(...)`, `await edit(...)`, `await bash(...)`, `await llm(...)`, and the subagent helpers `await spawn(...)`, `await collect(...)`, `await send(...)`, and `await merge(...)`. `wait_agents` parks until subagents finish or a message arrives. Each helper call runs through Durable and is recorded. Makora has no todo tool, no question tool, and no web tool. When a step needs something Makora lacks, put one line in your reply, `Skipped in Makora: <step>. <reason>.`, then do the work yourself where you can and go on. Do not stop, ask, or retry. When a later step needs what the skipped step made, such as a URL or a key, leave a placeholder and name it in the line.
+Makora gives you two tools. `python` is a persistent Python REPL whose cells call `await read(...)`, `await write(...)`, `await edit(...)`, `await bash(...)`, `await llm(...)`, and the subagent helpers `await spawn(...)`, `await collect(...)`, `await send(...)`, and `await merge(...)`. `wait_agents` parks until subagents finish or a message arrives. Each helper call runs through Durable and is recorded. Makora has no question tool and no web tool. When a step needs something Makora lacks, put one line in your reply, `Skipped in Makora: <step>. <reason>.`, then do the work yourself where you can and go on. Do not stop, ask, or retry. When a later step needs what the skipped step made, such as a URL or a key, leave a placeholder and name it in the line.
 
 ## Tools
 
@@ -16,7 +16,8 @@ Makora gives you two tools. `python` is a persistent Python REPL whose cells cal
 | --- | --- |
 | `Task` | `await spawn(name, brief, mode=...)` in a cell. See Subagents. |
 | `AskQuestion` | Ask in plain text and end your turn to wait for the answer. |
-| Open a todolist | Keep a short checklist in your reply and update it at each phase. |
+| Open a todolist | `await todos.set([{"text": ..., "done_when": ...}, ...])` with one item per phase, each saying what shows it is done. Then `await todos.start(id)` as you begin one and `await todos.done(id, evidence)` when its `done_when` holds; `await todos.block(id, reason)` when it cannot go on. |
+| Copy its steps into the todolist tool | `await todos.set([...])` with one item per step, or `await todos.add(text, done_when)` to append them to an open list. |
 | Run another pstack skill (`/name` or "the **name** skill") | Read `<pstack>/<name>/SKILL.md` and follow it, unless its body is already in context from `/skill:<name>` or an earlier read. When you tell the user to type it, write `/skill:<name>`. |
 | `Read`, `Write`, `StrReplace`, `Shell`, `Grep`, `Glob` | In a `python` cell: `await read(path)`, `await write(path, content)`, `await edit(path, old, new)`, `await bash(command)`, then `await bash("rg <pattern>")` for `Grep` and `await bash("rg --files -g '<glob>'")` for `Glob`. Keep long results in variables and print what you need. |
 | `WebFetch`, `WebSearch` | `await bash("curl -sL <url>")` for a known URL. Search is unavailable, so say so. |

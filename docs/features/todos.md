@@ -22,6 +22,8 @@ you can check, not whatever the model says.
 - At most one item is `doing` at a time.
 - `add` takes the number after the highest id, so an id names one item until the next `set`.
 - A fork starts with the list as it stands. A detached cell cannot call `todos`, as with `memory`.
+- The system prompt names the helpers. pstack skills reach them through `makora-adapter`: "Open a todolist" and "Copy
+  its steps into the todolist tool" map to `todos.set`, also in the copy embedded in `poteto-mode`.
 
 ## In the TUI
 
