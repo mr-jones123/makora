@@ -43,7 +43,7 @@ flowchart TB
     X -->|empty, 15+ rows| SF[full splash]
     X -->|empty, 11-14 rows| SC[compact splash]
     SV --> R2[rule]
-    R2 --> D[activity row] --> S[status row] --> A[attachment line, while the draft has images] --> E[editor] --> HINT[hint row]
+    R2 --> D[activity row] --> S[status row] --> A[attachment line, while the draft has images] --> E[editor]
   end
   subgraph agents[agents root: VStack]
     AT[title] --> AV[AgentsView: list and inspector] --> AH[hint row]
@@ -54,7 +54,7 @@ flowchart TB
 ```
 
 The transcript area holds three stack entries whose `visible` callbacks pick exactly one, from the feed's row count and
-the viewport height minus the 9 rows of chrome. Each splash sits in an `HStack` with `align: "center"`, which centers
+the viewport height minus the 8 rows of chrome. Each splash sits in an `HStack` with `align: "center"`, which centers
 it vertically (the cross axis of a horizontal stack). The full splash falls back to the wheel alone when the width is
 below wheel + gap + wordmark.
 

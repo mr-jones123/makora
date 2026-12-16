@@ -41,7 +41,6 @@ import {
 	dockOf,
 	exitHint,
 	Line,
-	mainHint,
 	rule,
 	statusLine,
 	terminalTitle,
@@ -86,10 +85,10 @@ export async function runTui(app: MakoraApp, options: TuiOptions): Promise<numbe
 
 const TICK_MS = 125;
 /**
- * Rows of the main screen around the transcript: top bar, two rules, dock, status, the editor's three, hints; one more
- * while the draft has attachments.
+ * Rows of the main screen around the transcript: top bar, two rules, dock, status, the editor's three; one more while
+ * the draft has attachments.
  */
-const MAIN_CHROME_ROWS = 9;
+const MAIN_CHROME_ROWS = 8;
 const PLAN_USAGE_MS = 5 * 60_000;
 /** How long a first Ctrl+C on an idle, empty editor waits for the second one that exits. */
 const EXIT_CONFIRM_MS = 1500;
@@ -217,7 +216,6 @@ class MakoraTui implements CommandHost {
 				visible: () => this.#attached().length > 0,
 			},
 			{ component: this.#editor, shrink: 1, minSize: 3 },
-			new Line(() => this.#mainHint()),
 		]);
 		this.#agentsView = new AgentsView(
 			() => ({
@@ -925,6 +923,8 @@ class MakoraTui implements CommandHost {
 	}
 
 	#status(width: number): string {
+		// After a first Ctrl+C the row says what the second one does, the only place the warning fits.
+		if (Date.now() < this.#exitArmedUntil) return exitHint();
 		const state = this.#feed?.state;
 		const model = state?.model;
 		return statusLine(
@@ -940,13 +940,6 @@ class MakoraTui implements CommandHost {
 			},
 			width,
 		);
-	}
-
-	#mainHint(): string {
-		if (Date.now() < this.#exitArmedUntil) return exitHint();
-		const feed = this.#feed;
-		const viewing = feed !== undefined && feed.conversation.id !== feed.session.root.id;
-		return mainHint(viewing, feed !== undefined && this.#aside.is(feed.conversation.id));
 	}
 
 	/** One centered splash; the stack's cross axis is vertical, so `center` puts it in the middle of the transcript area. */

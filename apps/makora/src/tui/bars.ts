@@ -7,7 +7,7 @@ import { describeExit } from "../kernel/kernel.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
 import type { AccountLabel } from "./account-label.ts";
 import { type AgentKind, whereOf } from "./dashboard.ts";
-import { keyName, MAKORA_KEYBINDINGS, type MakoraKeybinding } from "./keybindings.ts";
+import { keyName } from "./keybindings.ts";
 import type { FeedState } from "./session-feed.ts";
 import { theme } from "./theme.ts";
 
@@ -227,22 +227,7 @@ export function viewingLabel(
 	return [...parts, ...(back === undefined ? [] : [`${keyName(back)} back to main`])].join(" · ");
 }
 
-/** The main screen's hint row: how to leave a conversation that is not main, send an aside, and the app's keys. */
-export function mainHint(viewing: boolean, aside: boolean): string {
-	const keys = getKeybindings();
-	const ids: readonly MakoraKeybinding[] = [
-		viewing ? "app.back" : "app.interrupt",
-		...(aside ? (["app.aside.send"] as const) : []),
-		"app.tools.expand",
-		"app.agents",
-		"app.diff",
-		"app.model.select",
-		"app.clipboard.pasteImage",
-	];
-	return hintLine(ids.map((id) => [keys.getKeys(id).slice(0, 1), MAKORA_KEYBINDINGS[id].description] as const));
-}
-
-/** The hint row after a first Ctrl+C on an idle, empty editor: the second one exits. */
+/** The status row's warning after a first Ctrl+C on an idle, empty editor: the second one exits. */
 export function exitHint(): string {
 	const cancel = getKeybindings().getKeys("app.cancel")[0];
 	return theme.warning(`press ${cancel === undefined ? "it" : keyName(cancel)} again to exit`);
