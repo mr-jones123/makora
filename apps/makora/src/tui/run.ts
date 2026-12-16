@@ -914,7 +914,6 @@ class MakoraTui implements CommandHost {
 				title: feed?.session.meta.title,
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,
-				elapsedMs: feed === undefined ? 0 : Date.now() - feed.session.meta.createdAt,
 				version: versionLabel(INSTALL.build),
 			},
 			width,

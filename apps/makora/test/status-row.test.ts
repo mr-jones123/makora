@@ -56,8 +56,13 @@ describe("main-screen shortcuts", () => {
 
 describe("the top bar", () => {
 	it("names makora's version next to its name", () => {
-		const bar = { version: "0.8.0", viewing: undefined, title: undefined, cwd: "~/repo", costUsd: 0, elapsedMs: 0 };
+		const bar = { version: "0.8.0", viewing: undefined, title: undefined, cwd: "~/repo", costUsd: 0 };
 		assert.match(stripTerminalSequences(topBar(bar, 100)), /^makora 0\.8\.0 · ~\/repo /);
+	});
+
+	it("shows the session's cost on the right and no clock", () => {
+		const bar = { version: "0.8.0", viewing: undefined, title: undefined, cwd: "~/repo", costUsd: 1.5 };
+		assert.match(stripTerminalSequences(topBar(bar, 100)), / \$1\.50$/);
 	});
 });
 
