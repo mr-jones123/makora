@@ -18,7 +18,7 @@ describe("plan mode", () => {
 		assert.equal(where.dir, join(where.home, "plans", where.sessionId));
 		assert.equal(
 			planSectionText(where.dir),
-			`Plan mode is on. Do not change code: the only file you may write is a plan under ${where.dir}. Write the plan as markdown with a heading per step, the tradeoffs you rejected, and mermaid fenced blocks for flows. When the user agrees, they turn plan mode off and you implement.`,
+			`Plan mode is on. Do not change code: the only file you may write is a plan under ${where.dir}. Write the plan as markdown with a heading per step, the tradeoffs you rejected, and mermaid fenced blocks for flows. When the plan is ready, call \`plan_ready(path)\` and end your turn; the user approves it in a review screen.`,
 		);
 	});
 

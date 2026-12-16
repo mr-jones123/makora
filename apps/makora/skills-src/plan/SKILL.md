@@ -15,7 +15,7 @@ Plan mode (the `/plan` command) is the enforcement: while it is on, `write` and 
 - What the code does today, cited: the file and the function that decides it.
 - The shape you picked, named by symbol: the type, the file, the seam it plugs into.
 - The alternatives you rejected, as a table with the cost that decided it. Two or three rows beat a page of prose.
-- The smallest slice that shows the shape working end to end, then the slices after it. One verifiable unit each, in the order they can be built.
+- The smallest slice that shows the shape working end to end, then the slices after it. One verifiable unit each, in the order they can be built, each with a `Done when:` line saying what shows it is done (a test name, a command and its result). Approving the plan turns each slice into a todo item with that line as its `done_when`.
 - What you are not doing, and why that is fine for now.
 - The checks that will prove it: the test names, the command, the surface.
 
@@ -51,7 +51,9 @@ Write it under the folder this session's prompt names, as `<date>-<slug>.md`, wi
 
 ## Slices
 1. <smallest verifiable unit>
+   Done when: <the test or command that shows it works>
 2. <the next one>
+   Done when: <…>
 
 ## Not doing
 <what stays out, and why that is fine>
@@ -70,9 +72,10 @@ flowchart TD
   B --> C{user agrees?}
   C -- no --> D[ask, answer, rewrite]
   D --> C
-  C -- yes --> E[plan mode off, implement]
+  C -- yes --> E[plan_ready: user approves in the review screen]
+  E --> F[plan mode off, implement]
 ```
 
 ## Done
 
-The plan is done when the user says the shape is right, not when the file is long. Then say what changes first and wait for plan mode to go off before editing anything.
+The plan is done when the shape is right, not when the file is long. Then call `await plan_ready(path)` with the plan's path, say in one line what changes first, and end your turn. The user approves it or asks for changes in a review screen; the answer arrives as your next message. Approval turns plan mode off and sets the todo list from the slices: implement then, not before. Feedback means rewrite the plan and call `plan_ready` again. Where `plan_ready` answers that there is no reviewer, ask the user in your answer instead and wait for plan mode to go off before editing anything.
