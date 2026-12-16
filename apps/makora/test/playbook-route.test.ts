@@ -7,7 +7,13 @@ import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openApp } from "../src/app.ts";
 import { INSTALL } from "../src/install.ts";
-import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry, routePlaybook } from "../src/playbook-route.ts";
+import {
+	PLAYBOOK_ENTRY,
+	type PlaybookData,
+	planModeEntry,
+	playbookEntry,
+	routePlaybook,
+} from "../src/playbook-route.ts";
 import { PlanModeDoc } from "../src/repl/plan-mode.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
@@ -117,6 +123,16 @@ describe("routing a message to a playbook", () => {
 			playbookEntry("fix the crash in the parser please", INSTALL.skills, new Set(["bug-fix"]), 1),
 			undefined,
 		);
+	});
+});
+
+describe("the plan mode entry", () => {
+	it("opens the plan skill once per context", () => {
+		const entry = planModeEntry(INSTALL.skills, new Set(), 1)!;
+		assert.deepEqual(entry.data, { playbook: "plan", title: "Plan" });
+		const text = (entry.model![0] as { content: string }).content;
+		assert.match(text, /^\[playbook\] Plan mode is on\. Follow the plan skill below as its playbook/);
+		assert.equal(planModeEntry(INSTALL.skills, new Set(["plan"]), 1), undefined);
 	});
 });
 

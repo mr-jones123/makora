@@ -177,18 +177,40 @@ export function playbookEntry(
 	now: number,
 ): EntryDraft | undefined {
 	const routed = routePlaybook(text);
-	if (routed === undefined || shown.has(routed.file)) return undefined;
-	const folder = routed.source === "playbook" ? join(skills, "poteto-mode", "playbooks") : join(skills, routed.file);
-	const path = join(folder, routed.source === "playbook" ? `${routed.file}.md` : "SKILL.md");
+	if (routed === undefined) return undefined;
+	return targetEntry(routed, `This request reads as a ${routed.title}.`, skills, shown, now);
+}
+
+const PLAN = skill("plan", "Plan");
+
+/**
+ * The entry that opens a run in plan mode: the plan skill whatever the message asks, unless `shown` has it. Word
+ * routing would open a playbook that changes code, which plan mode refuses, and the plan skill already reads the code.
+ */
+export function planModeEntry(skills: string, shown: ReadonlySet<string>, now: number): EntryDraft | undefined {
+	return targetEntry(PLAN, "Plan mode is on.", skills, shown, now);
+}
+
+/** The entry that shows `target` whole after `reason`, or undefined when `shown` has it or its file is missing. */
+function targetEntry(
+	target: Target,
+	reason: string,
+	skills: string,
+	shown: ReadonlySet<string>,
+	now: number,
+): EntryDraft | undefined {
+	if (shown.has(target.file)) return undefined;
+	const folder = target.source === "playbook" ? join(skills, "poteto-mode", "playbooks") : join(skills, target.file);
+	const path = join(folder, target.source === "playbook" ? `${target.file}.md` : "SKILL.md");
 	if (!existsSync(path)) return undefined;
 	const body = readFileSync(path, "utf8").trim();
 	const follow =
-		routed.source === "playbook"
-			? `Follow poteto-mode's ${routed.title} playbook below`
-			: `Follow the ${routed.file} skill below as its playbook`;
-	const head = `[playbook] This request reads as a ${routed.title}. ${follow} and work through its steps; say why when you skip one. Name a better-fitting playbook in one line if this one is wrong. Paths are relative to ${folder}.`;
+		target.source === "playbook"
+			? `Follow poteto-mode's ${target.title} playbook below`
+			: `Follow the ${target.file} skill below as its playbook`;
+	const head = `[playbook] ${reason} ${follow} and work through its steps; say why when you skip one. Name a better-fitting playbook in one line if this one is wrong. Paths are relative to ${folder}.`;
 	const content =
 		body.length > MAX_PLAYBOOK_CHARS ? `${head}\nRead ${path} now, before the first edit.` : `${head}\n\n${body}`;
-	const data: PlaybookData = { playbook: routed.file, title: routed.title };
+	const data: PlaybookData = { playbook: target.file, title: target.title };
 	return { kind: PLAYBOOK_ENTRY, model: [{ role: "user", content, timestamp: now }], data };
 }

@@ -42,7 +42,7 @@ import { memoryPath, openMemory } from "./memory/store.ts";
 import { createMemoryTool } from "./memory/tool.ts";
 import { renderNotes } from "./notes.ts";
 import { openInBrowser } from "./open.ts";
-import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
+import { PLAYBOOK_ENTRY, type PlaybookData, planModeEntry, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { CellHost, cellStore } from "./repl/cells.ts";
 import { tellEnd } from "./repl/ends.ts";
@@ -385,6 +385,18 @@ async function open(
 		current = update(current, { lastInputAt: now });
 	};
 
+	/** The playbook that opens the run of `text`: in plan mode the plan skill, whose plan is the only write allowed. */
+	const openingPlaybook = async (
+		conversation: Conversation,
+		text: string,
+		context: Context,
+	): Promise<EntryDraft | undefined> => {
+		const shown = await shownPlaybooks(conversation, context);
+		return (await harness.snapshot(PlanModeDoc, conversation.id, context))?.on === true
+			? planModeEntry(INSTALL.skills, shown, Date.now())
+			: playbookEntry(text, INSTALL.skills, shown, Date.now());
+	};
+
 	/**
 	 * Submit user input to `conversation`, with the first input naming the session; the body of `submit`, which
 	 * `sendQueued` also uses.
@@ -408,7 +420,7 @@ async function open(
 					})
 				: undefined;
 			const playbook = app.settings.skills.playbooks
-				? playbookEntry(text, INSTALL.skills, await shownPlaybooks(conversation, submitContext), Date.now())
+				? await openingPlaybook(conversation, text, submitContext)
 				: undefined;
 			// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
 			if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);

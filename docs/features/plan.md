@@ -13,8 +13,11 @@ plan is a file you can read, edit and later hand to a pull request.
   (`plan mode: write the plan under <dir>, not the code`). The file is untouched, so a stray edit is a refusal the
   model reads, not a diff you find later. The guard does not see a `bash` command that writes; that is the known hole.
 - The TUI shows it: a `plan mode` tag in the top bar after the version, and the editor's box in the warning color.
-- The bundled [plan](../features/skills.md) skill opens for a request that asks to plan, design or think through a
-  change, so the model writes the plan before the first edit even when you forget `/plan`.
+- While it is on, every message you send opens its run with the bundled [plan](../features/skills.md) skill, once per
+  context, instead of the playbook its words would route to: a Feature or Bug fix playbook asks for edits plan mode
+  refuses, and the plan skill already covers reading the code.
+- With plan mode off, the plan skill opens for a request that asks to plan, design or think through a change, so the
+  model writes the plan before the first edit even when you forget `/plan`.
 
 ## Where the plans are
 
