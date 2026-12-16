@@ -29,6 +29,7 @@ import { INSTALL, versionLabel } from "../install.ts";
 import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { gitBranch } from "../project.ts";
+import { type PlanAnswer, planSlices } from "../repl/plan-review.ts";
 import { type MakoraSession, type OpenOptions, openEphemeralSession, openSession, type WhenBusy } from "../session.ts";
 import { createSession, hasInput, latestSession, listSessions, readSession, type SessionMeta } from "../sessions.ts";
 import { discoverSkills, hiddenSkillsNote, type Skill } from "../skills.ts";
@@ -269,8 +270,8 @@ class MakoraTui implements CommandHost {
 			confirm: (title, action) => this.#confirm(title, action),
 		});
 		this.#planReviewView = new PlanReviewView(() => Math.max(1, this.#tui.terminal.rows - 4), {
-			approve: () => this.#closeView(),
-			revise: () => this.#closeView(),
+			approve: () => void this.#answerReview("approve"),
+			revise: () => void this.#answerReview("revise"),
 			close: () => this.#closeView(),
 		});
 		this.#planReviewRoot = new VStack([
@@ -579,6 +580,33 @@ class MakoraTui implements CommandHost {
 		this.#planReviewView.open(review.path, markdown);
 		this.dispatch({ type: "openPlanReview" });
 		this.#showView();
+	}
+
+	/**
+	 * Answer the pending review shown on the screen: approve it with the todo items of its slices, or keep planning
+	 * with what the user types (Esc in that field stays on the screen). The screen closes once the answer is in.
+	 */
+	async #answerReview(kind: PlanAnswer["kind"]): Promise<void> {
+		const feed = this.#feed;
+		const review = feed?.state.planReview;
+		if (feed === undefined || review?.kind !== "pending") return this.#closeView();
+		const { path, at } = review;
+		let answer: PlanAnswer;
+		if (kind === "approve") {
+			answer = { kind, path, at, slices: planSlices(this.#planReviewView.markdown) };
+		} else {
+			const feedback = (await this.dialogs.input("What should change in the plan?"))?.trim();
+			if (feedback === undefined || feedback === "") return;
+			answer = { kind, path, at, feedback };
+		}
+		this.#closeView();
+		try {
+			await feed.session.answerPlan(feed.conversation, answer, BACKGROUND_CONTEXT);
+		} catch (error) {
+			return this.notice(`Could not answer the plan review: ${describeError(error)}`);
+		}
+		this.#scroll.scrollToEnd();
+		this.refreshStatus();
 	}
 
 	/**

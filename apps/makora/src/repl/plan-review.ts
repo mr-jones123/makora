@@ -3,15 +3,25 @@
 // and the todo list in the commit that admits the answer's message.
 import { statSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { defineDoc, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
+import { type ConversationId, defineDoc, defineTool, type ToolRegistration, type Tx } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import { identityOf } from "../agents/family.ts";
+import { setTodos, type TodoSeed } from "../todos.ts";
+import { PlanModeDoc } from "./plan-mode.ts";
 
 /** Where a conversation's plan review stands: none asked, waiting on the user, or the user's answer. */
 export type PlanReview =
 	| { readonly kind: "none" }
 	| { readonly kind: "pending"; readonly path: string; readonly at: number }
 	| { readonly kind: "approved"; readonly path: string; readonly at: number }
+	| { readonly kind: "revise"; readonly path: string; readonly at: number; readonly feedback: string };
+
+/**
+ * The user's answer to the pending review `at` of the plan at `path`: approve it, with the todo items its slices give,
+ * or keep planning with what should change.
+ */
+export type PlanAnswer =
+	| { readonly kind: "approve"; readonly path: string; readonly at: number; readonly slices: readonly TodoSeed[] }
 	| { readonly kind: "revise"; readonly path: string; readonly at: number; readonly feedback: string };
 
 /** `makora.plan-review` on a conversation: the review of the plan its model handed over last. */
@@ -78,4 +88,59 @@ export function planFile(path: string, dir: string): string {
 
 function text(message: string) {
 	return { output: [{ type: "text" as const, text: message }], structuredOutput: message };
+}
+
+/** The message an answer sends the model. */
+export function answerMessage(answer: PlanAnswer): string {
+	return answer.kind === "approve"
+		? `Plan approved: implement ${answer.path}.`
+		: `Keep planning ${answer.path}: ${answer.feedback}`;
+}
+
+/**
+ * Record `answer` on conversation `conversationId` inside `tx`, the commit that admits its message, so a restart sees
+ * both or neither: approving turns plan mode off and seeds the todo list from the plan's slices (a plan without any
+ * leaves the list alone). Throws when the review is no longer the pending one answered, as after a second Enter.
+ */
+export async function recordAnswer(tx: Tx, conversationId: ConversationId, answer: PlanAnswer): Promise<void> {
+	const doc = await tx.doc(PlanReviewDoc, conversationId);
+	if (doc.review.kind !== "pending" || doc.review.at !== answer.at)
+		throw new Error(`the review of ${answer.path} was already answered`);
+	if (answer.kind === "revise") {
+		doc.review = { kind: "revise", path: answer.path, at: answer.at, feedback: answer.feedback };
+		return;
+	}
+	doc.review = { kind: "approved", path: answer.path, at: answer.at };
+	(await tx.doc(PlanModeDoc, conversationId)).on = false;
+	if (answer.slices.length > 0) await setTodos(tx, conversationId, answer.slices);
+}
+
+/** What a slice without a "Done when:" line is done by. */
+export const SLICE_DONE_DEFAULT = "the plan's Checks for this slice pass";
+
+/**
+ * The todo items of the plan `markdown`: one per numbered item of its "Slices" section, its "Done when:" text the
+ * item's `doneWhen`. Lines indented under an item belong to it.
+ */
+export function planSlices(markdown: string): TodoSeed[] {
+	const lines = markdown.split("\n");
+	const start = lines.findIndex((line) => /^#{1,6}\s+slices\b/i.test(line.trim()));
+	if (start === -1) return [];
+	const items: string[][] = [];
+	for (const line of lines.slice(start + 1)) {
+		if (/^#{1,6}\s/.test(line)) break;
+		const item = line.match(/^\d+[.)]\s+(.*)$/);
+		if (item !== null) items.push([item[1]!]);
+		else if (/^\s+\S/.test(line)) items.at(-1)?.push(line.trim().replace(/^[-*]\s+/, ""));
+	}
+	return items.map((parts, index) => sliceSeed(parts.join(" "), index + 1));
+}
+
+function sliceSeed(item: string, number: number): TodoSeed {
+	// Bold markers say nothing in a todo row, and `**Done when:**` must split like `Done when:`.
+	const [text = "", doneWhen = ""] = item.replace(/\*\*/g, "").split(/\s*done when:\s*/i);
+	return {
+		text: text.trim() === "" ? `Slice ${number}` : text.trim(),
+		doneWhen: doneWhen.trim() === "" ? SLICE_DONE_DEFAULT : doneWhen.trim(),
+	};
 }

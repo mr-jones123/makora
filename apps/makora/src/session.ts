@@ -49,7 +49,7 @@ import { tellEnd } from "./repl/ends.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import { PlanModeDoc, planDir } from "./repl/plan-mode.ts";
-import { createPlanReadyTool } from "./repl/plan-review.ts";
+import { answerMessage, createPlanReadyTool, type PlanAnswer, recordAnswer } from "./repl/plan-review.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
 import { isUserSteer, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
@@ -111,6 +111,11 @@ export interface MakoraSession {
 		context: Context,
 		whenBusy?: WhenBusy,
 	): Promise<Submission | undefined>;
+	/**
+	 * Send the user's `answer` to the plan review pending on `conversation`: its message, queued after a running turn,
+	 * and the review, plan mode and todo list changes it makes, in the commit that admits the message.
+	 */
+	answerPlan(conversation: Conversation, answer: PlanAnswer, context: Context): Promise<Submission | undefined>;
 	/** Switch `conversation`'s model; the root's is recorded in the meta. */
 	setModel(conversation: Conversation, model: ModelRef, context: Context): Promise<void>;
 	/**
@@ -398,27 +403,32 @@ async function open(
 		current = update(current, { lastInputAt: now });
 	};
 
-	/** The playbook that opens the run of `text`: in plan mode the plan skill, whose plan is the only write allowed. */
+	/**
+	 * The playbook that opens the run of `text`: in plan mode the plan skill, whose plan is the only write allowed. An
+	 * approved plan's message routes by its words: the commit admitting it turns plan mode off.
+	 */
 	const openingPlaybook = async (
 		conversation: Conversation,
 		text: string,
+		answer: PlanAnswer | undefined,
 		context: Context,
 	): Promise<EntryDraft | undefined> => {
 		const shown = await shownPlaybooks(conversation, context);
-		return (await harness.snapshot(PlanModeDoc, conversation.id, context))?.on === true
+		return answer?.kind !== "approve" && (await harness.snapshot(PlanModeDoc, conversation.id, context))?.on === true
 			? planModeEntry(INSTALL.skills, shown, Date.now())
 			: playbookEntry(text, INSTALL.skills, shown, Date.now());
 	};
 
 	/**
 	 * Submit user input to `conversation`, with the first input naming the session; the body of `submit`, which
-	 * `sendQueued` also uses.
+	 * `sendQueued` and `answerPlan` also use. `answer` is recorded in the commit that admits the input.
 	 */
 	const submitInput = async (
 		conversation: Conversation,
 		input: UserInput,
 		submitContext: Context,
 		whenBusy: WhenBusy = "followUp",
+		answer?: PlanAnswer,
 	): Promise<Submission | undefined> => {
 		const self = await identityOf(harness, conversation.id, submitContext);
 		const text =
@@ -433,7 +443,7 @@ async function open(
 					})
 				: undefined;
 			const playbook = app.settings.skills.playbooks
-				? await openingPlaybook(conversation, text, submitContext)
+				? await openingPlaybook(conversation, text, answer, submitContext)
 				: undefined;
 			// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
 			if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
@@ -446,6 +456,7 @@ async function open(
 			input,
 			whenBusy,
 			submitContext,
+			answer,
 		);
 		const line = current.lastInputAt === undefined ? titleOf(text) : undefined;
 		if (line !== undefined && current.title === undefined)
@@ -473,6 +484,8 @@ async function open(
 			return () => listeners.delete(listener);
 		},
 		submit: submitInput,
+		answerPlan: (conversation, answer, answerContext) =>
+			submitInput(conversation, answerMessage(answer), answerContext, "followUp", answer),
 		async openAside(openContext) {
 			// Read only: the aside is where a note is worked out, so it may look at files and change nothing.
 			const read = createReadTool({ images: app.images });
@@ -556,7 +569,8 @@ async function open(
 /**
  * Admit the user's `input` into `target` and return its submission; undefined for a finished subagent it wakes. A
  * subagent's input is admitted through its anchor, so the run it starts is watched and recorded. An input queued as a
- * steer ends the conversation's waits: its cells' host waits through `steers`, and its parked `wait_agents`.
+ * steer ends the conversation's waits: its cells' host waits through `steers`, and its parked `wait_agents`. A plan
+ * review `answer` is recorded in the admission's commit.
  */
 async function admitUserInput(
 	harness: Harness,
@@ -565,9 +579,11 @@ async function admitUserInput(
 	input: UserInput,
 	whenBusy: WhenBusy,
 	context: Context,
+	answer?: PlanAnswer,
 ): Promise<Submission | undefined> {
 	const conversationId = target.handle.id;
 	const admitted = await harness.commit(async (tx) => {
+		if (answer !== undefined) await recordAnswer(tx, conversationId, answer);
 		const request = { content: input, requestId: `user-input:${uuidv7()}`, from: "user" } as const;
 		const id = await admitInput(tx, target, request, whenBusy);
 		const items = id === undefined ? [] : (await tx.doc(InboxDoc, conversationId)).items;

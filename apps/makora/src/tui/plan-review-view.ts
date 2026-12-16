@@ -29,6 +29,7 @@ export class PlanReviewView implements Component {
 	readonly #height: () => number;
 	readonly #actions: PlanReviewActions;
 	#path = "";
+	#markdown = "";
 	#rows: PlanRow[] = [];
 	/** The body line the window starts at, clamped to the content at the next render. */
 	#top = 0;
@@ -41,8 +42,14 @@ export class PlanReviewView implements Component {
 	/** Show the plan `markdown`, read from `path`, from its top. */
 	open(path: string, markdown: string): void {
 		this.#path = path;
+		this.#markdown = markdown;
 		this.#rows = planRows(markdown);
 		this.#top = 0;
+	}
+
+	/** The plan as shown, the text an approval reads its slices from. */
+	get markdown(): string {
+		return this.#markdown;
 	}
 
 	invalidate(): void {}
