@@ -63,6 +63,7 @@ describe("the top bar", () => {
 			cwd: "~/repo",
 			costUsd: 0,
 			planMode: false,
+			planReady: false,
 		};
 		assert.match(stripTerminalSequences(topBar(bar, 100)), /^makora 0\.8\.0 · ~\/repo /);
 	});
@@ -75,13 +76,38 @@ describe("the top bar", () => {
 			cwd: "~/repo",
 			costUsd: 1.5,
 			planMode: false,
+			planReady: false,
 		};
 		assert.match(stripTerminalSequences(topBar(bar, 100)), / \$1\.50$/);
 	});
 
 	it("tags plan mode after the version", () => {
-		const bar = { version: "0.8.0", viewing: undefined, title: undefined, cwd: "~/repo", costUsd: 0, planMode: true };
+		const bar = {
+			version: "0.8.0",
+			viewing: undefined,
+			title: undefined,
+			cwd: "~/repo",
+			costUsd: 0,
+			planMode: true,
+			planReady: false,
+		};
 		assert.match(stripTerminalSequences(topBar(bar, 100)), /^makora 0\.8\.0 · plan mode · ~\/repo /);
+	});
+
+	it("tags a plan waiting for review after plan mode, with the command that opens it", () => {
+		const bar = {
+			version: "0.8.0",
+			viewing: undefined,
+			title: undefined,
+			cwd: "~/repo",
+			costUsd: 0,
+			planMode: true,
+			planReady: true,
+		};
+		assert.match(
+			stripTerminalSequences(topBar(bar, 100)),
+			/^makora 0\.8\.0 · plan mode · plan ready \/plan review · ~\/repo /,
+		);
 	});
 });
 

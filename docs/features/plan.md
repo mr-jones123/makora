@@ -33,7 +33,7 @@ titled `Plan ready: <file>`, scrolled with the select keys. Its hint row has the
 |---|---|---|
 | `enter` | Approve and implement | Plan mode off, the review `approved`, the todo list set from the plan's "Slices" section, and `Plan approved: implement <path>.` sent to the model |
 | `r` | Keep planning | A field for what should change; the review `revise`, and `Keep planning <path>: <feedback>` sent; plan mode stays on |
-| `esc` | Close | Back to the main screen; the review stays pending. `/plan review` opens it again |
+| `esc` | Close | Back to the main screen; the review stays pending, the top bar shows `plan ready /plan review`, and `/plan review` opens it again |
 
 An answer's document changes go into the commit that admits its message, so after a crash or restart either both are
 there or neither is: plan mode is never off without the "implement" message, or the reverse. The message is queued

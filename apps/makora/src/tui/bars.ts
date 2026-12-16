@@ -50,6 +50,8 @@ export interface TopBar {
 	readonly costUsd: number;
 	/** The shown conversation's plan mode is on. */
 	readonly planMode: boolean;
+	/** The model handed over a plan that waits for the user's answer; `/plan review` opens it. */
+	readonly planReady: boolean;
 	/** The running makora's version, such as `0.8.0` or `0.8.0+dev`. */
 	readonly version: string;
 }
@@ -60,9 +62,16 @@ export function terminalTitle(title: string | undefined, cwd: string): string {
 	return title === undefined ? `makora - ${folder}` : `makora - ${title} - ${folder}`;
 }
 
-/** `makora <version> · [plan mode · ][viewing … · ]<title> · <cwd>` with `$<cost>` on the right. */
+/**
+ * `makora <version> · [plan mode · ][plan ready /plan review · ][viewing … · ]<title> · <cwd>` with `$<cost>` on the
+ * right.
+ */
 export function topBar(bar: TopBar, width: number): string {
-	const plan = bar.planMode ? theme.dim(" · ") + theme.bold(theme.warning("plan mode")) : "";
+	const mode = bar.planMode ? theme.dim(" · ") + theme.bold(theme.warning("plan mode")) : "";
+	const ready = bar.planReady
+		? theme.dim(" · ") + theme.bold(theme.accent("plan ready")) + theme.muted(" /plan review")
+		: "";
+	const plan = `${mode}${ready}`;
 	const viewing = bar.viewing === undefined ? "" : theme.dim(" · ") + theme.bold(theme.warning(bar.viewing));
 	const title = bar.title ? ` · ${bar.title}` : "";
 	const name = `${theme.bold(theme.accent("makora"))} ${theme.muted(bar.version)}`;

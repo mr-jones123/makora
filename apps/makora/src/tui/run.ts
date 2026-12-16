@@ -998,6 +998,7 @@ class MakoraTui implements CommandHost {
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,
 				planMode: feed?.state.planMode ?? false,
+				planReady: feed?.state.planReview.kind === "pending",
 				version: versionLabel(INSTALL.build),
 			},
 			width,
