@@ -23,6 +23,17 @@ you can check, not whatever the model says.
 - `add` takes the number after the highest id, so an id names one item until the next `set`.
 - A fork starts with the list as it stands. A detached cell cannot call `todos`, as with `memory`.
 
+## In the TUI
+
+- The dock ends with `todos 2/5 · t3 <text>`: items done of all, then the item being worked on. It is left out while
+  the list is empty; a narrow row cuts the item's text first.
+- `ctrl+t` (`app.todos`, listed in `/keybindings`) opens and closes the panel above the dock: one row per item, `○`
+  open, `◐` doing, `●` done, `⊘` blocked, with its "done when" (or why it is blocked) dimmed below. A list longer than
+  the panel's 12 rows shows the items around the one being worked on, with `↑ N more` and `↓ N more`. In an aside,
+  `ctrl+t` still sends the aside's answer to main.
+- The panel follows the list within a second of a change, also while a cell is still running.
+- `apps/makora/scripts/tmux-todos.sh` drives it in tmux with the fake model.
+
 ## What it does not do
 
 - No list shared across conversations or sessions.

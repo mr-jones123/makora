@@ -55,6 +55,7 @@ import { RoundedEditor } from "./rounded-editor.ts";
 import { SessionFeed } from "./session-feed.ts";
 import { COMPACT_SPLASH_HEIGHT, SPLASH_HEIGHT, Splash, type SplashVariant } from "./splash.ts";
 import { editorTheme, theme } from "./theme.ts";
+import { TodosPanel } from "./todos-panel.ts";
 import { TranscriptView } from "./transcript-view.ts";
 import { INITIAL_UI, reduceUi, type UiAction, type UiState } from "./ui-state.ts";
 
@@ -91,6 +92,7 @@ const APP_KEYS: readonly (readonly [MakoraKeybinding, KeyAction])[] = [
 	["app.interrupt", (tui) => tui.interrupt()],
 	["app.message.followUp", (tui) => tui.followUp()],
 	["app.aside.send", (tui) => tui.sendAside()],
+	["app.todos", (tui) => tui.dispatch({ type: "toggleTodos" })],
 	["app.exit", (tui) => tui.exitIfEmpty()],
 	["app.cancel", (tui) => tui.cancel()],
 	["app.tools.expand", (tui) => tui.dispatch({ type: "toggleExpanded" })],
@@ -198,6 +200,7 @@ class MakoraTui implements CommandHost {
 					() => this.#frame,
 				),
 			),
+			new TodosPanel(() => ({ open: this.#ui.todos, todos: this.#feed?.state.todos ?? [] })),
 			rule(),
 			new Line(() => this.#dock()),
 			new Line((width) => this.#status(width)),
@@ -677,7 +680,10 @@ class MakoraTui implements CommandHost {
 		}
 		if (this.#frame % 8 === 0) {
 			if (this.#ui.view.kind === "agents") void this.#loadAgents();
-			else if (this.#feed !== undefined) this.#countWorktrees(this.#feed.session);
+			else if (this.#feed !== undefined) {
+				this.#countWorktrees(this.#feed.session);
+				this.#feed.refreshTodos();
+			}
 		}
 		if (
 			this.#ui.view.kind === "main" &&

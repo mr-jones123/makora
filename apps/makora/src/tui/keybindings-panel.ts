@@ -26,6 +26,7 @@ export const KEYBINDING_SECTIONS: readonly KeybindingSection[] = [
 			"app.diff",
 			"app.model.select",
 			"app.plan",
+			"app.todos",
 			"app.clipboard.pasteImage",
 			"tui.altScreen.pageUp",
 			"tui.altScreen.pageDown",

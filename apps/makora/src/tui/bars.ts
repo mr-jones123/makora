@@ -5,6 +5,7 @@ import type { AgentRecord } from "../agents/types.ts";
 import type { ForkRecord } from "../fork.ts";
 import { describeExit } from "../kernel/kernel.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
+import { type Todo, todoCounts } from "../todos.ts";
 import type { AccountLabel } from "./account-label.ts";
 import { type AgentKind, whereOf } from "./dashboard.ts";
 import { keyName } from "./keybindings.ts";
@@ -80,13 +81,15 @@ export interface Dock {
 	readonly context: string;
 	/** The active conversation's Python kernel; shown once one started. */
 	readonly kernel?: KernelStatus;
+	/** The shown conversation's todo list; the dock item is left out while it is empty. */
+	readonly todos?: readonly Todo[];
 }
 
 /** The dock's data from the shown conversation's state (none before a session is open) and the session's worktrees. */
 export function dockOf(state: FeedState | undefined, worktrees: number): Dock {
 	if (state === undefined) return { running: 0, waiting: 0, worktrees, jobs: 0, context: contextOf(undefined) };
-	const { running, waiting, jobs, cells, kernel, live } = state;
-	return { running, waiting, worktrees, jobs: jobs.length + cells.length, context: contextOf(live), kernel };
+	const { running, waiting, jobs, cells, kernel, live, todos } = state;
+	return { running, waiting, worktrees, jobs: jobs.length + cells.length, context: contextOf(live), kernel, todos };
 }
 
 function contextOf(live: FeedState["live"]): string {
@@ -94,7 +97,10 @@ function contextOf(live: FeedState["live"]): string {
 	return live?.compactionFailure ? "compaction failed" : "auto-compact on";
 }
 
-/** `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>`. */
+/**
+ * `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>[ · todos D/T · <id> <text>]`; the item worked
+ * on comes last, so a narrow row cuts its text first.
+ */
 export function dockLine(dock: Dock): string {
 	const running = `◆ ${dock.running} running`;
 	const kernel = dock.kernel === undefined ? undefined : kernelLabel(dock.kernel);
@@ -105,7 +111,20 @@ export function dockLine(dock: Dock): string {
 		...(dock.jobs > 0 ? [theme.shell(`${dock.jobs} ${dock.jobs === 1 ? "job" : "jobs"}`)] : []),
 		...(kernel === undefined ? [] : [dock.kernel?.state === "dead" ? theme.warning(kernel) : theme.muted(kernel)]),
 		theme.muted(dock.context),
+		...todosItem(dock.todos ?? []),
 	].join(theme.dim(" · "));
+}
+
+/** `todos 2/5`, then `t3 <text>` for the item being worked on; nothing for an empty list. */
+function todosItem(todos: readonly Todo[]): string[] {
+	if (todos.length === 0) return [];
+	const { done, total } = todoCounts(todos);
+	const doing = todos.find((item) => item.status.kind === "doing");
+	const count = `todos ${done}/${total}`;
+	return [
+		done === total ? theme.success(count) : theme.accent(count),
+		...(doing === undefined ? [] : [theme.text(`${doing.id} ${doing.text}`)]),
+	];
 }
 
 /** `py running 3 vars @ cell 7 45 MB`, `py dead (exit 137)`, or undefined before a kernel started. */
