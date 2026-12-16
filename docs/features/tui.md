@@ -148,7 +148,9 @@ sends queued prompts into the running turn now.
 | Home | Start of the editor line (Ctrl+A is taken by the agents dashboard) | pi-tui editor |
 | PgUp / PgDn, Ctrl+Home / Ctrl+End | Scroll the transcript | pi-tui |
 
-Every binding can be remapped in `~/.makora/keybindings.json` ([reference/configuration.md](../reference/configuration.md)).
+`/keybindings` lists every binding by screen (Main, Editor, Agents, Diff, Plan pane, Pstack, Aside) in a floating
+panel, with your remaps; ↑/↓ and PgUp/PgDn scroll it, Esc closes it. Every binding can be remapped in
+`~/.makora/keybindings.json` ([reference/configuration.md](../reference/configuration.md)).
 
 ## Slash commands
 
@@ -160,6 +162,7 @@ Every binding can be remapped in `~/.makora/keybindings.json` ([reference/config
 | `/model` | Choose the model among providers you are logged in to |
 | `/thinking` | Choose the thinking level |
 | `/pstack` | Choose pstack's code and judge models, their thinking budget, and where each pstack role runs; `/skill:setup-pstack` opens it too ([skills.md](skills.md#pstack-model-roles)) |
+| `/keybindings` | Show every key binding in a floating panel, as your `keybindings.json` remaps them ([Keys](#keys)) |
 | `/new` | Start a new session in this directory |
 | `/resume` | Resume another session |
 | `/fork` | Fork the active conversation before an earlier message, with that point's variables and files; the message, with its images, goes back in the editor ([sessions.md](sessions.md#forks)) |

@@ -50,6 +50,7 @@ import { type Skill, skillMessage } from "../skills.ts";
 import { updatePlan } from "../update.ts";
 import { formatReport, sessionReport } from "../usage-report.ts";
 import type { Dialogs } from "./dialogs.ts";
+import { KeybindingsPanel, PANEL_HEIGHT_PERCENT } from "./keybindings-panel.ts";
 import { PICKER_HEIGHT_PERCENT, PICKER_MIN_WIDTH, PstackPicker } from "./pstack-picker.ts";
 import type { SessionFeed } from "./session-feed.ts";
 
@@ -135,6 +136,15 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 		run: dream,
 	},
 	plan: { description: "Write only a plan, not code: [on | off]", run: plan },
+	keybindings: {
+		description: "Show every key binding, with your overrides",
+		run: async (host) => {
+			await host.dialogs.show(
+				(finish) => new KeybindingsPanel(() => host.dialogs.rows, finish),
+				{ width: "70%", minWidth: 60, maxHeight: `${PANEL_HEIGHT_PERCENT}%`, anchor: "center" },
+			);
+		},
+	},
 	"wiki-setup": { description: "Render memory into an Obsidian vault: <vault> [folder]", run: wikiSetup },
 	wiki: { description: "Render memory into the vault again", run: async (host) => host.info(wikiCommand(host.app)) },
 	update: { description: "Update makora to the latest release; restart to use it", run: update },

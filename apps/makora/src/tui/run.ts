@@ -967,7 +967,9 @@ class MakoraTui implements CommandHost {
 		const hints = [
 			"/login",
 			"/ commands",
-			...(["app.agents", "app.diff"] as const).flatMap((id) => {
+			"/keybindings",
+			// The diff key is one /keybindings away; four hints keep the row within the wordmark.
+			...(["app.agents"] as const).flatMap((id) => {
 				const key = keys.getKeys(id)[0];
 				return key === undefined ? [] : [`${keyName(key)} ${MAKORA_KEYBINDINGS[id].description}`];
 			}),
