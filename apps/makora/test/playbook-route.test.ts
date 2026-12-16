@@ -18,6 +18,7 @@ import { PlanModeDoc } from "../src/repl/plan-mode.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { discoverSkills, renderSkillIndex } from "../src/skills.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 const route = (text: string) => routePlaybook(text)?.file;
@@ -165,6 +166,7 @@ describe("the router in a session", () => {
 		const repo = join(root, "repo");
 		mkdirSync(repo);
 		execFileSync("git", ["init", "-q"], { cwd: repo });
+		writeSettings(join(root, "home"));
 		const app = openApp(join(root, "home"), true);
 		const session = await openSession(app, createSession(app.paths.sessions, repo), {}, context);
 		for (const text of ["the parser crashes on an empty file, fix it", "the parser still crashes, fix it again"]) {
@@ -178,7 +180,7 @@ describe("the router in a session", () => {
 			["bug-fix"],
 		);
 		await session.close();
-		writeFileSync(join(app.paths.home, "settings.json"), JSON.stringify({ skills: { playbooks: false } }));
+		writeSettings(app.paths.home, { skills: { playbooks: false } });
 		const quiet = openApp(app.paths.home, true);
 		const off = await openSession(quiet, createSession(quiet.paths.sessions, repo), {}, context);
 		await (await off.submit(off.root, "the parser crashes on an empty file, fix it", context))?.wait(context);
@@ -190,6 +192,7 @@ describe("the router in a session", () => {
 
 	it("opens the plan skill in plan mode, where a request for a feature would open Feature", async () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-router-")));
+		writeSettings(join(root, "home"));
 		const app = openApp(join(root, "home"), true);
 		const session = await openSession(app, createSession(app.paths.sessions, root), {}, context);
 		await session.harness.commit(async (tx) => {

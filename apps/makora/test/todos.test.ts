@@ -10,6 +10,7 @@ import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { changeTodos, setTodos, type Todo, TodosDoc, todoCounts, unfinishedLines } from "../src/todos.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -76,7 +77,7 @@ describe("a todo list's changes", () => {
 function open(): Promise<MakoraSession> {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-todos-")));
 	const [home, cwd] = [join(root, "home"), join(root, "work")];
-	mkdirSync(home);
+	writeSettings(home);
 	mkdirSync(cwd);
 	const app = openApp(home, true);
 	return openSession(app, createSession(app.paths.sessions, cwd), {}, context);

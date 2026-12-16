@@ -19,6 +19,7 @@ import { type MakoraSession, type OpenOptions, openSession } from "../src/sessio
 import { createSession, readSession } from "../src/sessions.ts";
 import { TodosDoc } from "../src/todos.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -26,7 +27,7 @@ const context = BACKGROUND_CONTEXT;
 function open(options: OpenOptions): Promise<MakoraSession> {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-plan-review-")));
 	const [home, cwd] = [join(root, "home"), join(root, "work")];
-	mkdirSync(home);
+	writeSettings(home);
 	mkdirSync(cwd);
 	const app = openApp(home, true);
 	return openSession(app, createSession(app.paths.sessions, cwd), options, context);
