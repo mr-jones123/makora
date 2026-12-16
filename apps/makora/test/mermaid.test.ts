@@ -22,7 +22,9 @@ describe("mermaidTransform", () => {
 	});
 
 	it("leaves a diagram wider than the width as source", () => {
-		const markdown = fence("flowchart LR\nA[a long first label] --> B[a long second label] --> C[a long third label]");
+		const markdown = fence(
+			"flowchart LR\nA[a long first label] --> B[a long second label] --> C[a long third label]",
+		);
 		assert.equal(mermaidTransform(markdown, 30), markdown);
 	});
 

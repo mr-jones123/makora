@@ -36,7 +36,9 @@ export class LokiSession {
 		}
 		// Git reports the root by its real path, and Loki refuses a cwd that is a symlink or outside the root: a checkout
 		// under /var/folders on macOS, reached through the /var symlink, had every bash() refused.
-		const env = existsSync(join(root, ".loki", "loki.json")) ? process.env : { ...process.env, RUFF_NO_CACHE: "true" };
+		const env = existsSync(join(root, ".loki", "loki.json"))
+			? process.env
+			: { ...process.env, RUFF_NO_CACHE: "true" };
 		return new LokiCell({ kind: "on", bin, root, cwd: await realpath(cwd), env, before: await dirtyFiles(root) });
 	}
 }

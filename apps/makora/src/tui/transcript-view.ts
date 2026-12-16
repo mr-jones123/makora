@@ -66,7 +66,9 @@ export class TranscriptView implements Component {
 					lines.push(...userLines(row.text, row.images, width));
 					break;
 				case "assistant": {
-					const markdown = this.#markdown.get(row.key) ?? new Markdown("", 0, 0, markdownTheme, undefined, { transform: mermaidTransform });
+					const markdown =
+						this.#markdown.get(row.key) ??
+						new Markdown("", 0, 0, markdownTheme, undefined, { transform: mermaidTransform });
 					markdown.setText(row.text);
 					used.set(row.key, markdown);
 					lines.push(...markdown.render(width));

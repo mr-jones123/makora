@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { MAKORA_KEYBINDINGS } from "../src/tui/keybindings.ts";
-import { planRows } from "../src/tui/plan-doc.ts";
 import { renderMermaid } from "../src/tui/mermaid.ts";
+import { planRows } from "../src/tui/plan-doc.ts";
 import { renderPlanRows } from "../src/tui/plan-pane.ts";
 import { INITIAL_PLAN, reducePlan } from "../src/tui/plan-state.ts";
 
