@@ -18,9 +18,9 @@ export function renderMermaid(source: string, width: number): string[] {
 function boxed(rows: readonly string[], width: number): string[] {
 	const inner = width - 2;
 	return [
-		"┌" + "─".repeat(inner) + "┐",
-		...rows.map((row) => "│" + truncateToWidth(row, inner) + "│"),
-		"└" + "─".repeat(inner) + "┘",
+		`┌${"─".repeat(inner)}┐`,
+		...rows.map((row) => `│${truncateToWidth(row, inner)}│`),
+		`└${"─".repeat(inner)}┘`,
 	];
 }
 
