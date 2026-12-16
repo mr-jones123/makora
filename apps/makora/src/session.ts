@@ -49,6 +49,7 @@ import { tellEnd } from "./repl/ends.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import { PlanModeDoc, planDir } from "./repl/plan-mode.ts";
+import { createPlanReadyTool } from "./repl/plan-review.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
 import { isUserSteer, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
@@ -147,6 +148,11 @@ export interface OpenOptions {
 	readonly openBrowser?: (path: string) => Promise<boolean>;
 	/** Called when the session's name changes, as when the model names it after the first turn. */
 	readonly onTitle?: () => void;
+	/**
+	 * A user can review a plan the model hands over with `plan_ready` (the TUI). Without it (print mode), `plan_ready`
+	 * records nothing and says so.
+	 */
+	readonly reviewsPlans?: boolean;
 }
 
 /** Where a session's state lives. */
@@ -279,6 +285,11 @@ async function open(
 		});
 		registry.install(defineExtension({ name: "makora-memory", tools: [memory] }));
 		registry.install(defineExtension({ name: "makora-todos", tools: [todosTool] }));
+		const planReady = createPlanReadyTool({
+			dir: planDir(app.paths.home, meta.id),
+			reviewer: options.reviewsPlans === true,
+		});
+		registry.install(defineExtension({ name: "makora-plan-review", tools: [planReady] }));
 		const storage: Storage =
 			store.kind === "persistent"
 				? await openNodeSqliteStorage(sessionDatabase(store.sessionsDir, meta.id))

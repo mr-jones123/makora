@@ -1,7 +1,7 @@
 // The host calls of a detached cell: once a cell outlives its tool call, its requests are answered here, by the
 // session, instead of through the tool call's nested Durable calls, which close when the tool call returns. Files and
 // `llm` run directly, through the same tools and model a nested call would use; shell commands stay on the session's
-// background jobs; agents, memory, todos, quiz and images are refused, as each needs a recorded Durable step.
+// background jobs; agents, memory, todos, plan_ready, quiz and images are refused, as each needs a recorded Durable step.
 import type { Context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import type {
@@ -73,6 +73,9 @@ const HANDLERS = {
 	},
 	todos: async () => {
 		throw refused("todos");
+	},
+	planReady: async () => {
+		throw refused("plan_ready");
 	},
 	quiz: async () => {
 		throw refused("quiz");

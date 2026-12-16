@@ -340,6 +340,7 @@ class MakoraTui implements CommandHost {
 		return {
 			...(model === undefined ? {} : { model }),
 			askSetup: (request) => this.#askSetup(request),
+			reviewsPlans: true,
 			// The model names the session after its first turn, and the bar and the window title show it when it arrives.
 			onTitle: () => {
 				this.#setWindowTitle();

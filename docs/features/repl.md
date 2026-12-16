@@ -31,6 +31,7 @@ Every cell starts with these names defined. The async ones need `await`; top-lev
 | `await spawn(...)`, `collect`, `send`, `merge`, `stop`, `remove`, `agents.list()`, `agents.get(name)`, `agents.recent(name)` | Subagents: see [subagents.md](subagents.md#start-one-from-a-cell) |
 | `await memory.search(query, limit=8, episodes=False)`, `await memory.get(id)` | What earlier sessions of this project concluded: claims with their evidence. See [memory.md](memory.md) |
 | `await todos.set(items)`, `todos.add`, `todos.start`, `todos.done`, `todos.block`, `todos.list()` | The conversation's todo list: each item has a `done_when`, and closes only with evidence. See [todos.md](todos.md) |
+| `await plan_ready(path)` | Plan mode: hand the finished plan at `path` (under the session's plans folder) to the user for review, then end the turn. See [plan.md](plan.md#review) |
 | `await quiz.publish(bank)` | The `session-quiz` skill's hand-off: checks the question bank, saves the quiz page and opens it; returns `{path, range, commits, opened}`. See [quiz.md](quiz.md) |
 
 A failed call raises `HostError`. A `bash` command that exits with a non-zero code does not raise: check
@@ -139,7 +140,7 @@ queues it until the turn ends.
 A cell still running after 10 seconds (`detachAfterSeconds` in `settings.json`, or `detach_after` on the call)
 detaches: the `python` call returns with the output so far, the cell runs on, and its end arrives as a
 `<cell_done id="cell-N">` message with its output. The jobs panel lists it while it runs. A detached cell keeps its
-`read`, `write`, `edit`, `bash()` and `llm()`; `spawn`, `send`, `collect`, `memory`, `todos`, `quiz` and `show` say to run them
+`read`, `write`, `edit`, `bash()` and `llm()`; `spawn`, `send`, `collect`, `memory`, `todos`, `plan_ready`, `quiz` and `show` say to run them
 in a new cell.
 
 While a cell is detached, the next cells run in a side kernel, restored from the variables before the detached cell.

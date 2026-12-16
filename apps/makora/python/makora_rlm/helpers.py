@@ -1,5 +1,5 @@
 """The functions a cell calls into makora: Durable's coding tools, one model call, the conversation's context, its
-subagents, the session quiz, memory, the todo list, and showing the model an image."""
+subagents, the session quiz, memory, the todo list, handing a plan over for review, and showing the model an image."""
 
 # `Agents.list` shadows the builtin inside its class body; postponed annotations keep `list[...]` meaning the builtin.
 from __future__ import annotations
@@ -465,6 +465,12 @@ def build(host: Host) -> dict[str, Any]:
         args = {"status": status, "summary": summary, "evidence": evidence, "changed_files": changed_files}
         return await _agents(host, "finish", args)
 
+    async def plan_ready(path: str) -> str:
+        """Hand the finished plan at `path`, under the session's plans folder, to the user for review, then end your
+        turn: the user approves it or asks for changes in a review screen, and the answer arrives as your next
+        message."""
+        return await host.call("planReady", {"path": os.path.abspath(path)})
+
     def show(image: Any) -> None:
         """Show the model `image` with this cell's result, so it sees the image next turn: a path, bytes, the value
         `await read(path)` returns for an image, or a PIL image. Makora shrinks it to the model's limits, keeps at most
@@ -490,6 +496,7 @@ def build(host: Host) -> dict[str, Any]:
         "quiz": Quiz(host),
         "memory": Memory(host),
         "todos": Todos(host),
+        "plan_ready": plan_ready,
         "HostError": HostError,
         "JobRunning": JobRunning,
         "MessageWaiting": MessageWaiting,
