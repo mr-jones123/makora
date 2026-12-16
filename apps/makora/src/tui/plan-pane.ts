@@ -1,7 +1,7 @@
 // The plan pane's rendering: a plan file's rows as terminal lines, mermaid blocks as box art, trimmed to width.
 import { getCapabilities, hyperlink, truncateToWidth } from "@earendil-works/pi-tui";
 import type { PlanRow } from "./plan-doc.ts";
-import { renderMermaid } from "./plan-mermaid.ts";
+import { renderMermaid } from "./mermaid.ts";
 import { theme } from "./theme.ts";
 
 /** The lines of the plan's rows at `width`, each row rendered in order; markdown links render clickable. */
