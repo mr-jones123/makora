@@ -70,6 +70,8 @@ export interface PythonToolOptions {
 	readonly cells: CellHost;
 	/** Seconds a cell holds its tool call before it detaches, read at each cell. */
 	readonly detachAfterSeconds: () => number;
+	/** Whether Loki checks the cells' writes, read at each cell. */
+	readonly lokiEnabled: () => boolean;
 	/** The models detached cells' `llm()` calls run on. */
 	readonly models: Models;
 }
@@ -116,7 +118,7 @@ export function createPythonTool(options: PythonToolOptions): ToolRegistration<t
 		// The snapshot each conversation's kernel last saved or restored, the base its next snapshot compares against.
 		latest: new Map(),
 		sideLatest: new Map(),
-		loki: new LokiSession(),
+		loki: new LokiSession(options.lokiEnabled),
 		sides: new SideKernels(
 			options.kernels,
 			() => options.snapshots.kind === "session" && options.snapshots.enabled(),

@@ -1,8 +1,9 @@
 // Loki checks for a cell's writes: before `write()`/`edit()` change a file and before `bash()` runs, and over the files
 // the cell changed by other means once it ends. A port of Ultron's built-in Loki integration; the calls follow Loki's
-// own pi shim. Loki runs only in a repository whose working tree has `.loki/loki.json`.
+// own pi shim. Loki runs in any git repository, with the rules of its `.loki/loki.json` or, without one, its built-in
+// rules; the setting `loki.enabled` turns it off.
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
@@ -11,15 +12,21 @@ import { git } from "./git-tree.ts";
 /** Whether a nested tool call may run: Loki refuses it with a message the cell raises. */
 export type LokiVerdict = { readonly kind: "run" } | { readonly kind: "refused"; readonly message: string };
 
-/** Loki for one session: says once that a policy has no binary to check it. */
+/** Loki for one session: says once that there is no binary to check its writes. */
 export class LokiSession {
+	readonly #enabled: () => boolean;
 	#warned = false;
+
+	constructor(enabled: () => boolean) {
+		this.#enabled = enabled;
+	}
 
 	/** Loki for a cell that runs in `cwd`; call before the cell starts, so the files it changes can be told apart. */
 	async open(cwd: string): Promise<LokiCell> {
-		// Outside a git repository there is no policy to apply.
+		if (!this.#enabled()) return new LokiCell({ kind: "off" });
+		// Loki needs a root, and refuses a cwd outside one.
 		const root = await git(cwd, ["rev-parse", "--show-toplevel"]).catch(() => undefined);
-		if (root === undefined || !existsSync(join(root, ".loki", "loki.json"))) return new LokiCell({ kind: "off" });
+		if (root === undefined) return new LokiCell({ kind: "off" });
 		const bin = lokiBinary();
 		if (bin === undefined) {
 			const cell = new LokiCell({ kind: "off" });
@@ -33,7 +40,7 @@ export class LokiSession {
 	}
 }
 
-const MISSING_BINARY = "Loki policy found but no loki binary; writes are not checked";
+const MISSING_BINARY = "Loki not found; writes are not checked. Install: `cargo install loki-guardrails`.";
 
 /** The `loki` to run: `LOKI_BIN`, else `loki` on PATH; undefined when it is not an executable file. */
 function lokiBinary(): string | undefined {

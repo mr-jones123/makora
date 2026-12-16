@@ -235,11 +235,11 @@ describe("Loki checks", () => {
 		assert.match(result!.text, /loki gate failed:\nloki exited with 3$/);
 	});
 
-	it("says once per session that a policy has no binary, and writes unchecked", async () => {
-		const where = workspace();
+	it("says once per session that there is no binary, and writes unchecked", async () => {
+		const where = workspace({}, false);
 		await makora("python", where, join(where.root, "no-such-loki"));
 		const results = await pythonResults(where);
-		const notice = "Loki policy found but no loki binary; writes are not checked";
+		const notice = "Loki not found; writes are not checked. Install: `cargo install loki-guardrails`.";
 		assert.deepEqual(
 			results.map((result) => result.text.includes(notice)),
 			[true, false],
@@ -256,7 +256,7 @@ describe("Loki checks", () => {
 		const previous = process.env.LOKI_BIN;
 		process.env.LOKI_BIN = where.stub;
 		try {
-			const loki = await new LokiSession().open(link);
+			const loki = await new LokiSession(() => true).open(link);
 			assert.deepEqual(await loki.check("bash", { command: "echo hi" }), { kind: "run" });
 		} finally {
 			if (previous === undefined) delete process.env.LOKI_BIN;
@@ -287,8 +287,10 @@ describe("Loki checks", () => {
 		assert.equal(existsSync(join(where.repo, ".loki")), false);
 	});
 
-	it("never calls Loki in a repository without a policy", async () => {
-		const where = workspace({ protect: { code: 1, stderr: "refused" } }, false);
+	it("never calls Loki with the setting loki.enabled false, even in a repository with a policy", async () => {
+		const where = workspace({ protect: { code: 1, stderr: "refused" } });
+		mkdirSync(where.home, { recursive: true });
+		writeFileSync(join(where.home, "settings.json"), JSON.stringify({ loki: { enabled: false } }));
 		await makora(cell('await write("app.py", "x = 2\\n")\nawait bash("echo hi > out.txt")'), where);
 		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 2\n");
 		assert.deepEqual(lokiCalls(where), []);

@@ -227,6 +227,7 @@ async function open(
 			pointers: sessionPointers(app.paths.home, () => app.settings.memory.recall),
 			cells,
 			detachAfterSeconds: () => app.settings.detachAfterSeconds,
+			lokiEnabled: () => app.settings.loki.enabled,
 			models: app.models,
 		});
 		const registry = createRegistry();
