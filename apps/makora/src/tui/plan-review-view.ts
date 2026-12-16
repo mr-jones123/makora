@@ -1,6 +1,6 @@
 // The plan review screen: the plan the model handed over with `plan_ready`, drawn in full and scrollable, with the
 // user's answers in its hint row: approve and implement, keep planning, or close and answer later.
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { type Component, getKeybindings, isKeyRelease } from "@earendil-works/pi-tui";
 import { tildify } from "../paths.ts";
 import { hintLine, spread } from "./bars.ts";
@@ -71,7 +71,7 @@ export class PlanReviewView implements Component {
 	/** `Plan ready: <file>` with the plan's folder on the right. */
 	title(width: number): string {
 		const left = `${theme.bold(theme.warning("Plan ready:"))} ${theme.bold(basename(this.#path))}`;
-		return spread(left, theme.muted(tildify(this.#path)), width);
+		return spread(left, theme.muted(tildify(dirname(this.#path))), width);
 	}
 
 	/** The hint row: scroll, then the three answers from their bindings. */
