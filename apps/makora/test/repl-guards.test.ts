@@ -267,6 +267,26 @@ describe("Loki checks", () => {
 		assert.equal(JSON.parse(call!.stdin).cwd, where.repo);
 	});
 
+	it("checks writes with Loki's built-in rules in a repository without a policy", async () => {
+		const where = workspace({ protect: { code: 2, stderr: "loki: built-in rule" } }, false);
+		await makora(
+			cell('try:\n    await write("app.py", "x = 2\\n")\nexcept HostError as error:\n    print("refused:", error)'),
+			where,
+		);
+		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 1\n");
+		const [call] = lokiCalls(where);
+		assert.deepEqual(call!.args, [
+			"--root",
+			where.repo,
+			"protect",
+			"--file",
+			join(where.repo, "app.py"),
+			"--preview",
+			"ultron",
+		]);
+		assert.equal(existsSync(join(where.repo, ".loki")), false);
+	});
+
 	it("never calls Loki in a repository without a policy", async () => {
 		const where = workspace({ protect: { code: 1, stderr: "refused" } }, false);
 		await makora(cell('await write("app.py", "x = 2\\n")\nawait bash("echo hi > out.txt")'), where);
