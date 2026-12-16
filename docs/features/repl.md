@@ -149,8 +149,9 @@ once as lost when the session reopens.
 
 ## Loki checks
 
-In a repository with a [Loki](https://github.com/alfredosdpiii/loki) policy (`.loki/loki.json`) and a `loki` binary
-(`LOKI_BIN`, else `loki` on `PATH`), makora runs Loki on the model's writes, as Ultron does:
+In any git repository, when a `loki` binary is found (`LOKI_BIN`, else `loki` on `PATH`), makora runs
+[Loki](https://github.com/alfredosdpiii/loki) on the model's writes, as Ultron does. A policy (`.loki/loki.json`) only
+tunes the rules; without one Loki applies its built-in rules, and writes no files:
 
 | When | Check | When Loki objects |
 | --- | --- | --- |
@@ -159,9 +160,11 @@ In a repository with a [Loki](https://github.com/alfredosdpiii/loki) policy (`.l
 | After the cell | `loki hook` on files the cell changed by other means (a script, a build) | Loki's notes at the end of the cell's result |
 
 A note that does not block (an advisory) is added to the cell's result. A check that takes too long lets the write
-through with "Loki did not check this write". With a policy but no `loki` binary, the first cell of the session says
-so once and writes go unchecked; in a repository without a policy, Loki is never run. makora never creates or edits
-`.loki/`. Install Loki with `cargo install loki-guardrails`.
+through with "Loki did not check this write". Without a `loki` binary, the first cell of the session says "Loki not
+found; writes are not checked" once, with the install command, and writes go unchecked. Outside a git repository Loki
+is never run. `"loki": { "enabled": false }` in `~/.makora/settings.json` turns it off everywhere, read at every cell;
+to tune or quiet it in one repository, write a `.loki/loki.json` there. makora never creates or edits `.loki/`.
+Install Loki with `cargo install loki-guardrails`.
 
 ## Secret masking
 

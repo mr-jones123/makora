@@ -208,9 +208,10 @@ Background jobs are a port of [Ultron](https://github.com/alfredosdpiii/ultron-r
 ## Loki checks
 
 `src/repl/loki.ts` follows Loki's own pi shim (`shim/loki.ts` in Loki's repository) and Ultron's built-in integration.
-At the start of each cell `LokiSession.open` finds the git top level of the kernel's folder; without
-`.loki/loki.json` there, or without a `loki` binary (`LOKI_BIN`, else `PATH`; said once per session), the cell's
-`LokiCell` does nothing. Otherwise it keeps the files git sees as modified or untracked, with their size and time, and:
+At the start of each cell `LokiSession.open` reads the setting `loki.enabled` and finds the git top level of the kernel's
+folder; with the setting off, outside a git repository, or without a `loki` binary (`LOKI_BIN`, else `PATH`; said once
+per session), the cell's `LokiCell` does nothing. A `.loki/loki.json` is not required: without one Loki uses its
+built-in rules. Otherwise it keeps the files git sees as modified or untracked, with their size and time, and:
 
 - before `write` and `edit`, computes the file's new content (an edit's `oldText` must occur once; otherwise there is no
   preview and Durable's `edit` reports the problem) and runs `loki --root <top> protect --file <path> --preview ultron`
@@ -240,7 +241,7 @@ flowchart LR
 ```
 
 The checks are [Loki](https://github.com/alfredosdpiii/loki)'s (MIT); makora calls its CLI as Loki's pi shim and
-[Ultron](https://github.com/alfredosdpiii/ultron-rs) do. Nothing runs in a repository without `.loki/loki.json`.
+[Ultron](https://github.com/alfredosdpiii/ultron-rs) do. makora never creates `.loki/`.
 
 ## Secret masking
 
