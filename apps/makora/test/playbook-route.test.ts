@@ -8,6 +8,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openApp } from "../src/app.ts";
 import { INSTALL } from "../src/install.ts";
 import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry, routePlaybook } from "../src/playbook-route.ts";
+import { PlanModeDoc } from "../src/repl/plan-mode.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { discoverSkills, renderSkillIndex } from "../src/skills.ts";
@@ -168,6 +169,25 @@ describe("the router in a session", () => {
 		const entries = (await off.root.entries({}, 50, undefined, context)).items;
 		assert.equal(entries.filter((entry) => entry.kind === PLAYBOOK_ENTRY).length, 0);
 		await off.close();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	it("opens the plan skill in plan mode, where a request for a feature would open Feature", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-router-")));
+		const app = openApp(join(root, "home"), true);
+		const session = await openSession(app, createSession(app.paths.sessions, root), {}, context);
+		await session.harness.commit(async (tx) => {
+			(await tx.doc(PlanModeDoc, session.root.id)).on = true;
+		}, context);
+		for (const text of ["i want a --json flag on makora usage", "how does the usage report read its numbers?"]) {
+			await (await session.submit(session.root, text, context))?.wait(context);
+		}
+		const entries = (await session.root.entries({ order: "ascending" }, 50, undefined, context)).items;
+		assert.deepEqual(
+			entries.filter((entry) => entry.kind === PLAYBOOK_ENTRY).map((entry) => (entry.data as PlaybookData).playbook),
+			["plan"],
+		);
+		await session.close();
 		rmSync(root, { recursive: true, force: true });
 	});
 });
