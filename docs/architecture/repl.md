@@ -211,7 +211,9 @@ Background jobs are a port of [Ultron](https://github.com/alfredosdpiii/ultron-r
 At the start of each cell `LokiSession.open` reads the setting `loki.enabled` and finds the git top level of the kernel's
 folder; with the setting off, outside a git repository, or without a `loki` binary (`LOKI_BIN`, else `PATH`; said once
 per session), the cell's `LokiCell` does nothing. A `.loki/loki.json` is not required: without one Loki uses its
-built-in rules. Otherwise it keeps the files git sees as modified or untracked, with their size and time, and:
+built-in rules. Loki writes files only under `.loki/` (`graph.json`, `symbols.json`), so without a policy it creates
+none; its hook runs ruff, whose `.ruff_cache/` would be left behind, so without a policy Loki runs with
+`RUFF_NO_CACHE=true`. Otherwise it keeps the files git sees as modified or untracked, with their size and time, and:
 
 - before `write` and `edit`, computes the file's new content (an edit's `oldText` must occur once; otherwise there is no
   preview and Durable's `edit` reports the problem) and runs `loki --root <top> protect --file <path> --preview ultron`

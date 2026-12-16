@@ -163,7 +163,8 @@ A note that does not block (an advisory) is added to the cell's result. A check 
 through with "Loki did not check this write". Without a `loki` binary, the first cell of the session says "Loki not
 found; writes are not checked" once, with the install command, and writes go unchecked. Outside a git repository Loki
 is never run. `"loki": { "enabled": false }` in `~/.makora/settings.json` turns it off everywhere, read at every cell;
-to tune or quiet it in one repository, write a `.loki/loki.json` there. makora never creates or edits `.loki/`.
+to tune or quiet it in one repository, write a `.loki/loki.json` there. makora never creates or edits `.loki/`, and
+in a repository without a policy Loki leaves no files (with a policy, Loki keeps its caches under `.loki/`).
 Install Loki with `cargo install loki-guardrails`.
 
 ## Secret masking

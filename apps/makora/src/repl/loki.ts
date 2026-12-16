@@ -1,9 +1,9 @@
 // Loki checks for a cell's writes: before `write()`/`edit()` change a file and before `bash()` runs, and over the files
 // the cell changed by other means once it ends. A port of Ultron's built-in Loki integration; the calls follow Loki's
 // own pi shim. Loki runs in any git repository, with the rules of its `.loki/loki.json` or, without one, its built-in
-// rules; the setting `loki.enabled` turns it off.
+// rules; the setting `loki.enabled` turns it off. In a repository without a policy it leaves no files behind.
 import { spawn } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
@@ -36,7 +36,8 @@ export class LokiSession {
 		}
 		// Git reports the root by its real path, and Loki refuses a cwd that is a symlink or outside the root: a checkout
 		// under /var/folders on macOS, reached through the /var symlink, had every bash() refused.
-		return new LokiCell({ kind: "on", bin, root, cwd: await realpath(cwd), before: await dirtyFiles(root) });
+		const env = existsSync(join(root, ".loki", "loki.json")) ? process.env : { ...process.env, RUFF_NO_CACHE: "true" };
+		return new LokiCell({ kind: "on", bin, root, cwd: await realpath(cwd), env, before: await dirtyFiles(root) });
 	}
 }
 
@@ -70,6 +71,11 @@ type LokiState =
 			readonly bin: string;
 			readonly root: string;
 			readonly cwd: string;
+			/**
+			 * Loki's environment. Without a policy, ruff's cache is off: Loki's hook runs ruff, which would leave
+			 * `.ruff_cache/` in a repository that never asked for Loki (Loki itself writes files only under `.loki/`).
+			 */
+			readonly env: NodeJS.ProcessEnv;
 			readonly before: ReadonlyMap<string, string>;
 	  };
 
@@ -248,6 +254,7 @@ function runLoki(state: LokiOn, args: readonly string[], input: unknown, timeout
 	return new Promise((done) => {
 		const child = spawn(state.bin, ["--root", state.root, ...args], {
 			cwd: state.root,
+			env: state.env,
 			stdio: ["pipe", "ignore", "pipe"],
 		});
 		let stderr = "";
