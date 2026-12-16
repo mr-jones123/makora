@@ -52,7 +52,7 @@ function workspace(answers: Readonly<Record<string, Answer>> = {}, policy = true
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 const stdin = fs.readFileSync(0, "utf8");
-fs.appendFileSync(${JSON.stringify(join(root, "calls.jsonl"))}, JSON.stringify({ args, cwd: process.cwd(), stdin }) + "\\n");
+fs.appendFileSync(${JSON.stringify(join(root, "calls.jsonl"))}, JSON.stringify({ args, cwd: process.cwd(), stdin, ruffNoCache: process.env.RUFF_NO_CACHE }) + "\\n");
 const answer = JSON.parse(fs.readFileSync(${JSON.stringify(join(root, "answers.json"))}, "utf8"))[args[2]];
 if (answer) process.stderr.write(answer.stderr);
 process.exit(answer ? answer.code : 0);
@@ -63,7 +63,7 @@ process.exit(answer ? answer.code : 0);
 }
 
 /** The calls the stub `loki` saw, oldest first. */
-function lokiCalls(where: Where): { args: string[]; cwd: string; stdin: string }[] {
+function lokiCalls(where: Where): { args: string[]; cwd: string; stdin: string; ruffNoCache?: string }[] {
 	const log = join(where.root, "calls.jsonl");
 	if (!existsSync(log)) return [];
 	return readFileSync(log, "utf8")
@@ -159,6 +159,7 @@ describe("Loki checks", () => {
 		const path = join(where.repo, "app.py");
 		assert.deepEqual(call!.args, ["--root", where.repo, "protect", "--file", path, "--preview", "ultron"]);
 		assert.equal(call!.cwd, where.repo);
+		assert.equal(call!.ruffNoCache, undefined);
 		assert.deepEqual(JSON.parse(call!.stdin), {
 			cwd: where.repo,
 			tool_name: "write",
@@ -285,6 +286,8 @@ describe("Loki checks", () => {
 			"ultron",
 		]);
 		assert.equal(existsSync(join(where.repo, ".loki")), false);
+		// Loki's hook runs ruff, whose cache would be left in a repository that never asked for Loki.
+		assert.equal(call!.ruffNoCache, "true");
 	});
 
 	it("never calls Loki with the setting loki.enabled false, even in a repository with a policy", async () => {
