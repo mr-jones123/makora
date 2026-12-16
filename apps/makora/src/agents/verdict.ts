@@ -2,6 +2,7 @@
 // ends and the host compares it with what its branch shows (`inspect.ts`).
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { arr, obj, oneOf, opt, type Static, str, union, unknown } from "@earendil-works/pi-schema";
+import { describeProgress, TodosDoc, todoProgress } from "../todos.ts";
 import { filled } from "./checks.ts";
 import { AgentsDoc } from "./docs.ts";
 import { identityOf } from "./family.ts";
@@ -46,7 +47,10 @@ export const finishTool: ToolRegistration<typeof FinishParameters> = defineTool(
 			if (state !== "running") throw new Error(`finish only counts while you run; ${self.name} is ${state}`);
 			doc.runtime[self.name] = { ...doc.runtime[self.name]!, verdict };
 		}, context);
-		const text = `verdict ${verdict.status} recorded: ${verdict.evidence.length} evidence, ${verdict.changedFiles.length} files claimed. Give your final answer now.`;
+		const items = (await api.snapshot(TodosDoc, api.conversationId, context))?.items ?? [];
+		// The parent reads the list as it ends; the child sees here what that will say.
+		const todos = items.length === 0 ? "" : ` Your parent will see todos ${describeProgress(todoProgress(items))}.`;
+		const text = `verdict ${verdict.status} recorded: ${verdict.evidence.length} evidence, ${verdict.changedFiles.length} files claimed.${todos} Give your final answer now.`;
 		return { output: [{ type: "text", text }], structuredOutput: verdict };
 	},
 });

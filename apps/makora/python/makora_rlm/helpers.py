@@ -406,13 +406,16 @@ def build(host: Host) -> dict[str, Any]:
         budget: dict[str, Any] | None = None,
         checks: list[dict[str, Any]] | None = None,
         retry: int = 0,
+        todos: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """Start a subagent in its own worktree and REPL and return its record at once; an existing name returns that
         child. `mode="review"` checks out `ref` detached; `mode="write"` works on a new branch from `base`. `budget`
         takes `usd` and `minutes`. `checks` (at most 16) are run by the host in the child's worktree when it ends:
         `{"run": cmd, "expect": {"exit": 0} | {"stdout_contains": s} | "fail", "timeout_s": 120}`,
         `{"changed_files_within": [globs]}`, `{"no_new_dependencies": True}`, `{"files_exist": [paths]}`. `retry` (0 to 3)
-        runs the child again with the failures when its checks fail, before it reports back."""
+        runs the child again with the failures when its checks fail, before it reports back. `todos`
+        (`[{"text", "done_when"}, ...]`) seeds the child's todo list; its record and result carry `todos`, the items
+        done of all and a line per item not done."""
         args = {
             "name": name,
             "task": task,
@@ -423,6 +426,7 @@ def build(host: Host) -> dict[str, Any]:
             "budget": budget,
             "checks": checks,
             "retry": retry,
+            "todos": todos,
         }
         return await _agents(host, "spawn", args)
 

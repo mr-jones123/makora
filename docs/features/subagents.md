@@ -9,7 +9,7 @@ work on a change in parallel and merge it when it is good. Internals: [architect
 The model calls these helpers in its cells. You can ask for them in plain words ("review this in a subagent").
 
 ```python
-await spawn(name, task, mode="write", ref=None, base=None, model=None, budget=None, checks=None, retry=0)
+await spawn(name, task, mode="write", ref=None, base=None, model=None, budget=None, checks=None, retry=0, todos=None)
 await collect(names, timeout=None)       # wait inside the cell; records by name
 await finish(status, summary, evidence=[...], changed_files=[...])   # in a child: its verdict, before its answer
 await send(to, message)                  # a child, a sibling, "parent", or "all"
@@ -22,6 +22,16 @@ await agents.list(); await agents.get(name); await agents.recent(name, limit=6)
 `spawn` returns the child's record at once and the child runs in the background. Calling `spawn` again with the same
 name returns that child instead of starting a second one. A name uses lowercase letters, digits and dashes, and
 `main`, `parent` and `all` are taken.
+
+### A todo list for the child
+
+`spawn(..., todos=[{"text": ..., "done_when": ...}])` starts the child with that todo list ([todos.md](todos.md)), and
+its brief tells it to work through it. An item without `done_when` refuses the spawn. The child's record carries
+`todos`: items done of all, and a line per item not done (`{"done": 1, "total": 2, "unfinished": ["t2 open: test it"]}`),
+updated with each of its `todos` calls. A done child's result keeps the list as it ended, and `<agent_result>` reads
+`todos 1/2 done; t2 open: test it`. `finish` tells the child what that line will say. Open items never refuse `finish`:
+the host's checks stay the gate for `verified`. The dashboard shows `1/2` in the child's row and the line in its
+inspector.
 
 ### Models
 

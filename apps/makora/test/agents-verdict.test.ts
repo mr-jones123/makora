@@ -511,3 +511,27 @@ describe("retries after failed checks", () => {
 		}
 	});
 });
+
+describe("todos of a subagent", () => {
+	it("seeds the child's list at spawn, and its record and result say 1/2 done with the open item", async () => {
+		const session = await open(workspace());
+		try {
+			const refused = await spawnWriter(session, "vague", FINISH_PASSED, 'todos=[{"text": "a", "done_when": ""}]');
+			assert.match(refused, /error: .*a todo needs done_when/);
+			assert.equal((await records(session)).vague, undefined, "the refused spawn created no child");
+
+			const code = `print(todos.list())\nawait todos.start("t1")\nawait todos.done("t1", "README.md has it")\n${WRITE_CHANGES}\n${FINISH_PASSED}`;
+			const seeds =
+				'[{"text": "write it", "done_when": "README.md has it"}, {"text": "test it", "done_when": "a test passes"}]';
+			await spawnWriter(session, "lister", code, `todos=${seeds}`);
+			assert.match(await briefOf(session, "lister"), /main set your todo list \(2 items/);
+			const done = await result(session, "lister");
+			const progress = { done: 1, total: 2, unfinished: ["t2 open: test it"] };
+			assert.deepEqual(done.todos, progress);
+			assert.deepEqual((await records(session)).lister?.todos, progress);
+			assert.match(await reported(session, "lister"), /todos 1\/2 done; t2 open: test it\n/);
+		} finally {
+			await session.close();
+		}
+	});
+});

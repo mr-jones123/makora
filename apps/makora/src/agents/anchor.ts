@@ -35,7 +35,7 @@ import {
 } from "./docs.ts";
 import { AgentUnreachable, admitInput, identityOf, ROOT_NAME, spentBudget } from "./family.ts";
 import { AGENT_RESULT_ENTRY, type AgentResultData, agentBrief, agentResultText, setupNotice } from "./prompts.ts";
-import { type Final, type Finished, retryAfterChecks, settledState, withAttempts } from "./settled.ts";
+import { type Final, type Finished, retryAfterChecks, settledState, withAttempts, withTodos } from "./settled.ts";
 import { claimSlot, freeSlot } from "./slots.ts";
 import type { AgentRecord, AgentState } from "./types.ts";
 import { isOver, lineUpWake } from "./wait.ts";
@@ -390,7 +390,8 @@ async function settle(
 					result: { ...state.result, check: { ...check, reason: `not retried: it ${spent}` } },
 				};
 			}
-			setState(doc, name, withAttempts(settled, attempt), round + 1);
+			// The list as the child left it, read in this commit: a `todos` call of its last cell is in by now.
+			setState(doc, name, withTodos(withAttempts(settled, attempt), doc.agents[name]!.todos), round + 1);
 		}
 		return running({ phase: "notify", round, notified: false });
 	}, context);

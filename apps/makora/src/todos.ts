@@ -3,6 +3,8 @@
 // that name reads and changes, one commit per change.
 import { type ConversationId, defineDoc, defineTool, type ToolRegistration, type Tx } from "@earendil-works/pi-durable";
 import { arr, lit, obj, type Static, str, union, unknown } from "@earendil-works/pi-schema";
+import { AgentsDoc } from "./agents/docs.ts";
+import { identityOf } from "./agents/family.ts";
 
 /** Where an item stands: `done` carries what shows its "done when" holds, `blocked` why it cannot go on. */
 export type TodoStatus =
@@ -33,6 +35,9 @@ export type TodoChange =
 /** How far a list is: items done, and all items. */
 export type TodoCounts = { readonly done: number; readonly total: number };
 
+/** A subagent's list as its parent reads it: the counts, and one line per item not done (`unfinishedLines`). */
+export type TodoProgress = TodoCounts & { readonly unfinished: string[] };
+
 /** How an item's status is drawn: `○` open, `◐` doing, `●` done, `⊘` blocked. */
 export const TODO_MARKS: Readonly<Record<TodoStatus["kind"], string>> = {
 	open: "○",
@@ -57,9 +62,14 @@ export const TodosDoc = defineDoc<{ items: Todo[] }>({
  * Replace conversation `conversationId`'s todo list with `items`, all open, inside `tx`. The entry point for seeding a
  * list from outside a cell, such as an approved plan's slices.
  */
-export async function setTodos(tx: Tx, conversationId: ConversationId, items: readonly TodoSeed[]): Promise<void> {
+export async function setTodos(
+	tx: Tx,
+	conversationId: ConversationId,
+	items: readonly TodoSeed[],
+): Promise<readonly Todo[]> {
 	const doc = await tx.doc(TodosDoc, conversationId);
 	doc.items = changeTodos(doc.items, { kind: "set", items });
+	return doc.items;
 }
 
 /**
@@ -89,6 +99,16 @@ export function changeTodos(items: readonly Todo[], change: TodoChange): Todo[] 
 /** How many of `items` are done, of all of them. */
 export function todoCounts(items: readonly Todo[]): TodoCounts {
 	return { done: items.filter((item) => item.status.kind === "done").length, total: items.length };
+}
+
+/** `items` as a parent reads a child's list. */
+export function todoProgress(items: readonly Todo[]): TodoProgress {
+	return { ...todoCounts(items), unfinished: unfinishedLines(items) };
+}
+
+/** `1/2 done; t2 open: <text>`: a child's list in one line for its parent. */
+export function describeProgress(progress: TodoProgress): string {
+	return [`${progress.done}/${progress.total} done`, ...progress.unfinished].join("; ");
 }
 
 /** `t3 blocked: <reason>`, `t2 doing: <text>`: one line per item not done, for a parent reading a child's result. */
@@ -138,9 +158,17 @@ function required(text: string, rule: string): string {
 
 const Seed = obj({ text: str(), done_when: str() });
 
+/** Todo items as a call gives them, `{"text", "done_when"}` each; `spawn(todos=...)` takes them too. */
+export const TodoSeedsSchema = arr(Seed);
+
+/** The items `TodoSeedsSchema` arguments name. */
+export function seedsOf(items: Static<typeof TodoSeedsSchema>): TodoSeed[] {
+	return items.map((item) => ({ text: item.text, doneWhen: item.done_when }));
+}
+
 const TodosParameters = union([
 	obj({ action: lit("list") }),
-	obj({ action: lit("set"), items: arr(Seed) }),
+	obj({ action: lit("set"), items: TodoSeedsSchema }),
 	obj({ action: lit("add"), text: str(), done_when: str() }),
 	obj({ action: lit("start"), id: str() }),
 	obj({ action: lit("done"), id: str(), evidence: str() }),
@@ -160,9 +188,14 @@ export const todosTool: ToolRegistration<typeof TodosParameters> = defineTool({
 		if (args.action === "list")
 			return result((await api.snapshot(TodosDoc, api.conversationId, context))?.items ?? []);
 		const change = changeOf(args);
+		const self = await identityOf(api, api.conversationId, context);
 		await api.commit(async (tx) => {
 			const doc = await tx.doc(TodosDoc, api.conversationId);
 			doc.items = changeTodos(doc.items, change);
+			if (self === undefined) return;
+			// A subagent's progress goes into its record in the same commit, where its parent and the dashboard read it.
+			const parent = await tx.doc(AgentsDoc, self.parentConversationId);
+			parent.agents[self.name] = { ...parent.agents[self.name]!, todos: todoProgress(doc.items) };
 		}, context);
 		// The document's values belong to the commit; the list is read again once it is in.
 		return result((await api.snapshot(TodosDoc, api.conversationId, context))!.items);
@@ -172,7 +205,7 @@ export const todosTool: ToolRegistration<typeof TodosParameters> = defineTool({
 function changeOf(args: Exclude<Static<typeof TodosParameters>, { action: "list" }>): TodoChange {
 	switch (args.action) {
 		case "set":
-			return { kind: "set", items: args.items.map((item) => ({ text: item.text, doneWhen: item.done_when })) };
+			return { kind: "set", items: seedsOf(args.items) };
 		case "add":
 			return { kind: "add", item: { text: args.text, doneWhen: args.done_when } };
 		case "start":

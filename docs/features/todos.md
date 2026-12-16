@@ -25,6 +25,11 @@ you can check, not whatever the model says.
 - The system prompt names the helpers. pstack skills reach them through `makora-adapter`: "Open a todolist" and "Copy
   its steps into the todolist tool" map to `todos.set`, also in the copy embedded in `poteto-mode`.
 
+## Subagents
+
+`spawn(..., todos=[...])` seeds a child's list; its record and result say how many items are done and which are not
+([subagents.md](subagents.md#a-todo-list-for-the-child)).
+
 ## In the TUI
 
 - The dock ends with `todos 2/5 · t3 <text>`: items done of all, then the item being worked on. It is left out while
