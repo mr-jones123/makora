@@ -91,7 +91,7 @@ class RestoreFailure(TypedDict):
 
 AgentAction = Literal["spawn", "collect", "send", "merge", "stop", "remove", "finish", "list", "get", "recent"]
 
-HostMethod = Literal["tool", "llm", "ctx", "agents", "quiz", "memory", "show", "job"]
+HostMethod = Literal["tool", "llm", "ctx", "agents", "quiz", "memory", "todos", "show", "job"]
 
 
 class HostReplyOk(TypedDict):
@@ -116,8 +116,8 @@ HostReply = HostReplyOk | HostReplyError
 
 class HostRequest(TypedDict):
     """A helper's call into makora: `tool`, `llm`, `ctx`, `agents` with `{"action": AgentAction, "args": ...}`, `quiz`
-    with `{"bank": ...}`, `memory` with `{"action": "search" | "get" | "save", ...}`, `show` with `{"data": <base64 of an
-    image>}`, or `job` with `{"action": "start" | "wait" | "get" | "cancel" | "list", ...}` for `bash()` and its jobs."""
+    with `{"bank": ...}`, `memory` with `{"action": "search" | "get" | "save", ...}`, `todos` with `{"action": "list" |
+    "set" | "add" | "start" | "done" | "block", ...}`, `show` with `{"data": <base64 of an image>}`, or `job` with `{"action": "start" | "wait" | "get" | "cancel" | "list", ...}` for `bash()` and its jobs."""
 
     type: Literal["host_request"]
     requestId: str

@@ -62,6 +62,7 @@ import {
 	updateSession,
 } from "./sessions.ts";
 import { nameSession, titleOf } from "./title.ts";
+import { todosTool } from "./todos.ts";
 import type { JobResultData } from "./transcript-rows.ts";
 
 /** How a busy root conversation takes user input: into the running turn, or queued behind it. */
@@ -277,6 +278,7 @@ async function open(
 			session: () => (store.kind === "persistent" ? { sessionsDir: store.sessionsDir, meta: current } : undefined),
 		});
 		registry.install(defineExtension({ name: "makora-memory", tools: [memory] }));
+		registry.install(defineExtension({ name: "makora-todos", tools: [todosTool] }));
 		const storage: Storage =
 			store.kind === "persistent"
 				? await openNodeSqliteStorage(sessionDatabase(store.sessionsDir, meta.id))

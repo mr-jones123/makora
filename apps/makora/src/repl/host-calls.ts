@@ -33,6 +33,7 @@ export async function answerHost(
 		case "llm":
 		case "quiz":
 		case "memory":
+		case "todos":
 			return (
 				(
 					await nestedTool(
@@ -60,7 +61,7 @@ export async function answerHost(
 }
 
 // The host methods that are one nested call of one tool.
-const SINGLE_TOOLS = { llm: "llm", quiz: "quiz_publish", memory: "memory" } as const;
+const SINGLE_TOOLS = { llm: "llm", quiz: "quiz_publish", memory: "memory", todos: "todos" } as const;
 
 /**
  * `read`, `write`, `edit` or another tool a cell names: checked by plan mode and Loki first, a whole-file read paged

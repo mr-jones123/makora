@@ -1,5 +1,5 @@
 """The functions a cell calls into makora: Durable's coding tools, one model call, the conversation's context, its
-subagents, the session quiz, memory, and showing the model an image."""
+subagents, the session quiz, memory, the todo list, and showing the model an image."""
 
 # `Agents.list` shadows the builtin inside its class body; postponed annotations keep `list[...]` meaning the builtin.
 from __future__ import annotations
@@ -272,6 +272,45 @@ class Memory:
         )
 
 
+class Todos:
+    """`todos` in a cell: this conversation's todo list. Each item says what to do and what shows it is done
+    (`done_when`); it is done only with evidence, and at most one item is being worked on."""
+
+    def __init__(self, host: Host):
+        self._host = host
+
+    async def set(self, items: list[dict[str, str]]) -> list[dict[str, Any]]:
+        """Replace the list with `items`, each `{"text": ..., "done_when": ...}`; ids `t1`, `t2`, ... in order."""
+        return await self._host.call("todos", {"action": "set", "items": items})
+
+    async def add(self, text: str, done_when: str) -> list[dict[str, Any]]:
+        """Add one item at the end; `done_when` says what shows it is done."""
+        return await self._host.call("todos", {"action": "add", "text": text, "done_when": done_when})
+
+    async def start(self, id: str) -> list[dict[str, Any]]:
+        """Mark item `id` as the one being worked on; the item worked on before goes back to open."""
+        return await self._host.call("todos", {"action": "start", "id": id})
+
+    async def done(self, id: str, evidence: str) -> list[dict[str, Any]]:
+        """Mark item `id` done, with `evidence` that its `done_when` holds: a test name, a command and its result."""
+        return await self._host.call("todos", {"action": "done", "id": id, "evidence": evidence})
+
+    async def block(self, id: str, reason: str) -> list[dict[str, Any]]:
+        """Mark item `id` blocked, with the reason it cannot go on."""
+        return await self._host.call("todos", {"action": "block", "id": id, "reason": reason})
+
+    def list(self) -> list[dict[str, Any]]:
+        """The items, oldest first: `id`, `text`, `doneWhen` and `status` (`{"kind": "open" | "doing" | "done" |
+        "blocked", ...}`)."""
+        return self._host.call_sync("todos", {"action": "list"})
+
+    def __repr__(self) -> str:
+        return (
+            "<makora todos: await todos.set([{text, done_when}, ...]), todos.add(text, done_when), todos.start(id), "
+            "todos.done(id, evidence), todos.block(id, reason), todos.list()>"
+        )
+
+
 async def _agents(host: Host, action: str, args: dict[str, Any]) -> Any:
     return await host.call("agents", {"action": action, "args": _defined(args)})
 
@@ -446,6 +485,7 @@ def build(host: Host) -> dict[str, Any]:
         "ctx": Context(host),
         "quiz": Quiz(host),
         "memory": Memory(host),
+        "todos": Todos(host),
         "HostError": HostError,
         "JobRunning": JobRunning,
         "MessageWaiting": MessageWaiting,

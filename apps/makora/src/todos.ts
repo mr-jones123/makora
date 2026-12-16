@@ -1,0 +1,192 @@
+// A conversation's todo list: items that each say what done looks like, the one being worked on, and the evidence or
+// reason each closed with. The list is a document per conversation, which the `todos` tool behind a cell's helper of
+// that name reads and changes, one commit per change.
+import { type ConversationId, defineDoc, defineTool, type ToolRegistration, type Tx } from "@earendil-works/pi-durable";
+import { arr, lit, obj, type Static, str, union, unknown } from "@earendil-works/pi-schema";
+
+/** Where an item stands: `done` carries what shows its "done when" holds, `blocked` why it cannot go on. */
+export type TodoStatus =
+	| { readonly kind: "open" }
+	| { readonly kind: "doing" }
+	| { readonly kind: "done"; readonly evidence: string }
+	| { readonly kind: "blocked"; readonly reason: string };
+
+/** One item: `t1`, `t2`, ... in the order it was added, what to do, and what shows it is done. */
+export type Todo = {
+	readonly id: string;
+	readonly text: string;
+	readonly doneWhen: string;
+	readonly status: TodoStatus;
+};
+
+/** An item to add: what to do and what shows it is done. */
+export type TodoSeed = { readonly text: string; readonly doneWhen: string };
+
+/** A change to a todo list, as a cell asks for it. */
+export type TodoChange =
+	| { readonly kind: "set"; readonly items: readonly TodoSeed[] }
+	| { readonly kind: "add"; readonly item: TodoSeed }
+	| { readonly kind: "start"; readonly id: string }
+	| { readonly kind: "done"; readonly id: string; readonly evidence: string }
+	| { readonly kind: "block"; readonly id: string; readonly reason: string };
+
+/** How far a list is: items done, and all items. */
+export type TodoCounts = { readonly done: number; readonly total: number };
+
+/** How an item's status is drawn: `○` open, `◐` doing, `●` done, `⊘` blocked. */
+export const TODO_MARKS: Readonly<Record<TodoStatus["kind"], string>> = {
+	open: "○",
+	doing: "◐",
+	done: "●",
+	blocked: "⊘",
+};
+
+/** `makora.todos` on a conversation: its todo list, oldest item first. */
+export const TodosDoc = defineDoc<{ items: Todo[] }>({
+	kind: "makora.todos",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	// A fork goes on with the list as it stands.
+	fork: "current",
+	initial: () => ({ items: [] }),
+	checkpointWhen: () => true,
+});
+
+/**
+ * Replace conversation `conversationId`'s todo list with `items`, all open, inside `tx`. The entry point for seeding a
+ * list from outside a cell, such as an approved plan's slices.
+ */
+export async function setTodos(tx: Tx, conversationId: ConversationId, items: readonly TodoSeed[]): Promise<void> {
+	const doc = await tx.doc(TodosDoc, conversationId);
+	doc.items = changeTodos(doc.items, { kind: "set", items });
+}
+
+/**
+ * `items` after `change`. Throws, naming the rule, for an item without text or "done when", a `done` without evidence, a
+ * `block` without a reason, or an id the list does not have. At most one item is `doing`: starting one moves the item
+ * being worked on back to `open`.
+ */
+export function changeTodos(items: readonly Todo[], change: TodoChange): Todo[] {
+	switch (change.kind) {
+		case "set":
+			return change.items.map((item, index) => openTodo(`t${index + 1}`, item));
+		case "add":
+			return [...items, openTodo(`t${nextNumber(items)}`, change.item)];
+		case "start":
+			find(items, change.id);
+			return items.map((item) => {
+				if (item.id === change.id) return { ...item, status: { kind: "doing" } };
+				return item.status.kind === "doing" ? { ...item, status: { kind: "open" } } : item;
+			});
+		case "done":
+			return replace(items, change.id, { kind: "done", evidence: required(change.evidence, "done needs evidence") });
+		case "block":
+			return replace(items, change.id, { kind: "blocked", reason: required(change.reason, "block needs a reason") });
+	}
+}
+
+/** How many of `items` are done, of all of them. */
+export function todoCounts(items: readonly Todo[]): TodoCounts {
+	return { done: items.filter((item) => item.status.kind === "done").length, total: items.length };
+}
+
+/** `t3 blocked: <reason>`, `t2 doing: <text>`: one line per item not done, for a parent reading a child's result. */
+export function unfinishedLines(items: readonly Todo[]): string[] {
+	return items
+		.filter((item) => item.status.kind !== "done")
+		.map((item) =>
+			item.status.kind === "blocked"
+				? `${item.id} blocked: ${item.status.reason}`
+				: `${item.id} ${item.status.kind}: ${item.text}`,
+		);
+}
+
+function openTodo(id: string, seed: TodoSeed): Todo {
+	return {
+		id,
+		text: required(seed.text, "a todo needs text: what to do"),
+		doneWhen: required(seed.doneWhen, `a todo needs done_when: what shows "${seed.text.trim()}" is done`),
+		status: { kind: "open" },
+	};
+}
+
+// Ids are never reused, so evidence naming `t3` keeps meaning the same item after later adds.
+function nextNumber(items: readonly Todo[]): number {
+	return Math.max(0, ...items.map((item) => Number(item.id.slice(1)))) + 1;
+}
+
+function replace(items: readonly Todo[], id: string, status: TodoStatus): Todo[] {
+	find(items, id);
+	return items.map((item) => (item.id === id ? { ...item, status } : item));
+}
+
+function find(items: readonly Todo[], id: string): Todo {
+	const item = items.find((each) => each.id === id);
+	if (item === undefined) {
+		const ids = items.map((each) => each.id).join(", ");
+		throw new Error(`no todo ${id}; the list has ${ids === "" ? "no items" : ids}`);
+	}
+	return item;
+}
+
+function required(text: string, rule: string): string {
+	const trimmed = text.trim();
+	if (trimmed === "") throw new Error(rule);
+	return trimmed;
+}
+
+const Seed = obj({ text: str(), done_when: str() });
+
+const TodosParameters = union([
+	obj({ action: lit("list") }),
+	obj({ action: lit("set"), items: arr(Seed) }),
+	obj({ action: lit("add"), text: str(), done_when: str() }),
+	obj({ action: lit("start"), id: str() }),
+	obj({ action: lit("done"), id: str(), evidence: str() }),
+	obj({ action: lit("block"), id: str(), reason: str() }),
+]);
+
+/** The `todos` tool, callable from cells only: reads or changes the calling conversation's todo list. */
+export const todosTool: ToolRegistration<typeof TodosParameters> = defineTool({
+	name: "todos",
+	description:
+		"Read or change this conversation's todo list: each item says what to do and what shows it is done, and is done only with evidence.",
+	parameters: TodosParameters,
+	// Programs read the items as data; their shape is `Todo` in todos.ts.
+	structuredOutputSchema: unknown(),
+	callers: ["tools"],
+	async execute(args, api, context) {
+		if (args.action === "list")
+			return result((await api.snapshot(TodosDoc, api.conversationId, context))?.items ?? []);
+		const change = changeOf(args);
+		await api.commit(async (tx) => {
+			const doc = await tx.doc(TodosDoc, api.conversationId);
+			doc.items = changeTodos(doc.items, change);
+		}, context);
+		// The document's values belong to the commit; the list is read again once it is in.
+		return result((await api.snapshot(TodosDoc, api.conversationId, context))!.items);
+	},
+});
+
+function changeOf(args: Exclude<Static<typeof TodosParameters>, { action: "list" }>): TodoChange {
+	switch (args.action) {
+		case "set":
+			return { kind: "set", items: args.items.map((item) => ({ text: item.text, doneWhen: item.done_when })) };
+		case "add":
+			return { kind: "add", item: { text: args.text, doneWhen: args.done_when } };
+		case "start":
+			return { kind: "start", id: args.id };
+		case "done":
+			return { kind: "done", id: args.id, evidence: args.evidence };
+		case "block":
+			return { kind: "block", id: args.id, reason: args.reason };
+	}
+}
+
+function result(items: Todo[]) {
+	const { done, total } = todoCounts(items);
+	const lines = items.map((item) => `${TODO_MARKS[item.status.kind]} ${item.id} ${item.text}`);
+	const text = total === 0 ? "no todos" : [`${done}/${total} done`, ...lines].join("\n");
+	return { output: [{ type: "text" as const, text }], structuredOutput: items };
+}
