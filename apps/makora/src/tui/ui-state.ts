@@ -12,7 +12,9 @@ export type BaseView =
 export type View =
 	| BaseView
 	/** The diff view, which keeps its own state (`diff-state.ts`); closing it returns to `from`. */
-	| { readonly kind: "diff"; readonly from: BaseView };
+	| { readonly kind: "diff"; readonly from: BaseView }
+	/** The review of the plan the model handed over; the screen keeps the plan and its scroll. Closing it returns to main. */
+	| { readonly kind: "planReview" };
 
 /** The TUI's state. */
 export interface UiState {
@@ -32,6 +34,7 @@ export type UiAction =
 	| { readonly type: "openAgents" }
 	/** Open the diff view over the current screen. */
 	| { readonly type: "openDiff" }
+	| { readonly type: "openPlanReview" }
 	/** Leave a full-screen view: the diff view for the screen it was opened from, the dashboard for the main screen. */
 	| { readonly type: "closeView" }
 	| { readonly type: "showMain" }
@@ -55,8 +58,12 @@ export function reduceUi(state: UiState, action: UiAction): UiState {
 			return { ...state, plan: reducePlan(state.plan, action.action) };
 		case "openAgents":
 			return { ...state, view: { kind: "agents", selected: undefined } };
+		case "openPlanReview":
+			return { ...state, view: { kind: "planReview" } };
 		case "openDiff":
-			return state.view.kind === "diff" ? state : { ...state, view: { kind: "diff", from: state.view } };
+			return state.view.kind === "diff" || state.view.kind === "planReview"
+				? state
+				: { ...state, view: { kind: "diff", from: state.view } };
 		case "closeView":
 			return { ...state, view: state.view.kind === "diff" ? state.view.from : MAIN };
 		case "showMain":

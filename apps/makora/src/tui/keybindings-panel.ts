@@ -76,6 +76,7 @@ export const KEYBINDING_SECTIONS: readonly KeybindingSection[] = [
 		],
 	},
 	{ title: "Plan pane", ids: ["app.plan.up", "app.plan.down", "app.plan.ask", "app.plan.close"] },
+	{ title: "Plan review", ids: ["app.planReview.approve", "app.planReview.revise", "app.planReview.close"] },
 	{
 		title: "Pstack",
 		ids: [

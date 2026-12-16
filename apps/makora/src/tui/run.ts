@@ -1,5 +1,6 @@
 // The TUI's composition root: builds layout A, the agents view and the diff view, opens sessions, and routes keys and
 // commands.
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -51,6 +52,7 @@ import {
 	type MakoraKeybinding,
 	pressedBindings,
 } from "./keybindings.ts";
+import { PlanReviewView } from "./plan-review-view.ts";
 import { RoundedEditor } from "./rounded-editor.ts";
 import { SessionFeed } from "./session-feed.ts";
 import { COMPACT_SPLASH_HEIGHT, SPLASH_HEIGHT, Splash, type SplashVariant } from "./splash.ts";
@@ -114,6 +116,10 @@ class MakoraTui implements CommandHost {
 	readonly #agentsRoot: Component;
 	readonly #agentsView: AgentsView;
 	readonly #diffView: DiffView;
+	readonly #planReviewView: PlanReviewView;
+	readonly #planReviewRoot: Component;
+	/** The `at` of the last plan review the screen opened for on its own; each hand-over opens it once. */
+	#reviewOfferedAt: number | undefined;
 	readonly #skills: Skill[];
 	readonly #exit = Promise.withResolvers<number>();
 	#ui: UiState = INITIAL_UI;
@@ -262,6 +268,18 @@ class MakoraTui implements CommandHost {
 			},
 			confirm: (title, action) => this.#confirm(title, action),
 		});
+		this.#planReviewView = new PlanReviewView(() => Math.max(1, this.#tui.terminal.rows - 4), {
+			approve: () => this.#closeView(),
+			revise: () => this.#closeView(),
+			close: () => this.#closeView(),
+		});
+		this.#planReviewRoot = new VStack([
+			new Line((width) => this.#planReviewView.title(width)),
+			rule(),
+			{ component: this.#planReviewView, basis: 0, grow: 1, shrink: 1, minSize: 1 },
+			rule(),
+			new Line(() => this.#planReviewView.hint()),
+		]);
 	}
 
 	async run(): Promise<number> {
@@ -541,7 +559,38 @@ class MakoraTui implements CommandHost {
 				this.#tui.setLayoutRoot(this.#diffView);
 				this.#tui.setFocus(this.#diffView);
 				break;
+			case "planReview":
+				this.#tui.setLayoutRoot(this.#planReviewRoot);
+				this.#tui.setFocus(this.#planReviewView);
+				break;
 		}
+	}
+
+	/** Open the review screen on the plan the shown conversation's model handed over, if one waits for an answer. */
+	async openPlanReview(): Promise<void> {
+		const review = this.#feed?.state.planReview;
+		if (review?.kind !== "pending") return this.info("No plan waits for review.");
+		let markdown: string;
+		try {
+			markdown = await readFile(review.path, "utf8");
+		} catch (error) {
+			return this.notice(`Could not read the plan: ${describeError(error)}`);
+		}
+		this.#planReviewView.open(review.path, markdown);
+		this.dispatch({ type: "openPlanReview" });
+		this.#showView();
+	}
+
+	/**
+	 * Open the review screen once for each plan the model hands over, when the user is on the main screen with no dialog
+	 * open; closed, it stays closed until `/plan review` or the next `plan_ready`.
+	 */
+	#offerReview(): void {
+		const review = this.#feed?.state.planReview;
+		if (review?.kind !== "pending" || review.at === this.#reviewOfferedAt) return;
+		if (this.#ui.view.kind !== "main" || this.#tui.hasOverlay()) return;
+		this.#reviewOfferedAt = review.at;
+		void this.openPlanReview();
 	}
 
 	command(text: string): boolean {
@@ -623,9 +672,11 @@ class MakoraTui implements CommandHost {
 		this.#feed = feed;
 		this.#unsubscribeFeed = feed.onChange(() => {
 			this.#styleEditor(feed);
+			this.#offerReview();
 			this.#tui.requestRender();
 		});
 		this.#styleEditor(feed);
+		this.#offerReview();
 		const { cwd } = feed.state;
 		this.#branch = gitBranch(cwd);
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), cwd));
@@ -683,7 +734,7 @@ class MakoraTui implements CommandHost {
 			if (this.#ui.view.kind === "agents") void this.#loadAgents();
 			else if (this.#feed !== undefined) {
 				this.#countWorktrees(this.#feed.session);
-				this.#feed.refreshTodos();
+				this.#feed.refreshDocs();
 			}
 		}
 		if (

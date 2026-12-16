@@ -30,6 +30,10 @@ export const MAKORA_KEYBINDINGS = {
 	"app.plan.pageDown": { defaultKeys: "pageDown", description: "page down" },
 	"app.plan.ask": { defaultKeys: "a", description: "ask" },
 	"app.plan.close": { defaultKeys: "escape", description: "back" },
+	// The plan review screen's own keys; only that screen reads them. It scrolls with `tui.select.*`.
+	"app.planReview.approve": { defaultKeys: "enter", description: "approve and implement" },
+	"app.planReview.revise": { defaultKeys: "r", description: "keep planning" },
+	"app.planReview.close": { defaultKeys: "escape", description: "close" },
 	"app.exit": { defaultKeys: "ctrl+d", description: "exit" },
 	"app.cancel": { defaultKeys: "ctrl+c", description: "cancel" },
 	"app.tools.expand": { defaultKeys: "ctrl+o", description: "expand cells" },

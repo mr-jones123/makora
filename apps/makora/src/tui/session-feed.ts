@@ -26,6 +26,7 @@ import type { KernelStatus } from "../kernel/manager.ts";
 import type { CellRecord } from "../repl/cells.ts";
 import type { JobRecord } from "../repl/jobs.ts";
 import { PlanModeDoc } from "../repl/plan-mode.ts";
+import { type PlanReview, PlanReviewDoc } from "../repl/plan-review.ts";
 import type { MakoraSession } from "../session.ts";
 import { type Todo, TodosDoc } from "../todos.ts";
 import { resultRow, type TranscriptRow, transcriptRows } from "../transcript-rows.ts";
@@ -93,7 +94,17 @@ export interface FeedState {
 	readonly planMode: boolean;
 	/** The conversation's todo list, oldest item first. */
 	readonly todos: readonly Todo[];
+	/** The review of the plan the conversation's model handed over last; `pending` while the user has not answered. */
+	readonly planReview: PlanReview;
 }
+
+/** The documents a cell commits from inside its tool call, which the feed polls: the todo list and the plan review. */
+interface PolledDocs {
+	readonly todos: readonly Todo[];
+	readonly planReview: PlanReview;
+}
+
+const NO_REVIEW: PlanReview = { kind: "none" };
 
 const EMPTY_GRAPH: TaskGraph = { tasks: {} };
 
@@ -112,7 +123,7 @@ export class SessionFeed {
 	#usage: UsageState | undefined;
 	#agent: { model?: ModelRef; thinkingLevel?: ModelThinkingLevel; cwd?: string } = {};
 	#planMode = false;
-	#todos: readonly Todo[] = [];
+	#polled: PolledDocs = { todos: [], planReview: NO_REVIEW };
 	#watch: ConversationWatch | undefined;
 	#graphWatch: TaskGraphWatch | undefined;
 	#derivedPending = false;
@@ -159,14 +170,15 @@ export class SessionFeed {
 	}
 
 	/**
-	 * Read the todo list again, telling listeners only when it changed. Polled: a cell's `todos` call commits the document
-	 * from inside a running tool call, which the conversation's watch need not show until the cell ends.
+	 * Read the todo list and the plan review again, telling listeners only when they changed. Polled: a cell's `todos`
+	 * and `plan_ready` calls commit their documents from inside a running tool call, which the conversation's watch need
+	 * not show until the cell ends.
 	 */
-	refreshTodos(): void {
-		void this.#readTodos().then(
-			(todos) => {
-				if (JSON.stringify(todos) === JSON.stringify(this.#todos)) return;
-				this.#todos = todos;
+	refreshDocs(): void {
+		void this.#readPolled().then(
+			(polled) => {
+				if (JSON.stringify(polled) === JSON.stringify(this.#polled)) return;
+				this.#polled = polled;
 				this.#changed();
 			},
 			// After `stop()` the session is closing and its reads fail by design; before it, the user should know.
@@ -180,8 +192,13 @@ export class SessionFeed {
 		);
 	}
 
-	async #readTodos(): Promise<readonly Todo[]> {
-		return (await this.session.harness.snapshot(TodosDoc, this.conversation.id, BACKGROUND_CONTEXT))?.items ?? [];
+	async #readPolled(): Promise<PolledDocs> {
+		const { harness } = this.session;
+		const [todos, review] = await Promise.all([
+			harness.snapshot(TodosDoc, this.conversation.id, BACKGROUND_CONTEXT),
+			harness.snapshot(PlanReviewDoc, this.conversation.id, BACKGROUND_CONTEXT),
+		]);
+		return { todos: todos?.items ?? [], planReview: review?.review ?? NO_REVIEW };
 	}
 
 	/** Start watching; resolves once the first values are in. */
@@ -297,15 +314,15 @@ export class SessionFeed {
 		const context = BACKGROUND_CONTEXT;
 		// Plan mode is read with the other derived values rather than watched: its document may not exist yet, and a watch
 		// attaches only to one that does. `/plan` refreshes the feed after it writes the document.
-		const [usage, agent, planMode, todos] = await Promise.all([
+		const [usage, agent, planMode, polled] = await Promise.all([
 			this.session.harness.usage(context),
 			this.conversation.agent(context),
 			this.planMode(),
-			this.#readTodos(),
+			this.#readPolled(),
 		]);
 		this.#usage = usage;
 		this.#planMode = planMode;
-		this.#todos = todos;
+		this.#polled = polled;
 		this.#agent = {
 			...(agent.model === undefined ? {} : { model: agent.model }),
 			thinkingLevel: agent.thinkingLevel,
@@ -365,7 +382,8 @@ export class SessionFeed {
 			cells,
 			animating: busy || jobs.length > 0 || cells.length > 0 || runningTool,
 			planMode: this.#planMode,
-			todos: this.#todos,
+			todos: this.#polled.todos,
+			planReview: this.#polled.planReview,
 		};
 	}
 
