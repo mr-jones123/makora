@@ -627,7 +627,11 @@ class MakoraTui implements CommandHost {
 	#show(feed: SessionFeed): void {
 		this.#unsubscribeFeed?.();
 		this.#feed = feed;
-		this.#unsubscribeFeed = feed.onChange(() => this.#tui.requestRender());
+		this.#unsubscribeFeed = feed.onChange(() => {
+			this.#styleEditor(feed);
+			this.#tui.requestRender();
+		});
+		this.#styleEditor(feed);
 		const { cwd } = feed.state;
 		this.#branch = gitBranch(cwd);
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), cwd));
@@ -635,6 +639,11 @@ class MakoraTui implements CommandHost {
 		this.#countWorktrees(feed.session);
 		this.#setWindowTitle();
 		this.#tui.requestRender();
+	}
+
+	/** The editor's box in the warning color while `feed`'s plan mode is on, as the top bar's tag. */
+	#styleEditor(feed: SessionFeed): void {
+		this.#editor.borderStyle = feed.state.planMode ? theme.warning : theme.border;
 	}
 
 	/** Put the session's name in the terminal's window title, where the user switches windows by it. */
@@ -912,6 +921,7 @@ class MakoraTui implements CommandHost {
 				title: feed?.session.meta.title,
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,
+				planMode: feed?.state.planMode ?? false,
 				version: versionLabel(INSTALL.build),
 			},
 			width,

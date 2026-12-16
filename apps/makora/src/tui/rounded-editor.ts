@@ -12,6 +12,8 @@ import { theme } from "./theme.ts";
 /** An Editor with side borders and rounded corners; the autocomplete list renders below the box. */
 export class RoundedEditor extends Editor {
 	#bottom = "";
+	/** Colors the box; plan mode sets the warning color, so the box says writes are fenced. */
+	borderStyle: (text: string) => string = theme.border;
 	/** Takes a terminal paste's text before the editor inserts it; true when it did, and the editor inserts nothing. */
 	onPaste?: (text: string) => boolean;
 
@@ -23,11 +25,11 @@ export class RoundedEditor extends Editor {
 	}
 
 	protected override renderTopBorder(width: number, hiddenLineCount: number): string {
-		return theme.border(`╭${stripTerminalSequences(super.renderTopBorder(width, hiddenLineCount))}╮`);
+		return this.borderStyle(`╭${stripTerminalSequences(super.renderTopBorder(width, hiddenLineCount))}╮`);
 	}
 
 	protected override renderBottomBorder(width: number, hiddenLineCount: number): string {
-		this.#bottom = theme.border(`╰${stripTerminalSequences(super.renderBottomBorder(width, hiddenLineCount))}╯`);
+		this.#bottom = this.borderStyle(`╰${stripTerminalSequences(super.renderBottomBorder(width, hiddenLineCount))}╯`);
 		return this.#bottom;
 	}
 
@@ -38,7 +40,7 @@ export class RoundedEditor extends Editor {
 			if (index === 0 || index === bottom) return line;
 			if (index > bottom) return ` ${line}`;
 			const pad = " ".repeat(Math.max(0, width - 2 - visibleWidth(line)));
-			return `${theme.border("│")}${line}${pad}${theme.border("│")}`;
+			return `${this.borderStyle("│")}${line}${pad}${this.borderStyle("│")}`;
 		});
 	}
 

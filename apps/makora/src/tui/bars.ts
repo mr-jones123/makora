@@ -47,6 +47,8 @@ export interface TopBar {
 	readonly title: string | undefined;
 	readonly cwd: string;
 	readonly costUsd: number;
+	/** The shown conversation's plan mode is on. */
+	readonly planMode: boolean;
 	/** The running makora's version, such as `0.8.0` or `0.8.0+dev`. */
 	readonly version: string;
 }
@@ -57,12 +59,13 @@ export function terminalTitle(title: string | undefined, cwd: string): string {
 	return title === undefined ? `makora - ${folder}` : `makora - ${title} - ${folder}`;
 }
 
-/** `makora <version> · [viewing … · ]<title> · <cwd>` with `$<cost>` on the right. */
+/** `makora <version> · [plan mode · ][viewing … · ]<title> · <cwd>` with `$<cost>` on the right. */
 export function topBar(bar: TopBar, width: number): string {
+	const plan = bar.planMode ? theme.dim(" · ") + theme.bold(theme.warning("plan mode")) : "";
 	const viewing = bar.viewing === undefined ? "" : theme.dim(" · ") + theme.bold(theme.warning(bar.viewing));
 	const title = bar.title ? ` · ${bar.title}` : "";
 	const name = `${theme.bold(theme.accent("makora"))} ${theme.muted(bar.version)}`;
-	const left = `${name}${viewing}${theme.muted(`${title} · ${bar.cwd}`)}`;
+	const left = `${name}${plan}${viewing}${theme.muted(`${title} · ${bar.cwd}`)}`;
 	return spread(left, theme.muted(formatCost(bar.costUsd)), width);
 }
 

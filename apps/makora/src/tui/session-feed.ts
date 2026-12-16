@@ -88,6 +88,8 @@ export interface FeedState {
 	readonly cells: readonly CellRecord[];
 	/** Something on screen moves: a run, a running tool call or a running job. */
 	readonly animating: boolean;
+	/** The conversation's plan mode is on: its cells may write only the plan. */
+	readonly planMode: boolean;
 }
 
 const EMPTY_GRAPH: TaskGraph = { tasks: {} };
@@ -106,6 +108,7 @@ export class SessionFeed {
 	#graph: TaskGraph = EMPTY_GRAPH;
 	#usage: UsageState | undefined;
 	#agent: { model?: ModelRef; thinkingLevel?: ModelThinkingLevel; cwd?: string } = {};
+	#planMode = false;
 	#watch: ConversationWatch | undefined;
 	#graphWatch: TaskGraphWatch | undefined;
 	#derivedPending = false;
@@ -262,8 +265,15 @@ export class SessionFeed {
 
 	async #loadDerived(): Promise<void> {
 		const context = BACKGROUND_CONTEXT;
-		const [usage, agent] = await Promise.all([this.session.harness.usage(context), this.conversation.agent(context)]);
+		// Plan mode is read with the other derived values rather than watched: its document may not exist yet, and a watch
+		// attaches only to one that does. `/plan` refreshes the feed after it writes the document.
+		const [usage, agent, planMode] = await Promise.all([
+			this.session.harness.usage(context),
+			this.conversation.agent(context),
+			this.planMode(),
+		]);
 		this.#usage = usage;
+		this.#planMode = planMode;
 		this.#agent = {
 			...(agent.model === undefined ? {} : { model: agent.model }),
 			thinkingLevel: agent.thinkingLevel,
@@ -322,6 +332,7 @@ export class SessionFeed {
 			jobs,
 			cells,
 			animating: busy || jobs.length > 0 || cells.length > 0 || runningTool,
+			planMode: this.#planMode,
 		};
 	}
 

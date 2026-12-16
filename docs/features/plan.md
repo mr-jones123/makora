@@ -12,6 +12,7 @@ plan is a file you can read, edit and later hand to a pull request.
 - `write()` and `edit()` to anything outside that folder are refused, and the cell raises `HostError` with the reason
   (`plan mode: write the plan under <dir>, not the code`). The file is untouched, so a stray edit is a refusal the
   model reads, not a diff you find later. The guard does not see a `bash` command that writes; that is the known hole.
+- The TUI shows it: a `plan mode` tag in the top bar after the version, and the editor's box in the warning color.
 - The bundled [plan](../features/skills.md) skill opens for a request that asks to plan, design or think through a
   change, so the model writes the plan before the first edit even when you forget `/plan`.
 

@@ -324,6 +324,7 @@ async function plan(host: CommandHost, args: string): Promise<void> {
 	const dir = planDir(host.app.paths.home, session.meta.id);
 	if (on) mkdirSync(dir, { recursive: true });
 	host.notice(on ? `Plan mode on; plans go to ${tildify(dir)}` : "Plan mode off");
+	host.refreshStatus();
 }
 
 /** `/wiki-setup <vault> [folder]`; a vault path with spaces is quoted. */
