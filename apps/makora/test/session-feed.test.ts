@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openApp } from "../src/app.ts";
+import { PlanModeDoc } from "../src/repl/plan-mode.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import type { ToolCellStatus } from "../src/tool-cell.ts";
@@ -35,6 +36,27 @@ describe("session feed", () => {
 			process.off("unhandledRejection", onRejection);
 		}
 		assert.deepEqual(rejections, []);
+	});
+});
+
+describe("the feed's plan mode", () => {
+	it("is off until the conversation's plan-mode document says on, and shows it after a refresh", async () => {
+		const home = mkdtempSync(join(tmpdir(), "makora-home-"));
+		const app = openApp(home, true);
+		const session = await openSession(app, createSession(app.paths.sessions, home), {}, BACKGROUND_CONTEXT);
+		const feed = new SessionFeed(session, session.root);
+		try {
+			await feed.start();
+			assert.equal(feed.state.planMode, false);
+			await session.harness.commit(async (tx) => {
+				(await tx.doc(PlanModeDoc, session.root.id)).on = true;
+			}, BACKGROUND_CONTEXT);
+			await feed.refresh();
+			assert.equal(feed.state.planMode, true);
+		} finally {
+			await feed.stop();
+			await session.close();
+		}
 	});
 });
 

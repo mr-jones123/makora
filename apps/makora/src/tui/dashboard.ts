@@ -7,6 +7,7 @@ import { describeState } from "../agents/prompts.ts";
 import type { AgentMessage, AgentRecord } from "../agents/types.ts";
 import type { ForkFiles, ForkRecord } from "../fork.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
+import { describeProgress, type TodoCounts } from "../todos.ts";
 import { argumentPreview, SPINNER, type ToolCell } from "../tool-cell.ts";
 import { fitStart, formatCost, formatElapsed } from "./bars.ts";
 import { type Paint, theme } from "./theme.ts";
@@ -71,6 +72,8 @@ export type DashboardRow = {
 	readonly where: string;
 	/** Undefined for the root and forks, which have no budget. */
 	readonly budget: BudgetUse | undefined;
+	/** A subagent's todo list: items done of all; undefined without a list. */
+	readonly todos: TodoCounts | undefined;
 	readonly elapsedMs: number | undefined;
 	/** The cell running now. */
 	readonly cell: number | undefined;
@@ -115,6 +118,7 @@ function rowOf(facts: AgentFacts, now: number): Omit<DashboardRow, "depth"> {
 		mode: facts.who.kind === "agent" ? facts.who.record.mode : facts.who.kind,
 		where: whereOf(facts.who, facts.branch),
 		budget: facts.who.kind === "agent" ? budgetUse(facts.who.record, facts, elapsedMs) : undefined,
+		todos: facts.who.kind === "agent" ? facts.who.record.todos : undefined,
 		elapsedMs,
 		cell: state === "running" ? running?.cell : undefined,
 	};
@@ -233,6 +237,8 @@ export function inspectorLines(row: DashboardRow, extras: InspectorExtras, width
 	const heading = [theme.bold(theme.accent(facts.name)), row.mode, origin(facts)].filter((part) => part !== "");
 	const lines = [fit(heading.join(theme.muted(" · ")))];
 	if (facts.who.kind === "agent") lines.push(label("task", facts.who.record.task.split("\n")[0] ?? ""));
+	if (facts.who.kind === "agent" && facts.who.record.todos !== undefined)
+		lines.push(label("todos", describeProgress(facts.who.record.todos)));
 	lines.push(label("model", facts.model ?? "none"), label("kernel", kernelText(extras.kernel)));
 	lines.push("", ...budgetLines(row, label));
 	lines.push("", theme.dim("RECENT CELLS"), ...cellLines(facts.cells, extras, width));

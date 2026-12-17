@@ -13,6 +13,7 @@ import { openApp } from "../src/app.ts";
 import { openSession } from "../src/session.ts";
 import { latestSession } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 const APP = fileURLToPath(new URL("../", import.meta.url));
@@ -59,7 +60,7 @@ function workspace(agents: Record<string, unknown>): { home: string; repo: strin
 	mkdirSync(home);
 	mkdirSync(repo);
 	const worktrees = { review, write: join(root, "write") };
-	writeFileSync(join(home, "settings.json"), JSON.stringify({ worktrees, agents }));
+	writeSettings(home, { worktrees, agents });
 	writeFileSync(join(repo, "README.md"), "# demo\n");
 	git(repo, ["init", "-q", "-b", "main"]);
 	git(repo, ["add", "README.md"]);

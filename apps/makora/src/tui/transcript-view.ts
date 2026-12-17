@@ -3,6 +3,7 @@ import { type Component, Markdown, truncateToWidth, visibleWidth, wrapTextWithAn
 import { type ToolCell, type ToolSummary, type ToolTone, toolSummary } from "../tool-cell.ts";
 import type { CellRow, JobRow } from "../transcript-rows.ts";
 import { linkifyText } from "./links.ts";
+import { mermaidTransform } from "./mermaid.ts";
 import type { FeedRow } from "./session-feed.ts";
 import { jobColor, markdownTheme, type Paint, theme } from "./theme.ts";
 
@@ -65,7 +66,9 @@ export class TranscriptView implements Component {
 					lines.push(...userLines(row.text, row.images, width));
 					break;
 				case "assistant": {
-					const markdown = this.#markdown.get(row.key) ?? new Markdown("", 0, 0, markdownTheme);
+					const markdown =
+						this.#markdown.get(row.key) ??
+						new Markdown("", 0, 0, markdownTheme, undefined, { transform: mermaidTransform });
 					markdown.setText(row.text);
 					used.set(row.key, markdown);
 					lines.push(...markdown.render(width));

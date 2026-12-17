@@ -18,36 +18,22 @@ import {
 } from "@earendil-works/pi-tui";
 import type { SetupRequest } from "../agents/worktree.ts";
 import type { MakoraApp } from "../app.ts";
-import type { PlanUsage } from "../auth/types.ts";
-import { fetchPlanUsage } from "../auth/usage.ts";
 import type { SessionChoice } from "../cli-args.ts";
 import { ensureForkFiles } from "../fork.ts";
 import { filesSince, openRepo } from "../git/repo.ts";
 import { imageModel } from "../images.ts";
 import { INSTALL, versionLabel } from "../install.ts";
-import { FAKE_MODEL } from "../models.ts";
 import { tildify } from "../paths.ts";
 import { gitBranch } from "../project.ts";
 import { type MakoraSession, type OpenOptions, openEphemeralSession, openSession, type WhenBusy } from "../session.ts";
 import { createSession, hasInput, latestSession, listSessions, readSession, type SessionMeta } from "../sessions.ts";
 import { discoverSkills, hiddenSkillsNote, type Skill } from "../skills.ts";
-import { type AccountLabel, accountLabel } from "./account-label.ts";
+import { AccountStatus } from "./account-label.ts";
 import { type ActionHost, type ActionOutcome, diffTarget, mergeRow, removeRow, stopRow } from "./agent-actions.ts";
 import { type AgentsSnapshot, AgentsView, countWorktrees, loadAgents } from "./agents.ts";
 import { Aside, sendQueued } from "./aside.ts";
 import { type Attachment, Attachments, attachmentLine, composeInput } from "./attachments.ts";
-import {
-	dockLine,
-	dockOf,
-	exitHint,
-	Line,
-	mainHint,
-	rule,
-	statusLine,
-	terminalTitle,
-	topBar,
-	viewingLabel,
-} from "./bars.ts";
+import { dockLine, dockOf, exitHint, Line, rule, statusLine, terminalTitle, topBar, viewingLabel } from "./bars.ts";
 import { type PasteTarget, pasteImagePath, pasteInto } from "./clipboard.ts";
 import { type CommandHost, pickSession, runCommand, slashCommands } from "./commands.ts";
 import { type DashboardRow, dashboardRows } from "./dashboard.ts";
@@ -62,10 +48,12 @@ import {
 	type MakoraKeybinding,
 	pressedBindings,
 } from "./keybindings.ts";
+import { PlanReviewScreen } from "./plan-review-screen.ts";
 import { RoundedEditor } from "./rounded-editor.ts";
 import { SessionFeed } from "./session-feed.ts";
 import { COMPACT_SPLASH_HEIGHT, SPLASH_HEIGHT, Splash, type SplashVariant } from "./splash.ts";
 import { editorTheme, theme } from "./theme.ts";
+import { TodosPanel } from "./todos-panel.ts";
 import { TranscriptView } from "./transcript-view.ts";
 import { INITIAL_UI, reduceUi, type UiAction, type UiState } from "./ui-state.ts";
 
@@ -86,10 +74,10 @@ export async function runTui(app: MakoraApp, options: TuiOptions): Promise<numbe
 
 const TICK_MS = 125;
 /**
- * Rows of the main screen around the transcript: top bar, two rules, dock, status, the editor's three, hints; one more
- * while the draft has attachments.
+ * Rows of the main screen around the transcript: top bar, two rules, dock, status, the editor's three; one more while
+ * the draft has attachments.
  */
-const MAIN_CHROME_ROWS = 9;
+const MAIN_CHROME_ROWS = 8;
 const PLAN_USAGE_MS = 5 * 60_000;
 /** How long a first Ctrl+C on an idle, empty editor waits for the second one that exits. */
 const EXIT_CONFIRM_MS = 1500;
@@ -102,6 +90,7 @@ const APP_KEYS: readonly (readonly [MakoraKeybinding, KeyAction])[] = [
 	["app.interrupt", (tui) => tui.interrupt()],
 	["app.message.followUp", (tui) => tui.followUp()],
 	["app.aside.send", (tui) => tui.sendAside()],
+	["app.todos", (tui) => tui.dispatch({ type: "toggleTodos" })],
 	["app.exit", (tui) => tui.exitIfEmpty()],
 	["app.cancel", (tui) => tui.cancel()],
 	["app.tools.expand", (tui) => tui.dispatch({ type: "toggleExpanded" })],
@@ -123,6 +112,7 @@ class MakoraTui implements CommandHost {
 	readonly #agentsRoot: Component;
 	readonly #agentsView: AgentsView;
 	readonly #diffView: DiffView;
+	readonly #planReview: PlanReviewScreen;
 	readonly #skills: Skill[];
 	readonly #exit = Promise.withResolvers<number>();
 	#ui: UiState = INITIAL_UI;
@@ -149,8 +139,7 @@ class MakoraTui implements CommandHost {
 	#agentsNote: string | undefined;
 	/** The user's answer to each repository's worktree setup command, by repository and command hash. */
 	readonly #setupAnswers = new Map<string, Promise<boolean>>();
-	#account: AccountLabel | undefined;
-	#planUsage: PlanUsage | undefined;
+	readonly #account: AccountStatus;
 	#frame = 0;
 	#exitArmedUntil = 0;
 	#loadingEarlier = false;
@@ -159,6 +148,7 @@ class MakoraTui implements CommandHost {
 
 	constructor(app: MakoraApp, options: TuiOptions) {
 		this.app = app;
+		this.#account = new AccountStatus(app);
 		this.#options = options;
 		this.#branch = gitBranch(options.cwd);
 		this.#skills = discoverSkills({ cwd: options.cwd, makoraHome: app.paths.home, userHome: homedir() });
@@ -209,6 +199,7 @@ class MakoraTui implements CommandHost {
 					() => this.#frame,
 				),
 			),
+			new TodosPanel(() => ({ open: this.#ui.todos, todos: this.#feed?.state.todos ?? [] })),
 			rule(),
 			new Line(() => this.#dock()),
 			new Line((width) => this.#status(width)),
@@ -217,7 +208,6 @@ class MakoraTui implements CommandHost {
 				visible: () => this.#attached().length > 0,
 			},
 			{ component: this.#editor, shrink: 1, minSize: 3 },
-			new Line(() => this.#mainHint()),
 		]);
 		this.#agentsView = new AgentsView(
 			() => ({
@@ -271,6 +261,22 @@ class MakoraTui implements CommandHost {
 			},
 			confirm: (title, action) => this.#confirm(title, action),
 		});
+		this.#planReview = new PlanReviewScreen({
+			dialogs: this.dialogs,
+			shown: () => this.#feed,
+			rows: () => this.#tui.terminal.rows,
+			info: (message) => this.info(message),
+			notice: (message) => this.notice(message),
+			show: () => {
+				this.dispatch({ type: "openPlanReview" });
+				this.#showView();
+			},
+			close: () => this.#closeView(),
+			answered: () => {
+				this.#scroll.scrollToEnd();
+				this.refreshStatus();
+			},
+		});
 	}
 
 	async run(): Promise<number> {
@@ -279,7 +285,10 @@ class MakoraTui implements CommandHost {
 		this.#tui.addInputListener((data) => this.#onKey(data));
 		this.#tui.start();
 		const ticker = setInterval(() => this.#tick(), TICK_MS);
-		const planTimer = setInterval(() => void this.#refreshPlanUsage(), PLAN_USAGE_MS);
+		const planTimer = setInterval(
+			() => void this.#account.refreshUsage(this.#feed?.state.model?.provider),
+			PLAN_USAGE_MS,
+		);
 		let code: number;
 		try {
 			if (this.#options.ephemeral) {
@@ -349,6 +358,7 @@ class MakoraTui implements CommandHost {
 		return {
 			...(model === undefined ? {} : { model }),
 			askSetup: (request) => this.#askSetup(request),
+			reviewsPlans: true,
 			// The model names the session after its first turn, and the bar and the window title show it when it arrives.
 			onTitle: () => {
 				this.#setWindowTitle();
@@ -443,7 +453,7 @@ class MakoraTui implements CommandHost {
 
 	refreshStatus(): void {
 		void this.#feed?.refresh().catch((error: unknown) => this.notice(describeError(error)));
-		void this.#refreshPlanUsage();
+		void this.#account.refreshUsage(this.#feed?.state.model?.provider);
 	}
 
 	exit(): void {
@@ -549,7 +559,21 @@ class MakoraTui implements CommandHost {
 				this.#tui.setLayoutRoot(this.#diffView);
 				this.#tui.setFocus(this.#diffView);
 				break;
+			case "planReview":
+				this.#tui.setLayoutRoot(this.#planReview.root);
+				this.#tui.setFocus(this.#planReview.view);
+				break;
 		}
+	}
+
+	/** Open the review screen on the plan waiting for the user's answer. */
+	openPlanReview(): Promise<void> {
+		return this.#planReview.open();
+	}
+
+	/** Open the review screen on its own for a plan just handed over, unless the user is elsewhere. */
+	#offerReview(): void {
+		this.#planReview.offer(this.#ui.view.kind === "main" && !this.#tui.hasOverlay());
 	}
 
 	command(text: string): boolean {
@@ -622,14 +646,20 @@ class MakoraTui implements CommandHost {
 		await root.start();
 		this.#feeds.set(session.root.id, root);
 		this.#show(root);
-		await this.#refreshPlanUsage();
+		await this.#account.refreshUsage(this.#feed?.state.model?.provider);
 	}
 
 	/** Make `feed` the main screen's: its transcript, top bar, status row, dock, folder, and window title. */
 	#show(feed: SessionFeed): void {
 		this.#unsubscribeFeed?.();
 		this.#feed = feed;
-		this.#unsubscribeFeed = feed.onChange(() => this.#tui.requestRender());
+		this.#unsubscribeFeed = feed.onChange(() => {
+			this.#styleEditor(feed);
+			this.#offerReview();
+			this.#tui.requestRender();
+		});
+		this.#styleEditor(feed);
+		this.#offerReview();
 		const { cwd } = feed.state;
 		this.#branch = gitBranch(cwd);
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), cwd));
@@ -637,6 +667,11 @@ class MakoraTui implements CommandHost {
 		this.#countWorktrees(feed.session);
 		this.#setWindowTitle();
 		this.#tui.requestRender();
+	}
+
+	/** The editor's box in the warning color while `feed`'s plan mode is on, as the top bar's tag. */
+	#styleEditor(feed: SessionFeed): void {
+		this.#editor.borderStyle = feed.state.planMode ? theme.warning : theme.border;
 	}
 
 	/** Put the session's name in the terminal's window title, where the user switches windows by it. */
@@ -675,12 +710,15 @@ class MakoraTui implements CommandHost {
 		this.#frame++;
 		const state = this.#feed?.state;
 		if (state?.animating === true || this.#frame % 8 === 0) {
-			this.#refreshAccount();
+			this.#account.refresh(this.#feed?.state.model?.provider);
 			this.#tui.requestRender();
 		}
 		if (this.#frame % 8 === 0) {
 			if (this.#ui.view.kind === "agents") void this.#loadAgents();
-			else if (this.#feed !== undefined) this.#countWorktrees(this.#feed.session);
+			else if (this.#feed !== undefined) {
+				this.#countWorktrees(this.#feed.session);
+				this.#feed.refreshDocs();
+			}
 		}
 		if (
 			this.#ui.view.kind === "main" &&
@@ -865,44 +903,6 @@ class MakoraTui implements CommandHost {
 		this.#showView();
 	}
 
-	#refreshAccount(): void {
-		const provider = this.#feed?.state.model?.provider;
-		if (provider === undefined) return;
-		void this.app.auth
-			.accounts(provider)
-			.then(async (accounts) => {
-				const label = accountLabel(accounts, provider, this.#planUsage, Date.now());
-				if (label !== undefined) this.#account = label;
-				else if (provider === FAKE_MODEL.provider) this.#account = { text: "fake model", warn: false };
-				else {
-					const check = await this.app.models.checkAuth(provider);
-					this.#account = {
-						text:
-							check === undefined
-								? "not logged in · /login"
-								: `${check.type === "api_key" ? "api key" : "oauth"}${check.source ? ` · ${check.source}` : ""}`,
-						warn: check === undefined,
-					};
-				}
-			})
-			.catch(() => {
-				// Both reads go through auth.json; a corrupt or unreadable file is the failure the user can fix.
-				this.#account = { text: "auth file unreadable", warn: true };
-			});
-	}
-
-	async #refreshPlanUsage(): Promise<void> {
-		const provider = this.#feed?.state.model?.provider;
-		if (provider === undefined || provider === FAKE_MODEL.provider) return;
-		try {
-			this.#planUsage = await fetchPlanUsage(this.app.models, this.app.auth, provider);
-		} catch {
-			// Plan usage is a network read; without it the label just has no usage window.
-			this.#planUsage = undefined;
-		}
-		this.#refreshAccount();
-	}
-
 	#topBar(width: number): string {
 		const feed = this.#feed;
 		return topBar(
@@ -914,7 +914,8 @@ class MakoraTui implements CommandHost {
 				title: feed?.session.meta.title,
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,
-				elapsedMs: feed === undefined ? 0 : Date.now() - feed.session.meta.createdAt,
+				planMode: feed?.state.planMode ?? false,
+				planReady: feed?.state.planReview.kind === "pending",
 				version: versionLabel(INSTALL.build),
 			},
 			width,
@@ -926,6 +927,8 @@ class MakoraTui implements CommandHost {
 	}
 
 	#status(width: number): string {
+		// After a first Ctrl+C the row says what the second one does, the only place the warning fits.
+		if (Date.now() < this.#exitArmedUntil) return exitHint();
 		const state = this.#feed?.state;
 		const model = state?.model;
 		return statusLine(
@@ -937,17 +940,10 @@ class MakoraTui implements CommandHost {
 				contextTokens: state?.contextTokens,
 				contextWindow:
 					model === undefined ? undefined : this.app.models.getModel(model.provider, model.modelId)?.contextWindow,
-				account: this.#account,
+				account: this.#account.label,
 			},
 			width,
 		);
-	}
-
-	#mainHint(): string {
-		if (Date.now() < this.#exitArmedUntil) return exitHint();
-		const feed = this.#feed;
-		const viewing = feed !== undefined && feed.conversation.id !== feed.session.root.id;
-		return mainHint(viewing, feed !== undefined && this.#aside.is(feed.conversation.id));
 	}
 
 	/** One centered splash; the stack's cross axis is vertical, so `center` puts it in the middle of the transcript area. */
@@ -975,7 +971,9 @@ class MakoraTui implements CommandHost {
 		const hints = [
 			"/login",
 			"/ commands",
-			...(["app.agents", "app.diff"] as const).flatMap((id) => {
+			"/keybindings",
+			// The diff key is one /keybindings away; four hints keep the row within the wordmark.
+			...(["app.agents"] as const).flatMap((id) => {
 				const key = keys.getKeys(id)[0];
 				return key === undefined ? [] : [`${keyName(key)} ${MAKORA_KEYBINDINGS[id].description}`];
 			}),

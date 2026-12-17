@@ -14,6 +14,7 @@ import { isUserSteer, UserSteers } from "../src/repl/steers.ts";
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -26,7 +27,7 @@ function workspace(): Workspace {
 	mkdirSync(where.home);
 	mkdirSync(where.repo);
 	const worktrees = { review: join(root, "review-worktrees"), write: join(root, "write-worktrees") };
-	writeFileSync(join(where.home, "settings.json"), JSON.stringify({ worktrees }));
+	writeSettings(where.home, { worktrees });
 	writeFileSync(join(where.repo, "README.md"), "# demo\n");
 	git(where.repo, ["init", "-q", "-b", "main"]);
 	git(where.repo, ["add", "README.md"]);

@@ -11,7 +11,6 @@ import {
 	defineExtension,
 	type EntryDraft,
 	Harness,
-	InboxDoc,
 	MemoryStorage,
 	type ModelRef,
 	type Report,
@@ -24,8 +23,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createCodingTools, createReadTool } from "@earendil-works/pi-durable/tools";
 import { type Agents, createAgents } from "./agents/extension.ts";
-import { admitInput, type InputTarget, identityOf } from "./agents/family.ts";
-import { wakeMessageWaiter } from "./agents/wait.ts";
+import { identityOf } from "./agents/family.ts";
 import type { SetupPolicy, SetupRequest } from "./agents/worktree.ts";
 import { agentRoots, defaultModel, type MakoraApp, worktreeRoots } from "./app.ts";
 import { makoraExtension } from "./extension.ts";
@@ -42,15 +40,16 @@ import { memoryPath, openMemory } from "./memory/store.ts";
 import { createMemoryTool } from "./memory/tool.ts";
 import { renderNotes } from "./notes.ts";
 import { openInBrowser } from "./open.ts";
-import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry } from "./playbook-route.ts";
+import { PLAYBOOK_ENTRY, type PlaybookData, planModeEntry, playbookEntry } from "./playbook-route.ts";
 import { createQuizTool } from "./quiz/publish.ts";
 import { CellHost, cellStore } from "./repl/cells.ts";
 import { tellEnd } from "./repl/ends.ts";
 import { createRepl, type Repl } from "./repl/extension.ts";
 import { JOB_RESULT_ENTRY, JobRunner, type JobStore, JobsDoc, jobResultBody } from "./repl/jobs.ts";
 import { PlanModeDoc, planDir } from "./repl/plan-mode.ts";
+import { answerMessage, createPlanReadyTool, type PlanAnswer } from "./repl/plan-review.ts";
 import type { SnapshotPolicy } from "./repl/python-tool.ts";
-import { isUserSteer, UserSteers } from "./repl/steers.ts";
+import { admitUserInput, UserSteers } from "./repl/steers.ts";
 import { applyCleanup, planCleanup, sessionWorktrees } from "./session-delete.ts";
 import {
 	lockSession,
@@ -62,6 +61,7 @@ import {
 	updateSession,
 } from "./sessions.ts";
 import { nameSession, titleOf } from "./title.ts";
+import { todosTool } from "./todos.ts";
 import type { JobResultData } from "./transcript-rows.ts";
 
 /** How a busy root conversation takes user input: into the running turn, or queued behind it. */
@@ -109,6 +109,11 @@ export interface MakoraSession {
 		context: Context,
 		whenBusy?: WhenBusy,
 	): Promise<Submission | undefined>;
+	/**
+	 * Send the user's `answer` to the plan review pending on `conversation`: its message, queued after a running turn,
+	 * and the review, plan mode and todo list changes it makes, in the commit that admits the message.
+	 */
+	answerPlan(conversation: Conversation, answer: PlanAnswer, context: Context): Promise<Submission | undefined>;
 	/** Switch `conversation`'s model; the root's is recorded in the meta. */
 	setModel(conversation: Conversation, model: ModelRef, context: Context): Promise<void>;
 	/**
@@ -146,6 +151,11 @@ export interface OpenOptions {
 	readonly openBrowser?: (path: string) => Promise<boolean>;
 	/** Called when the session's name changes, as when the model names it after the first turn. */
 	readonly onTitle?: () => void;
+	/**
+	 * A user can review a plan the model hands over with `plan_ready` (the TUI). Without it (print mode), `plan_ready`
+	 * records nothing and says so.
+	 */
+	readonly reviewsPlans?: boolean;
 }
 
 /** Where a session's state lives. */
@@ -227,6 +237,7 @@ async function open(
 			pointers: sessionPointers(app.paths.home, () => app.settings.memory.recall),
 			cells,
 			detachAfterSeconds: () => app.settings.detachAfterSeconds,
+			lokiEnabled: () => app.settings.loki.enabled,
 			models: app.models,
 		});
 		const registry = createRegistry();
@@ -276,6 +287,12 @@ async function open(
 			session: () => (store.kind === "persistent" ? { sessionsDir: store.sessionsDir, meta: current } : undefined),
 		});
 		registry.install(defineExtension({ name: "makora-memory", tools: [memory] }));
+		registry.install(defineExtension({ name: "makora-todos", tools: [todosTool] }));
+		const planReady = createPlanReadyTool({
+			dir: planDir(app.paths.home, meta.id),
+			reviewer: options.reviewsPlans === true,
+		});
+		registry.install(defineExtension({ name: "makora-plan-review", tools: [planReady] }));
 		const storage: Storage =
 			store.kind === "persistent"
 				? await openNodeSqliteStorage(sessionDatabase(store.sessionsDir, meta.id))
@@ -385,14 +402,31 @@ async function open(
 	};
 
 	/**
+	 * The playbook that opens the run of `text`: in plan mode the plan skill, whose plan is the only write allowed. An
+	 * approved plan's message routes by its words: the commit admitting it turns plan mode off.
+	 */
+	const openingPlaybook = async (
+		conversation: Conversation,
+		text: string,
+		answer: PlanAnswer | undefined,
+		context: Context,
+	): Promise<EntryDraft | undefined> => {
+		const shown = await shownPlaybooks(conversation, context);
+		return answer?.kind !== "approve" && (await harness.snapshot(PlanModeDoc, conversation.id, context))?.on === true
+			? planModeEntry(INSTALL.skills, shown, Date.now())
+			: playbookEntry(text, INSTALL.skills, shown, Date.now());
+	};
+
+	/**
 	 * Submit user input to `conversation`, with the first input naming the session; the body of `submit`, which
-	 * `sendQueued` also uses.
+	 * `sendQueued` and `answerPlan` also use. `answer` is recorded in the commit that admits the input.
 	 */
 	const submitInput = async (
 		conversation: Conversation,
 		input: UserInput,
 		submitContext: Context,
 		whenBusy: WhenBusy = "followUp",
+		answer?: PlanAnswer,
 	): Promise<Submission | undefined> => {
 		const self = await identityOf(harness, conversation.id, submitContext);
 		const text =
@@ -407,7 +441,7 @@ async function open(
 					})
 				: undefined;
 			const playbook = app.settings.skills.playbooks
-				? playbookEntry(text, INSTALL.skills, await shownPlaybooks(conversation, submitContext), Date.now())
+				? await openingPlaybook(conversation, text, answer, submitContext)
 				: undefined;
 			// A commit admits one submission. Guidance goes first, so a crash between two can strand guidance, never a message.
 			if (playbook !== undefined) await conversation.submit({ type: "write", entry: playbook }, submitContext);
@@ -420,6 +454,7 @@ async function open(
 			input,
 			whenBusy,
 			submitContext,
+			answer,
 		);
 		const line = current.lastInputAt === undefined ? titleOf(text) : undefined;
 		if (line !== undefined && current.title === undefined)
@@ -447,6 +482,8 @@ async function open(
 			return () => listeners.delete(listener);
 		},
 		submit: submitInput,
+		answerPlan: (conversation, answer, answerContext) =>
+			submitInput(conversation, answerMessage(answer), answerContext, "followUp", answer),
 		async openAside(openContext) {
 			// Read only: the aside is where a note is worked out, so it may look at files and change nothing.
 			const read = createReadTool({ images: app.images });
@@ -525,39 +562,6 @@ async function open(
 			if (unwritten && sessionsDir !== undefined) removeSession(sessionsDir, current.id);
 		},
 	};
-}
-
-/**
- * Admit the user's `input` into `target` and return its submission; undefined for a finished subagent it wakes. A
- * subagent's input is admitted through its anchor, so the run it starts is watched and recorded. An input queued as a
- * steer ends the conversation's waits: its cells' host waits through `steers`, and its parked `wait_agents`.
- */
-async function admitUserInput(
-	harness: Harness,
-	steers: UserSteers,
-	target: InputTarget,
-	input: UserInput,
-	whenBusy: WhenBusy,
-	context: Context,
-): Promise<Submission | undefined> {
-	const conversationId = target.handle.id;
-	const admitted = await harness.commit(async (tx) => {
-		const request = { content: input, requestId: `user-input:${uuidv7()}`, from: "user" } as const;
-		const id = await admitInput(tx, target, request, whenBusy);
-		const items = id === undefined ? [] : (await tx.doc(InboxDoc, conversationId)).items;
-		return { id, steer: items.some((item) => item.id === id && isUserSteer(item)) };
-	}, context);
-	if (admitted.steer) {
-		steers.arrived(conversationId);
-		// The wake cannot share the admission's commit: an admission and a signal each read the tables before they write,
-		// and a commit reads none after its first write. A wait that parks after the admission sees the input in the
-		// inbox; a crash before the wake leaves a parked wait to its children.
-		await harness.commit((tx) => wakeMessageWaiter(tx, conversationId, target.self, { kind: "steer" }), context);
-	}
-	if (admitted.id === undefined) return undefined;
-	const submission = await harness.submission(admitted.id, context);
-	if (submission === undefined) throw new Error("The input was not admitted");
-	return submission;
 }
 
 /**

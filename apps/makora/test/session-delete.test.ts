@@ -13,6 +13,7 @@ import { type MakoraApp, openApp } from "../src/app.ts";
 import { createFork, forkPoints } from "../src/fork.ts";
 import { type MakoraSession, openEphemeralSession, openSession } from "../src/session.ts";
 import { createSession, sessionDir } from "../src/sessions.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 const APP = resolve(import.meta.dirname, "..");
@@ -31,10 +32,7 @@ function workspace(): Workspace {
 	};
 	mkdirSync(where.home);
 	mkdirSync(where.repo);
-	writeFileSync(
-		join(where.home, "settings.json"),
-		JSON.stringify({ worktrees: { review: where.review, write: where.write } }),
-	);
+	writeSettings(where.home, { worktrees: { review: where.review, write: where.write } });
 	writeFileSync(join(where.repo, "README.md"), "# demo\n");
 	git(where.repo, ["init", "-q", "-b", "main"]);
 	git(where.repo, ["add", "README.md"]);

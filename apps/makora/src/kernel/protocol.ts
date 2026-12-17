@@ -106,8 +106,9 @@ export interface ReadyMessage {
  * A call from Python into makora while cell `cellId` runs: `tool` runs a Durable tool (`read`, `write`, `edit`,
  * `bash`) as a nested call; `llm` runs one model call; `ctx` reads conversation context; `agents` runs one of the
  * subagent tools as a nested call; `quiz` hands a session-quiz bank to the `quiz_publish` tool as a nested call; `memory`
- * runs the `memory` tool (search, one claim, or a save) as a nested call; `show`
- * attaches an image, as base64, to the cell's result.
+ * runs the `memory` tool (search, one claim, or a save) as a nested call; `todos` runs the `todos` tool (read or change
+ * the conversation's todo list) as a nested call; `planReady` runs the `plan_ready` tool (hand a plan to the user for
+ * review) as a nested call; `show` attaches an image, as base64, to the cell's result.
  */
 export type HostRequest = {
 	readonly type: "host_request";
@@ -132,6 +133,8 @@ export type HostRequest = {
 	  }
 	| { readonly method: "quiz"; readonly params: { readonly bank: unknown } }
 	| { readonly method: "memory"; readonly params: Readonly<Record<string, unknown>> }
+	| { readonly method: "todos"; readonly params: Readonly<Record<string, unknown>> }
+	| { readonly method: "planReady"; readonly params: Readonly<Record<string, unknown>> }
 	| { readonly method: "show"; readonly params: { readonly data: string } }
 	| { readonly method: "job"; readonly params: JobRequest }
 );

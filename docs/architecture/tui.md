@@ -11,6 +11,7 @@
 | `ui-state.ts` | The TUI's own state as a reducer: which view (main, agents, diff, and the screen the diff view returns to), the selected agent, expanded tool cells |
 | `transcript-view.ts` | Draws feed rows: messages, markdown, thinking, tool summaries or expanded cells (a python cell's code, output tail and nested calls), subagent results and messages (`↩`), notices |
 | `bars.ts` | One-row bars: top bar with the `viewing …` label, activity row with the kernel label (`kernelLabel`), status row, hints, rules; `fitStart` for paths |
+| `keybindings-panel.ts` | The `/keybindings` overlay: every binding by screen, read from `getKeybindings()` so remaps show |
 | `splash.ts` | The empty-transcript splash: full (wheel + wordmark) and compact (small wheel) variants |
 | `agents.ts` | The agents dashboard's view, and `loadAgents`: every conversation's `AgentFacts` from Durable (fork record, subagent record, `pi.live`, `pi.usage`, newest entries) and the message log; `countWorktrees` for the activity row. The list is drawn through `list-window.ts` |
 | `list-window.ts` | Which list lines fit the rows the list has: scrolled by the least that keeps the selected row in view, the top section's title kept, `↑ N more` / `↓ N more` for rows cut off |
@@ -43,7 +44,7 @@ flowchart TB
     X -->|empty, 15+ rows| SF[full splash]
     X -->|empty, 11-14 rows| SC[compact splash]
     SV --> R2[rule]
-    R2 --> D[activity row] --> S[status row] --> A[attachment line, while the draft has images] --> E[editor] --> HINT[hint row]
+    R2 --> D[activity row] --> S[status row] --> A[attachment line, while the draft has images] --> E[editor]
   end
   subgraph agents[agents root: VStack]
     AT[title] --> AV[AgentsView: list and inspector] --> AH[hint row]
@@ -54,7 +55,7 @@ flowchart TB
 ```
 
 The transcript area holds three stack entries whose `visible` callbacks pick exactly one, from the feed's row count and
-the viewport height minus the 9 rows of chrome. Each splash sits in an `HStack` with `align: "center"`, which centers
+the viewport height minus the 8 rows of chrome. Each splash sits in an `HStack` with `align: "center"`, which centers
 it vertically (the cross axis of a horizontal stack). The full splash falls back to the wheel alone when the width is
 below wheel + gap + wordmark.
 

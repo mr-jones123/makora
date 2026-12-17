@@ -5,6 +5,7 @@ import type { EntryId, TaskId } from "@earendil-works/pi-durable";
 import type { GitWrites } from "../git/writes.ts";
 import type { KernelManager } from "../kernel/manager.ts";
 import type { JobRunner } from "../repl/jobs.ts";
+import type { TodoProgress } from "../todos.ts";
 import type { AgentsState } from "./docs.ts";
 import { AGENT_MESSAGE_ENTRY, type AgentMessageData, checksFailedText } from "./prompts.ts";
 import type { AgentRecord, AgentState, CheckReport, StopReason } from "./types.ts";
@@ -63,6 +64,12 @@ export function withAttempts(state: AgentState, attempt: number): AgentState {
 	if (state.kind === "stopped") return { ...state, attempts: attempt };
 	if (state.kind !== "done" || state.result.check === undefined) return state;
 	return { ...state, result: { ...state.result, check: { ...state.result.check, attempts: attempt } } };
+}
+
+/** The state a run settles with, a done one carrying the child's todo list as it ended. */
+export function withTodos(state: AgentState, todos: TodoProgress | undefined): AgentState {
+	if (todos === undefined || state.kind !== "done") return state;
+	return { ...state, result: { ...state.result, todos } };
 }
 
 /**

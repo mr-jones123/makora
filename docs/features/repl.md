@@ -30,6 +30,8 @@ Every cell starts with these names defined. The async ones need `await`; top-lev
 | `await ctx.transcript(limit=20)` | The newest `limit` transcript messages, oldest first, as dicts with `id`, `kind`, `role` and `text`. Tool results add `toolName` and `isError`, and assistant messages add `toolCalls` |
 | `await spawn(...)`, `collect`, `send`, `merge`, `stop`, `remove`, `agents.list()`, `agents.get(name)`, `agents.recent(name)` | Subagents: see [subagents.md](subagents.md#start-one-from-a-cell) |
 | `await memory.search(query, limit=8, episodes=False)`, `await memory.get(id)` | What earlier sessions of this project concluded: claims with their evidence. See [memory.md](memory.md) |
+| `await todos.set(items)`, `todos.add`, `todos.start`, `todos.done`, `todos.block`, `todos.list()` | The conversation's todo list: each item has a `done_when`, and closes only with evidence. See [todos.md](todos.md) |
+| `await plan_ready(path)` | Plan mode: hand the finished plan at `path` (under the session's plans folder) to the user for review, then end the turn. See [plan.md](plan.md#review) |
 | `await quiz.publish(bank)` | The `session-quiz` skill's hand-off: checks the question bank, saves the quiz page and opens it; returns `{path, range, commits, opened}`. See [quiz.md](quiz.md) |
 
 A failed call raises `HostError`. A `bash` command that exits with a non-zero code does not raise: check
@@ -138,7 +140,7 @@ queues it until the turn ends.
 A cell still running after 10 seconds (`detachAfterSeconds` in `settings.json`, or `detach_after` on the call)
 detaches: the `python` call returns with the output so far, the cell runs on, and its end arrives as a
 `<cell_done id="cell-N">` message with its output. The jobs panel lists it while it runs. A detached cell keeps its
-`read`, `write`, `edit`, `bash()` and `llm()`; `spawn`, `send`, `collect`, `memory`, `quiz` and `show` say to run them
+`read`, `write`, `edit`, `bash()` and `llm()`; `spawn`, `send`, `collect`, `memory`, `todos`, `plan_ready`, `quiz` and `show` say to run them
 in a new cell.
 
 While a cell is detached, the next cells run in a side kernel, restored from the variables before the detached cell.
@@ -149,8 +151,9 @@ once as lost when the session reopens.
 
 ## Loki checks
 
-In a repository with a [Loki](https://github.com/alfredosdpiii/loki) policy (`.loki/loki.json`) and a `loki` binary
-(`LOKI_BIN`, else `loki` on `PATH`), makora runs Loki on the model's writes, as Ultron does:
+In any git repository, when a `loki` binary is found (`LOKI_BIN`, else `loki` on `PATH`), makora runs
+[Loki](https://github.com/alfredosdpiii/loki) on the model's writes, as Ultron does. A policy (`.loki/loki.json`) only
+tunes the rules; without one Loki applies its built-in rules, and writes no files:
 
 | When | Check | When Loki objects |
 | --- | --- | --- |
@@ -159,9 +162,12 @@ In a repository with a [Loki](https://github.com/alfredosdpiii/loki) policy (`.l
 | After the cell | `loki hook` on files the cell changed by other means (a script, a build) | Loki's notes at the end of the cell's result |
 
 A note that does not block (an advisory) is added to the cell's result. A check that takes too long lets the write
-through with "Loki did not check this write". With a policy but no `loki` binary, the first cell of the session says
-so once and writes go unchecked; in a repository without a policy, Loki is never run. makora never creates or edits
-`.loki/`. Install Loki with `cargo install loki-guardrails`.
+through with "Loki did not check this write". Without a `loki` binary, the first cell of the session says "Loki not
+found; writes are not checked" once, with the install command, and writes go unchecked. Outside a git repository Loki
+is never run. `"loki": { "enabled": false }` in `~/.makora/settings.json` turns it off everywhere, read at every cell;
+to tune or quiet it in one repository, write a `.loki/loki.json` there. makora never creates or edits `.loki/`, and
+in a repository without a policy Loki leaves no files (with a policy, Loki keeps its caches under `.loki/`).
+Install Loki with `cargo install loki-guardrails`.
 
 ## Secret masking
 

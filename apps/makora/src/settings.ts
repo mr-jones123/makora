@@ -1,6 +1,6 @@
 // User settings in `<home>/settings.json`: the default model, thinking level, REPL snapshots, subagent worktrees and
 // limits, the worktree setup commands the user approved, the pstack model roles, and memory's vault, embeddings, dream
-// budget, dreamer and automatic dreams. Read through getters at each use, so an edit by `/model`, `/thinking`, `/pstack`, `/wiki-setup`, or another
+// budget, dreamer and automatic dreams, and whether Loki checks writes. Read through getters at each use, so an edit by `/model`, `/thinking`, `/pstack`, `/wiki-setup`, or another
 // process applies without a restart.
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
@@ -43,6 +43,10 @@ export interface MakoraSettings {
 		readonly proactive?: boolean;
 		/** Open a message that asks for engineering work with the poteto-mode playbook that fits it; default true. */
 		readonly playbooks?: boolean;
+	};
+	readonly loki?: {
+		/** Run Loki on the model's writes in every git repository, with a policy's rules or Loki's built-in ones; default true. */
+		readonly enabled?: boolean;
 	};
 }
 
@@ -97,6 +101,8 @@ export interface SettingsFile {
 	readonly maxRunningAgents: number;
 	/** The skill choices in effect, defaults filled in. */
 	readonly skills: { readonly proactive: boolean; readonly playbooks: boolean };
+	/** The Loki choices in effect, defaults filled in. */
+	readonly loki: { readonly enabled: boolean };
 	readonly setupTimeoutMinutes: number;
 	/** The pstack choices in effect, defaults filled in. */
 	readonly pstack: PstackConfig;
@@ -182,6 +188,9 @@ export function openSettings(file: string): SettingsFile {
 			const skills = current().skills ?? {};
 			return { proactive: skills.proactive ?? true, playbooks: skills.playbooks ?? true };
 		},
+		get loki() {
+			return { enabled: current().loki?.enabled ?? true };
+		},
 		get maxRunningAgents() {
 			return current().agents?.maxRunning ?? DEFAULT_MAX_RUNNING;
 		},
@@ -260,6 +269,7 @@ function parseSettings(raw: unknown): ParsedSettings {
 		memory,
 		notes,
 		skills,
+		loki,
 	} = raw as Record<string, unknown>;
 	const settings: {
 		-readonly [Key in keyof MakoraSettings]: MakoraSettings[Key];
@@ -290,6 +300,10 @@ function parseSettings(raw: unknown): ParsedSettings {
 			...(typeof proactive === "boolean" ? { proactive } : {}),
 			...(typeof playbooks === "boolean" ? { playbooks } : {}),
 		};
+	}
+	if (typeof loki === "object" && loki !== null) {
+		const { enabled } = loki as Record<string, unknown>;
+		settings.loki = typeof enabled === "boolean" ? { enabled } : {};
 	}
 	if (pstack === undefined) return { value: settings, warnings: [] };
 	const parsedPstack = parsePstack(pstack);

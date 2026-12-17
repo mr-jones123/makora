@@ -48,6 +48,7 @@
 | `memory.escalate` | `true` | Send a pair the dreamer may have got wrong (P(updates) + P(contradicts) of 0.02 or more) to the pstack judge tier, within the dream's budget |
 | `skills.proactive` | `true` | List makora's own user-invoked skills in the prompt for the model to use on its own ([skills.md](../features/skills.md)) |
 | `skills.playbooks` | `true` | Open a message that asks for engineering work with the poteto-mode playbook that fits it ([skills.md](../features/skills.md)) |
+| `loki.enabled` | `true` | Run Loki on the model's writes in every git repository, with a `.loki/loki.json`'s rules or Loki's built-in ones; `false` turns it off everywhere. Read at every cell ([features/repl.md](../features/repl.md#loki-checks)) |
 | `notes.vault` | `memory.vault` | The Obsidian vault project notes go into ([skills.md](../features/skills.md#project-notes)); with neither set, no notes are written |
 | `notes.folder` | `"engineering notes"` | The folder of the vault that holds one folder per project: one name, not a path; the folder `memory.folder` names is refused |
 | `notes.auto` | `true` | Write the docs and the note at the end of work that changed behaviour, fixed a bug or measured something, without being asked; `false` leaves it to when you ask |

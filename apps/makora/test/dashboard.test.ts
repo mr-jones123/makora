@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { stripVTControlCharacters as plain } from "node:util";
 import type { ConversationId, EntryId } from "@earendil-works/pi-durable";
 import type { AgentBudget, AgentMessage, AgentRecord, AgentState } from "../src/agents/types.ts";
+import type { TodoProgress } from "../src/todos.ts";
 import type { ToolCell } from "../src/tool-cell.ts";
 import {
 	type AgentFacts,
@@ -46,6 +47,7 @@ type AgentOptions = {
 	readonly mode?: "write" | "review";
 	readonly state?: AgentState;
 	readonly budget?: AgentBudget;
+	readonly todos?: TodoProgress;
 	readonly facts?: Partial<AgentFacts>;
 };
 
@@ -69,6 +71,7 @@ function agent(conversation: number, name: string, options: AgentOptions = {}): 
 			...(mode === "write" ? { branch: `makora/${name}-abcdef-${conversation}` } : {}),
 		},
 		budget: options.budget ?? {},
+		...(options.todos === undefined ? {} : { todos: options.todos }),
 		createdAt: NOW - 60_000,
 		state: options.state ?? { kind: "running" },
 	};
@@ -205,6 +208,24 @@ describe("dashboard rows", () => {
 		// Started a minute before NOW and still running.
 		assert.deepEqual(budgets["by-time"], { limit: "minutes", fraction: 0.25 });
 		assert.equal(budgets.unlimited, undefined);
+	});
+
+	it("count a child's todos done of all, and none for the root or a child without a list", () => {
+		const todos = { done: 1, total: 2, unfinished: ["t2 open: test it"] };
+		const rows = dashboardRows([main(), agent(2, "listed", { todos }), agent(3, "bare")], NOW);
+		const byName = Object.fromEntries(rows.map((row) => [row.facts.name, row]));
+		assert.deepEqual(byName.listed?.todos, todos);
+		assert.equal(byName.bare?.todos, undefined);
+		assert.equal(byName.main?.todos, undefined);
+		const extras: InspectorExtras = {
+			kernel: { state: "running", variables: 0, snapshotCell: 0 },
+			messages: [],
+			changes: undefined,
+			now: NOW,
+			frame: 0,
+			tildify: (path) => path,
+		};
+		assert.ok(inspectorLines(byName.listed!, extras, 120).map(plain).includes("todos  1/2 done; t2 open: test it"));
 	});
 
 	it("fill a 5-cell bar: none for no use, one for any use, all at or past the limit", () => {

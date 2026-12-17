@@ -14,6 +14,7 @@ import { parseCli } from "../src/cli-args.ts";
 import { openSession } from "../src/session.ts";
 import { createSession, sessionDatabase } from "../src/sessions.ts";
 import { formatReport, type SessionReport, sessionReport } from "../src/usage-report.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
 
@@ -29,6 +30,7 @@ function workspace(): Where {
 	// A subagent's worktree starts at HEAD, so the repository needs a commit.
 	execFileSync("git", ["add", "README.md"], { cwd: repo });
 	execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], { cwd: repo });
+	writeSettings(home);
 	return { home, repo };
 }
 

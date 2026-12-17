@@ -1,7 +1,19 @@
-// The user's steers into a running conversation, for the host waits of its cells: a wait on a job or on children ends
-// when one arrives, so the message reaches the model at the next tool boundary instead of after the wait.
+// The user's input into a conversation and its steers, for the host waits of its cells: a wait on a job or on children
+// ends when a steer arrives, so the message reaches the model at the next tool boundary instead of after the wait.
 import type { Context } from "@earendil-works/chord/context";
-import { type ConversationId, type DocumentReader, InboxDoc, type InboxItem } from "@earendil-works/pi-durable";
+import { uuidv7 } from "@earendil-works/pi-ai";
+import {
+	type ConversationId,
+	type DocumentReader,
+	type Harness,
+	InboxDoc,
+	type InboxItem,
+	type Submission,
+	type UserInput,
+} from "@earendil-works/pi-durable";
+import { admitInput, type InputTarget } from "../agents/family.ts";
+import { wakeMessageWaiter } from "../agents/wait.ts";
+import { type PlanAnswer, recordAnswer } from "./plan-review.ts";
 
 /** One wait's watch of a conversation: `signal` aborts when a user steer arrives; `stop` ends the watch. */
 export type SteerWatch = { readonly signal: AbortSignal; stop(): void };
@@ -61,4 +73,40 @@ export async function watchSteers(
 	if (inbox?.items.some(isUserSteer) !== true) return watch;
 	watch.stop();
 	return { signal: AbortSignal.abort(), stop: () => {} };
+}
+
+/**
+ * Admit the user's `input` into `target` and return its submission; undefined for a finished subagent it wakes. A
+ * subagent's input is admitted through its anchor, so the run it starts is watched and recorded. An input queued as a
+ * steer ends the conversation's waits: its cells' host waits through `steers`, and its parked `wait_agents`. A plan
+ * review `answer` is recorded in the admission's commit.
+ */
+export async function admitUserInput(
+	harness: Harness,
+	steers: UserSteers,
+	target: InputTarget,
+	input: UserInput,
+	whenBusy: "steer" | "followUp",
+	context: Context,
+	answer?: PlanAnswer,
+): Promise<Submission | undefined> {
+	const conversationId = target.handle.id;
+	const admitted = await harness.commit(async (tx) => {
+		if (answer !== undefined) await recordAnswer(tx, conversationId, answer);
+		const request = { content: input, requestId: `user-input:${uuidv7()}`, from: "user" } as const;
+		const id = await admitInput(tx, target, request, whenBusy);
+		const items = id === undefined ? [] : (await tx.doc(InboxDoc, conversationId)).items;
+		return { id, steer: items.some((item) => item.id === id && isUserSteer(item)) };
+	}, context);
+	if (admitted.steer) {
+		steers.arrived(conversationId);
+		// The wake cannot share the admission's commit: an admission and a signal each read the tables before they write,
+		// and a commit reads none after its first write. A wait that parks after the admission sees the input in the
+		// inbox; a crash before the wake leaves a parked wait to its children.
+		await harness.commit((tx) => wakeMessageWaiter(tx, conversationId, target.self, { kind: "steer" }), context);
+	}
+	if (admitted.id === undefined) return undefined;
+	const submission = await harness.submission(admitted.id, context);
+	if (submission === undefined) throw new Error("The input was not admitted");
+	return submission;
 }

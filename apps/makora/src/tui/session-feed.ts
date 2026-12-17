@@ -26,7 +26,9 @@ import type { KernelStatus } from "../kernel/manager.ts";
 import type { CellRecord } from "../repl/cells.ts";
 import type { JobRecord } from "../repl/jobs.ts";
 import { PlanModeDoc } from "../repl/plan-mode.ts";
+import { type PlanReview, PlanReviewDoc } from "../repl/plan-review.ts";
 import type { MakoraSession } from "../session.ts";
+import { type Todo, TodosDoc } from "../todos.ts";
 import { resultRow, type TranscriptRow, transcriptRows } from "../transcript-rows.ts";
 import { totalCost } from "../usage.ts";
 
@@ -88,7 +90,21 @@ export interface FeedState {
 	readonly cells: readonly CellRecord[];
 	/** Something on screen moves: a run, a running tool call or a running job. */
 	readonly animating: boolean;
+	/** The conversation's plan mode is on: its cells may write only the plan. */
+	readonly planMode: boolean;
+	/** The conversation's todo list, oldest item first. */
+	readonly todos: readonly Todo[];
+	/** The review of the plan the conversation's model handed over last; `pending` while the user has not answered. */
+	readonly planReview: PlanReview;
 }
+
+/** The documents a cell commits from inside its tool call, which the feed polls: the todo list and the plan review. */
+interface PolledDocs {
+	readonly todos: readonly Todo[];
+	readonly planReview: PlanReview;
+}
+
+const NO_REVIEW: PlanReview = { kind: "none" };
 
 const EMPTY_GRAPH: TaskGraph = { tasks: {} };
 
@@ -106,6 +122,8 @@ export class SessionFeed {
 	#graph: TaskGraph = EMPTY_GRAPH;
 	#usage: UsageState | undefined;
 	#agent: { model?: ModelRef; thinkingLevel?: ModelThinkingLevel; cwd?: string } = {};
+	#planMode = false;
+	#polled: PolledDocs = { todos: [], planReview: NO_REVIEW };
 	#watch: ConversationWatch | undefined;
 	#graphWatch: TaskGraphWatch | undefined;
 	#derivedPending = false;
@@ -149,6 +167,38 @@ export class SessionFeed {
 	/** Whether the conversation's plan mode is on, as its document holds it now. */
 	async planMode(): Promise<boolean> {
 		return (await this.session.harness.snapshot(PlanModeDoc, this.conversation.id, BACKGROUND_CONTEXT))?.on === true;
+	}
+
+	/**
+	 * Read the todo list and the plan review again, telling listeners only when they changed. Polled: a cell's `todos`
+	 * and `plan_ready` calls commit their documents from inside a running tool call, which the conversation's watch need
+	 * not show until the cell ends.
+	 */
+	refreshDocs(): void {
+		void this.#readPolled().then(
+			(polled) => {
+				if (JSON.stringify(polled) === JSON.stringify(this.#polled)) return;
+				this.#polled = polled;
+				this.#changed();
+			},
+			// After `stop()` the session is closing and its reads fail by design; before it, the user should know.
+			(error: unknown) => {
+				if (!this.#stopped)
+					this.addLocal(
+						"notice",
+						`Could not read the todo list: ${error instanceof Error ? error.message : String(error)}`,
+					);
+			},
+		);
+	}
+
+	async #readPolled(): Promise<PolledDocs> {
+		const { harness } = this.session;
+		const [todos, review] = await Promise.all([
+			harness.snapshot(TodosDoc, this.conversation.id, BACKGROUND_CONTEXT),
+			harness.snapshot(PlanReviewDoc, this.conversation.id, BACKGROUND_CONTEXT),
+		]);
+		return { todos: todos?.items ?? [], planReview: review?.review ?? NO_REVIEW };
 	}
 
 	/** Start watching; resolves once the first values are in. */
@@ -262,8 +312,17 @@ export class SessionFeed {
 
 	async #loadDerived(): Promise<void> {
 		const context = BACKGROUND_CONTEXT;
-		const [usage, agent] = await Promise.all([this.session.harness.usage(context), this.conversation.agent(context)]);
+		// Plan mode is read with the other derived values rather than watched: its document may not exist yet, and a watch
+		// attaches only to one that does. `/plan` refreshes the feed after it writes the document.
+		const [usage, agent, planMode, polled] = await Promise.all([
+			this.session.harness.usage(context),
+			this.conversation.agent(context),
+			this.planMode(),
+			this.#readPolled(),
+		]);
 		this.#usage = usage;
+		this.#planMode = planMode;
+		this.#polled = polled;
 		this.#agent = {
 			...(agent.model === undefined ? {} : { model: agent.model }),
 			thinkingLevel: agent.thinkingLevel,
@@ -322,6 +381,9 @@ export class SessionFeed {
 			jobs,
 			cells,
 			animating: busy || jobs.length > 0 || cells.length > 0 || runningTool,
+			planMode: this.#planMode,
+			todos: this.#polled.todos,
+			planReview: this.#polled.planReview,
 		};
 	}
 

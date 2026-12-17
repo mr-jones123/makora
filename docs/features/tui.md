@@ -9,13 +9,19 @@ Top to bottom:
 
 | Row | Shows |
 | --- | --- |
-| Top bar | `makora` and its version (`0.9.0`, or `0.9.0+dev` from the sources) · on a fork or subagent, `viewing <name> · <mode> · <branch> · esc back to main` · session title (the first prompt) · the active conversation's directory; right: session cost and time since the session started |
+| Top bar | `makora` and its version (`0.9.0`, or `0.9.0+dev` from the sources) · `plan mode` in the warning color while the active conversation's plan mode is on ([plan.md](plan.md)) · on a fork or subagent, `viewing <name> · <mode> · <branch> · esc back to main` · session title (the first prompt) · the active conversation's directory; right: session cost |
 | Transcript | Your messages (`›`, an attached image as a muted `[image #1 · png · 1280×800]`), the model's answers as markdown, thinking as one muted line (`∴ thinking · …`), tool calls, subagent results and messages (`↩`), notices |
-| Activity row | `◆ N running` (green when above 0) · `◌ N waiting` · `N worktrees` (the session's fork and subagent worktrees, removed ones not counted) · the active conversation's Python kernel, once a cell started one (`py running 3 vars @ cell 7 45 MB`, `py dead (exit 1)` as a warning; see [repl.md](repl.md#cells-in-the-tui)) · compaction state |
-| Status row | the active conversation's model · thinking level · directory (git branch, or a short commit in a fork's worktree) · a 20-cell context gauge with `NN% of <window>`; right: the plan usage, or a login warning. A narrow row shortens the folder, then drops it, and keeps the gauge |
+| Activity row | `◆ N running` (green when above 0) · `◌ N waiting` · `N worktrees` (the session's fork and subagent worktrees, removed ones not counted) · the active conversation's Python kernel, once a cell started one (`py running 3 vars @ cell 7 45 MB`, `py dead (exit 1)` as a warning; see [repl.md](repl.md#cells-in-the-tui)) · compaction state · `todos 2/5 · t3 <text>` while the conversation has a todo list ([todos.md](todos.md)) |
+| Status row | the active conversation's model · thinking level · directory (git branch, or a short commit in a fork's worktree) · a 20-cell context gauge with `NN% of <window>`; right: the plan usage, or a login warning. A narrow row shortens the folder, then drops it, and keeps the gauge. After a first Ctrl+C on an empty editor it shows `press ctrl+c again to exit` instead |
 | Attachments | Only while the draft has images: `image #1 · png · 1280×800 · 210 KB` for each ([Images](#images)) |
-| Editor | A rounded box; `/` opens command autocomplete |
-| Hint row | The main keys, read from the key bindings so remaps show (`esc back to main` instead of `esc interrupt` on a fork or subagent); shows `press ctrl+c again to exit` after a first Ctrl+C |
+| Editor | A rounded box, in the warning color while plan mode is on; `/` opens command autocomplete |
+
+### Mermaid diagrams
+
+A ```` ```mermaid ```` block in the model's answer draws as box art in the theme's colors (borders, labels, edges),
+the same renderer as the plan pane. The block shows as source while it streams and is drawn once its closing fence
+arrives, so it never reflows token by token. A diagram that cannot be drawn, or is wider than the screen, stays as
+source; one drawn with warnings stays as source with the first warning below it.
 
 ### Tool calls
 
@@ -139,6 +145,7 @@ sends queued prompts into the running turn now.
 | Ctrl+A | Agents dashboard | `app.agents` |
 | Ctrl+L | Model picker | `app.model.select` |
 | Ctrl+G | Diff view ([diff.md](diff.md)) | `app.diff` |
+| Ctrl+T | Open or close the todo panel above the dock ([todos.md](todos.md)); in an aside, `app.aside.send` takes it first | `app.todos` |
 | Ctrl+V (also Alt+V on Windows) | Paste an image or one copied image file as an attachment, other copied files as paths, or text ([Images](#images)) | `app.clipboard.pasteImage` |
 | d (dashboard) | Diff of the selected agent's work against its base commit | `app.agents.diff` |
 | m (dashboard) | Merge the selected write subagent | `app.agents.merge` |
@@ -149,7 +156,9 @@ sends queued prompts into the running turn now.
 | Home | Start of the editor line (Ctrl+A is taken by the agents dashboard) | pi-tui editor |
 | PgUp / PgDn, Ctrl+Home / Ctrl+End | Scroll the transcript | pi-tui |
 
-Every binding can be remapped in `~/.makora/keybindings.json` ([reference/configuration.md](../reference/configuration.md)).
+`/keybindings` lists every binding by screen (Main, Editor, Agents, Diff, Plan pane, Pstack, Aside) in a floating
+panel, with your remaps; ↑/↓ and PgUp/PgDn scroll it, Esc closes it. Every binding can be remapped in
+`~/.makora/keybindings.json` ([reference/configuration.md](../reference/configuration.md)).
 
 ## Slash commands
 
@@ -161,6 +170,7 @@ Every binding can be remapped in `~/.makora/keybindings.json` ([reference/config
 | `/model` | Choose the model among providers you are logged in to |
 | `/thinking` | Choose the thinking level |
 | `/pstack` | Choose pstack's code and judge models, their thinking budget, and where each pstack role runs; `/skill:setup-pstack` opens it too ([skills.md](skills.md#pstack-model-roles)) |
+| `/keybindings` | Show every key binding in a floating panel, as your `keybindings.json` remaps them ([Keys](#keys)) |
 | `/new` | Start a new session in this directory |
 | `/resume` | Resume another session |
 | `/fork` | Fork the active conversation before an earlier message, with that point's variables and files; the message, with its images, goes back in the editor ([sessions.md](sessions.md#forks)) |

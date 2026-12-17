@@ -3,6 +3,7 @@
 import { configure, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { int, num, obj, oneOf, opt, type Static, str, unknown } from "@earendil-works/pi-schema";
 import { type PstackConfig, spawnModel } from "../pstack.ts";
+import { seedsOf, setTodos, TodoSeedsSchema, todoProgress } from "../todos.ts";
 import type { AnchorTask } from "./anchor.ts";
 import { ChecksSchema, parseChecks } from "./checks.ts";
 import { AgentSelfDoc, AgentsDoc, SELF_KEY } from "./docs.ts";
@@ -37,6 +38,7 @@ const SpawnParameters = obj({
 	),
 	budget: opt(obj({ usd: opt(num()), minutes: opt(num()) })),
 	checks: opt(ChecksSchema),
+	todos: opt(TodoSeedsSchema),
 	retry: opt(
 		int({
 			minimum: 0,
@@ -117,6 +119,8 @@ export function createSpawnTool(options: SpawnOptions): ToolRegistration<typeof 
 					...(thinkingLevel === undefined ? {} : { thinkingLevel }),
 					...(depth < MAX_DEPTH ? {} : { tools: { remove: [tool] } }),
 				});
+				// An item without done_when throws here, before the child exists.
+				const todos = args.todos === undefined ? undefined : await setTodos(tx, child.id, seedsOf(args.todos));
 				await tx.doc(AgentSelfDoc, child.id, SELF_KEY, {
 					name: args.name,
 					parentConversationId: api.conversationId,
@@ -134,6 +138,7 @@ export function createSpawnTool(options: SpawnOptions): ToolRegistration<typeof 
 					budget,
 					...(checks.length === 0 ? {} : { checks }),
 					...(retry === 0 ? {} : { retry }),
+					...(todos === undefined ? {} : { todos: todoProgress(todos) }),
 					createdAt: api.now(),
 					state: { kind: "queued" },
 				};

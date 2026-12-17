@@ -24,7 +24,7 @@ export function planDir(home: string, sessionId: string): string {
 
 /** The prompt section telling the model of a plan-mode conversation what to write and where. */
 export function planSectionText(dir: string): string {
-	return `Plan mode is on. Do not change code: the only file you may write is a plan under ${dir}. Write the plan as markdown with a heading per step, the tradeoffs you rejected, and mermaid fenced blocks for flows. When the user agrees, they turn plan mode off and you implement.`;
+	return `Plan mode is on. Do not change code: the only file you may write is a plan under ${dir}. Write the plan as markdown with a heading per step, the tradeoffs you rejected, and mermaid fenced blocks for flows. When the plan is ready, call \`plan_ready(path)\` and end your turn; the user approves it in a review screen.`;
 }
 
 const RUN: PlanVerdict = { kind: "run" };

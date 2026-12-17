@@ -50,6 +50,7 @@ import { type Skill, skillMessage } from "../skills.ts";
 import { updatePlan } from "../update.ts";
 import { formatReport, sessionReport } from "../usage-report.ts";
 import type { Dialogs } from "./dialogs.ts";
+import { KeybindingsPanel, PANEL_HEIGHT_PERCENT } from "./keybindings-panel.ts";
 import { PICKER_HEIGHT_PERCENT, PICKER_MIN_WIDTH, PstackPicker } from "./pstack-picker.ts";
 import type { SessionFeed } from "./session-feed.ts";
 
@@ -78,6 +79,8 @@ export interface CommandHost {
 	refreshStatus(): void;
 	/** Show the diff view of the session's directory. */
 	openDiff(): void;
+	/** Open the review screen on the plan waiting for the user's answer; says so when none waits. */
+	openPlanReview(): Promise<void>;
 	exit(): void;
 }
 
@@ -134,7 +137,18 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 		description: "Consolidate the claims sessions saved, in the background: [sweep | status [id] | cancel [id]]",
 		run: dream,
 	},
-	plan: { description: "Write only a plan, not code: [on | off]", run: plan },
+	plan: { description: "Write only a plan, not code: [on | off | review]", run: plan },
+	keybindings: {
+		description: "Show every key binding, with your overrides",
+		run: async (host) => {
+			await host.dialogs.show((finish) => new KeybindingsPanel(() => host.dialogs.rows, finish), {
+				width: "70%",
+				minWidth: 60,
+				maxHeight: `${PANEL_HEIGHT_PERCENT}%`,
+				anchor: "center",
+			});
+		},
+	},
 	"wiki-setup": { description: "Render memory into an Obsidian vault: <vault> [folder]", run: wikiSetup },
 	wiki: { description: "Render memory into the vault again", run: async (host) => host.info(wikiCommand(host.app)) },
 	update: { description: "Update makora to the latest release; restart to use it", run: update },
@@ -303,9 +317,13 @@ async function dream(host: CommandHost, args: string): Promise<void> {
 	}
 }
 
-/** `/plan [on | off]`: turn the active conversation's plan mode on or off, nothing typed toggling it. */
+/**
+ * `/plan [on | off | review]`: turn the active conversation's plan mode on or off, nothing typed toggling it, or open
+ * the review screen on the plan the model handed over.
+ */
 async function plan(host: CommandHost, args: string): Promise<void> {
-	if (args !== "" && args !== "on" && args !== "off") return host.notice("Usage: /plan [on | off]");
+	if (args === "review") return host.openPlanReview();
+	if (args !== "" && args !== "on" && args !== "off") return host.notice("Usage: /plan [on | off | review]");
 	const { conversation, session } = host.feed();
 	const on = args === "" ? !(await host.feed().planMode()) : args === "on";
 	await session.harness.commit(async (tx) => {
@@ -314,6 +332,7 @@ async function plan(host: CommandHost, args: string): Promise<void> {
 	const dir = planDir(host.app.paths.home, session.meta.id);
 	if (on) mkdirSync(dir, { recursive: true });
 	host.notice(on ? `Plan mode on; plans go to ${tildify(dir)}` : "Plan mode off");
+	host.refreshStatus();
 }
 
 /** `/wiki-setup <vault> [folder]`; a vault path with spaces is quoted. */

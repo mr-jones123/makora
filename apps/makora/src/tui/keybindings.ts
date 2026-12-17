@@ -20,6 +20,8 @@ export const MAKORA_KEYBINDINGS = {
 	"app.message.followUp": { defaultKeys: "alt+enter", description: "queue after turn" },
 	// In a temporary aside thread: queue its last answer as a follow-up of the main conversation, then discard it.
 	"app.aside.send": { defaultKeys: "ctrl+t", description: "send to main" },
+	// Shares ctrl+t with `app.aside.send`, which takes it only in an aside.
+	"app.todos": { defaultKeys: "ctrl+t", description: "todos" },
 	"app.plan": { defaultKeys: "ctrl+p", description: "plan" },
 	// The plan pane's own keys; only the pane reads them, so they may share keys with the editor's.
 	"app.plan.up": { defaultKeys: "up", description: "up" },
@@ -28,6 +30,10 @@ export const MAKORA_KEYBINDINGS = {
 	"app.plan.pageDown": { defaultKeys: "pageDown", description: "page down" },
 	"app.plan.ask": { defaultKeys: "a", description: "ask" },
 	"app.plan.close": { defaultKeys: "escape", description: "back" },
+	// The plan review screen's own keys; only that screen reads them. It scrolls with `tui.select.*`.
+	"app.planReview.approve": { defaultKeys: "enter", description: "approve and implement" },
+	"app.planReview.revise": { defaultKeys: "r", description: "keep planning" },
+	"app.planReview.close": { defaultKeys: "escape", description: "close" },
 	"app.exit": { defaultKeys: "ctrl+d", description: "exit" },
 	"app.cancel": { defaultKeys: "ctrl+c", description: "cancel" },
 	"app.tools.expand": { defaultKeys: "ctrl+o", description: "expand cells" },

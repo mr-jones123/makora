@@ -32,7 +32,8 @@ It still uses them, in two ways ported from Ultron (MIT):
   question never opens a playbook that changes code; it falls to
   Investigation. Of a long message only the first and last 40 words are read, where the request stands, not the paste.
   A playbook is shown once per context, stored before your message (the TUI shows `playbook · Bug fix`), and never
-  copied into memory. `skills.playbooks: false` turns it off.
+  copied into memory. `skills.playbooks: false` turns it off. In plan mode (`/plan`) every run opens with the `plan`
+  skill instead, whatever the words ([plan.md](plan.md)).
 
 The slash menu lists no skills. `/skill:<name> [args]` typed in full still runs one by hand.
 

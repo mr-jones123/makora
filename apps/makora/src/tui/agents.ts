@@ -300,15 +300,17 @@ function listLine(line: WindowLine, source: AgentsSource, selected: DashboardRow
 	}
 }
 
-/** Name, mode, branch or ref, model, budget bar, cost, age and running cell, in `width` columns. */
+/** Name, mode, branch or ref, model, todos done of all, budget bar, cost, age and running cell, in `width` columns. */
 function rowText(row: DashboardRow, width: number): string {
 	const { facts } = row;
 	const name = `${"  ".repeat(row.depth)}${facts.name}`;
 	const model = facts.model?.slice(facts.model.indexOf("/") + 1) ?? "";
 	const age = row.elapsedMs === undefined ? "" : formatElapsed(row.elapsedMs);
 	const cell = row.state === "queued" ? "queued" : row.cell === undefined ? "" : `cell ${row.cell}`;
+	const todos = row.todos === undefined ? "" : `${row.todos.done}/${row.todos.total}`;
 	const fixed = [
 		[theme.muted(model), 11],
+		[theme.muted(todos), 6],
 		[budgetBar(row.budget), 6],
 		[theme.text(formatCost(facts.costUsd)), 8],
 		[theme.muted(age), 7],

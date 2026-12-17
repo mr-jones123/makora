@@ -21,6 +21,7 @@ import {
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession, type SessionMeta } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -30,7 +31,7 @@ type Workspace = { readonly home: string; readonly repo: string };
 function workspace(): Workspace {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-jobs-")));
 	const where = { home: join(root, "home"), repo: join(root, "repo") };
-	mkdirSync(where.home);
+	writeSettings(where.home);
 	mkdirSync(where.repo);
 	writeFileSync(join(where.repo, "README.md"), "# demo\n");
 	git(where.repo, ["init", "-q", "-b", "main"]);

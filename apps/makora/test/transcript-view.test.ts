@@ -104,3 +104,12 @@ describe("job colors", () => {
 		assert.ok(new Set(ids.map((id) => jobColor(id)("x"))).size >= 3);
 	});
 });
+
+describe("an assistant row", () => {
+	it("draws a closed mermaid block as box art, not its source", () => {
+		const text = "Flow:\n\n```mermaid\nflowchart LR\nA --> B\n```";
+		const lines = plain([{ kind: "assistant", key: "a", text, streaming: false }], 60).join("\n");
+		assert.ok(!lines.includes("flowchart"), lines);
+		assert.match(lines, /[┌│─]/);
+	});
+});

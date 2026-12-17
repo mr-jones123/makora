@@ -1,5 +1,6 @@
 // The subagent model the runtime keeps in Durable and the dashboard reads: one record per child of a conversation.
 import type { ConversationId, ModelRef } from "@earendil-works/pi-durable";
+import type { TodoProgress } from "../todos.ts";
 
 /** `write`: a branch to merge back. `review`: a throwaway checkout of the commit under review. */
 export type AgentMode = "write" | "review";
@@ -81,8 +82,11 @@ export type CheckReport = {
 	readonly attempts?: number;
 };
 
-/** What the host knows about a finished child beyond its summary: its verdict and what the host checked. */
-type Judged = { readonly verdict?: Verdict; readonly check?: CheckReport };
+/**
+ * What the host knows about a finished child beyond its summary: its verdict, what the host checked, and its todo list
+ * as it ended, when it had one.
+ */
+type Judged = { readonly verdict?: Verdict; readonly check?: CheckReport; readonly todos?: TodoProgress };
 
 /** What a finished child hands back. */
 export type AgentResult = Judged &
@@ -134,6 +138,8 @@ export type AgentRecord = {
 	readonly checks?: AgentCheck[];
 	/** How many times the host runs the child again when its checks fail, with the failures as its input. */
 	readonly retry?: number;
+	/** The child's todo list, kept current by its `todos` calls; set once it has a list (`spawn(..., todos=[...])`). */
+	readonly todos?: TodoProgress;
 	readonly createdAt: number;
 	readonly state: AgentState;
 };

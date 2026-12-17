@@ -5,9 +5,10 @@ import type { AgentRecord } from "../agents/types.ts";
 import type { ForkRecord } from "../fork.ts";
 import { describeExit } from "../kernel/kernel.ts";
 import type { KernelStatus } from "../kernel/manager.ts";
+import { type Todo, todoCounts } from "../todos.ts";
 import type { AccountLabel } from "./account-label.ts";
 import { type AgentKind, whereOf } from "./dashboard.ts";
-import { keyName, MAKORA_KEYBINDINGS, type MakoraKeybinding } from "./keybindings.ts";
+import { keyName } from "./keybindings.ts";
 import type { FeedState } from "./session-feed.ts";
 import { theme } from "./theme.ts";
 
@@ -47,7 +48,10 @@ export interface TopBar {
 	readonly title: string | undefined;
 	readonly cwd: string;
 	readonly costUsd: number;
-	readonly elapsedMs: number;
+	/** The shown conversation's plan mode is on. */
+	readonly planMode: boolean;
+	/** The model handed over a plan that waits for the user's answer; `/plan review` opens it. */
+	readonly planReady: boolean;
 	/** The running makora's version, such as `0.8.0` or `0.8.0+dev`. */
 	readonly version: string;
 }
@@ -58,13 +62,21 @@ export function terminalTitle(title: string | undefined, cwd: string): string {
 	return title === undefined ? `makora - ${folder}` : `makora - ${title} - ${folder}`;
 }
 
-/** `makora <version> · [viewing … · ]<title> · <cwd>` with `$<cost> · <elapsed>` on the right. */
+/**
+ * `makora <version> · [plan mode · ][plan ready /plan review · ][viewing … · ]<title> · <cwd>` with `$<cost>` on the
+ * right.
+ */
 export function topBar(bar: TopBar, width: number): string {
+	const mode = bar.planMode ? theme.dim(" · ") + theme.bold(theme.warning("plan mode")) : "";
+	const ready = bar.planReady
+		? theme.dim(" · ") + theme.bold(theme.accent("plan ready")) + theme.muted(" /plan review")
+		: "";
+	const plan = `${mode}${ready}`;
 	const viewing = bar.viewing === undefined ? "" : theme.dim(" · ") + theme.bold(theme.warning(bar.viewing));
 	const title = bar.title ? ` · ${bar.title}` : "";
 	const name = `${theme.bold(theme.accent("makora"))} ${theme.muted(bar.version)}`;
-	const left = `${name}${viewing}${theme.muted(`${title} · ${bar.cwd}`)}`;
-	return spread(left, theme.muted(`${formatCost(bar.costUsd)} · ${formatElapsed(bar.elapsedMs)}`), width);
+	const left = `${name}${plan}${viewing}${theme.muted(`${title} · ${bar.cwd}`)}`;
+	return spread(left, theme.muted(formatCost(bar.costUsd)), width);
 }
 
 /** The activity dock's data. */
@@ -78,13 +90,15 @@ export interface Dock {
 	readonly context: string;
 	/** The active conversation's Python kernel; shown once one started. */
 	readonly kernel?: KernelStatus;
+	/** The shown conversation's todo list; the dock item is left out while it is empty. */
+	readonly todos?: readonly Todo[];
 }
 
 /** The dock's data from the shown conversation's state (none before a session is open) and the session's worktrees. */
 export function dockOf(state: FeedState | undefined, worktrees: number): Dock {
 	if (state === undefined) return { running: 0, waiting: 0, worktrees, jobs: 0, context: contextOf(undefined) };
-	const { running, waiting, jobs, cells, kernel, live } = state;
-	return { running, waiting, worktrees, jobs: jobs.length + cells.length, context: contextOf(live), kernel };
+	const { running, waiting, jobs, cells, kernel, live, todos } = state;
+	return { running, waiting, worktrees, jobs: jobs.length + cells.length, context: contextOf(live), kernel, todos };
 }
 
 function contextOf(live: FeedState["live"]): string {
@@ -92,7 +106,10 @@ function contextOf(live: FeedState["live"]): string {
 	return live?.compactionFailure ? "compaction failed" : "auto-compact on";
 }
 
-/** `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>`. */
+/**
+ * `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>[ · todos D/T · <id> <text>]`; the item worked
+ * on comes last, so a narrow row cuts its text first.
+ */
 export function dockLine(dock: Dock): string {
 	const running = `◆ ${dock.running} running`;
 	const kernel = dock.kernel === undefined ? undefined : kernelLabel(dock.kernel);
@@ -103,7 +120,20 @@ export function dockLine(dock: Dock): string {
 		...(dock.jobs > 0 ? [theme.shell(`${dock.jobs} ${dock.jobs === 1 ? "job" : "jobs"}`)] : []),
 		...(kernel === undefined ? [] : [dock.kernel?.state === "dead" ? theme.warning(kernel) : theme.muted(kernel)]),
 		theme.muted(dock.context),
+		...todosItem(dock.todos ?? []),
 	].join(theme.dim(" · "));
+}
+
+/** `todos 2/5`, then `t3 <text>` for the item being worked on; nothing for an empty list. */
+function todosItem(todos: readonly Todo[]): string[] {
+	if (todos.length === 0) return [];
+	const { done, total } = todoCounts(todos);
+	const doing = todos.find((item) => item.status.kind === "doing");
+	const count = `todos ${done}/${total}`;
+	return [
+		done === total ? theme.success(count) : theme.accent(count),
+		...(doing === undefined ? [] : [theme.text(`${doing.id} ${doing.text}`)]),
+	];
 }
 
 /** `py running 3 vars @ cell 7 45 MB`, `py dead (exit 137)`, or undefined before a kernel started. */
@@ -228,22 +258,7 @@ export function viewingLabel(
 	return [...parts, ...(back === undefined ? [] : [`${keyName(back)} back to main`])].join(" · ");
 }
 
-/** The main screen's hint row: how to leave a conversation that is not main, send an aside, and the app's keys. */
-export function mainHint(viewing: boolean, aside: boolean): string {
-	const keys = getKeybindings();
-	const ids: readonly MakoraKeybinding[] = [
-		viewing ? "app.back" : "app.interrupt",
-		...(aside ? (["app.aside.send"] as const) : []),
-		"app.tools.expand",
-		"app.agents",
-		"app.diff",
-		"app.model.select",
-		"app.clipboard.pasteImage",
-	];
-	return hintLine(ids.map((id) => [keys.getKeys(id).slice(0, 1), MAKORA_KEYBINDINGS[id].description] as const));
-}
-
-/** The hint row after a first Ctrl+C on an idle, empty editor: the second one exits. */
+/** The status row's warning after a first Ctrl+C on an idle, empty editor: the second one exits. */
 export function exitHint(): string {
 	const cancel = getKeybindings().getKeys("app.cancel")[0];
 	return theme.warning(`press ${cancel === undefined ? "it" : keyName(cancel)} again to exit`);

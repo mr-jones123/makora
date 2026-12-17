@@ -2,6 +2,7 @@
 // a message between agents. The model reads the XML; the transcript keeps the same facts as entry data for the TUI.
 // Also the notice about a child's worktree setup that its transcript and its parent's show.
 import { tildify } from "../paths.ts";
+import { describeProgress } from "../todos.ts";
 import { describeCheck } from "./checks.ts";
 import type { Relationship } from "./docs.ts";
 import type { AgentRecord, AgentResult, AgentState, CheckReport } from "./types.ts";
@@ -59,6 +60,12 @@ export function agentBrief(
 		...(budget.minutes === undefined ? [] : [`${budget.minutes} minutes`]),
 	];
 	const family = siblings.length === 0 ? "" : ` Your siblings: ${siblings.join(", ")}.`;
+	const todos =
+		record.todos === undefined
+			? []
+			: [
+					`${parent} set your todo list (${record.todos.total} items, \`todos.list()\`): \`await todos.start(id)\` each as you begin it and \`await todos.done(id, evidence)\` when its done_when holds, or \`await todos.block(id, reason)\`. Your parent sees which are done.`,
+				];
 	const setup =
 		prepared?.kind === "skipped"
 			? [
@@ -73,6 +80,7 @@ export function agentBrief(
 		`You are the subagent "${record.name}", started by ${parent}. ${where}`,
 		`Budget: ${limits.join(", ")}.`,
 		...setup,
+		...todos,
 		handBack,
 		`Before your final answer, call \`await finish(status, summary, evidence=[...], changed_files=[...])\`. \`status\` is "passed", "failed" or "partial"; "passed" needs evidence: what you ran and saw, or \`{"ref": "path:line", "quote": "text"}\`. \`changed_files\` lists the files you changed. ${compared} You can call \`finish\` again to replace it.`,
 		...hostChecks,
@@ -123,7 +131,8 @@ export function describeState(state: AgentState): string {
 					? `${state.kind === "merged" ? `merged as ${state.mergeCommit.slice(0, 7)}; ` : ""}head ${result.headCommit.slice(0, 7)}, ${result.diffStat.files} files +${result.diffStat.added} -${result.diffStat.removed}\n`
 					: "";
 			const check = describeCheckReport(result);
-			return `${head}${check === "" ? "" : `${check}\n`}${result.summary}`;
+			const todos = result.todos === undefined ? "" : `todos ${describeProgress(result.todos)}\n`;
+			return `${head}${check === "" ? "" : `${check}\n`}${todos}${result.summary}`;
 		}
 	}
 }

@@ -7,10 +7,18 @@ import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openApp } from "../src/app.ts";
 import { INSTALL } from "../src/install.ts";
-import { PLAYBOOK_ENTRY, type PlaybookData, playbookEntry, routePlaybook } from "../src/playbook-route.ts";
+import {
+	PLAYBOOK_ENTRY,
+	type PlaybookData,
+	planModeEntry,
+	playbookEntry,
+	routePlaybook,
+} from "../src/playbook-route.ts";
+import { PlanModeDoc } from "../src/repl/plan-mode.ts";
 import { openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { discoverSkills, renderSkillIndex } from "../src/skills.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 const route = (text: string) => routePlaybook(text)?.file;
@@ -119,6 +127,16 @@ describe("routing a message to a playbook", () => {
 	});
 });
 
+describe("the plan mode entry", () => {
+	it("opens the plan skill once per context", () => {
+		const entry = planModeEntry(INSTALL.skills, new Set(), 1)!;
+		assert.deepEqual(entry.data, { playbook: "plan", title: "Plan" });
+		const text = (entry.model![0] as { content: string }).content;
+		assert.match(text, /^\[playbook\] Plan mode is on\. Follow the plan skill below as its playbook/);
+		assert.equal(planModeEntry(INSTALL.skills, new Set(["plan"]), 1), undefined);
+	});
+});
+
 describe("the index of makora's own skills", () => {
 	it("lists the bundled skills the model is not offered by name, and none of the user's", () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-index-")));
@@ -148,6 +166,7 @@ describe("the router in a session", () => {
 		const repo = join(root, "repo");
 		mkdirSync(repo);
 		execFileSync("git", ["init", "-q"], { cwd: repo });
+		writeSettings(join(root, "home"));
 		const app = openApp(join(root, "home"), true);
 		const session = await openSession(app, createSession(app.paths.sessions, repo), {}, context);
 		for (const text of ["the parser crashes on an empty file, fix it", "the parser still crashes, fix it again"]) {
@@ -161,13 +180,33 @@ describe("the router in a session", () => {
 			["bug-fix"],
 		);
 		await session.close();
-		writeFileSync(join(app.paths.home, "settings.json"), JSON.stringify({ skills: { playbooks: false } }));
+		writeSettings(app.paths.home, { skills: { playbooks: false } });
 		const quiet = openApp(app.paths.home, true);
 		const off = await openSession(quiet, createSession(quiet.paths.sessions, repo), {}, context);
 		await (await off.submit(off.root, "the parser crashes on an empty file, fix it", context))?.wait(context);
 		const entries = (await off.root.entries({}, 50, undefined, context)).items;
 		assert.equal(entries.filter((entry) => entry.kind === PLAYBOOK_ENTRY).length, 0);
 		await off.close();
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	it("opens the plan skill in plan mode, where a request for a feature would open Feature", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "makora-router-")));
+		writeSettings(join(root, "home"));
+		const app = openApp(join(root, "home"), true);
+		const session = await openSession(app, createSession(app.paths.sessions, root), {}, context);
+		await session.harness.commit(async (tx) => {
+			(await tx.doc(PlanModeDoc, session.root.id)).on = true;
+		}, context);
+		for (const text of ["i want a --json flag on makora usage", "how does the usage report read its numbers?"]) {
+			await (await session.submit(session.root, text, context))?.wait(context);
+		}
+		const entries = (await session.root.entries({ order: "ascending" }, 50, undefined, context)).items;
+		assert.deepEqual(
+			entries.filter((entry) => entry.kind === PLAYBOOK_ENTRY).map((entry) => (entry.data as PlaybookData).playbook),
+			["plan"],
+		);
+		await session.close();
 		rmSync(root, { recursive: true, force: true });
 	});
 });

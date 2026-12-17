@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -13,6 +13,7 @@ import { memoryPath, openMemory } from "../src/memory/store.ts";
 import { type MakoraSession, openSession } from "../src/session.ts";
 import { createSession } from "../src/sessions.ts";
 import { messageText } from "../src/transcript-rows.ts";
+import { writeSettings } from "./fixtures/settings.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -22,6 +23,7 @@ async function place(): Promise<{ root: string; repo: string; app: MakoraApp; cl
 	const repo = join(root, "repo");
 	mkdirSync(repo);
 	execFileSync("git", ["init", "-q"], { cwd: repo });
+	writeSettings(join(root, "home"));
 	const app = openApp(join(root, "home"), true);
 	const project = await projectOf(repo);
 	const store = openMemory(memoryPath(app.paths.home));
@@ -80,7 +82,7 @@ describe("pointers to claims about changed files", () => {
 
 	it("names nothing with memory.recall off", async () => {
 		const { root, app } = await place();
-		writeFileSync(join(app.paths.home, "settings.json"), JSON.stringify({ memory: { recall: false } }));
+		writeSettings(app.paths.home, { memory: { recall: false } });
 		const quiet = openApp(app.paths.home, true);
 		const session = await openSession(quiet, createSession(quiet.paths.sessions, join(root, "repo")), {}, context);
 		assert.ok(!(await cell(session, 'await write("cache.ts", "x\\n")')).includes("[memory]"));

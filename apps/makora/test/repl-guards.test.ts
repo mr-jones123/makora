@@ -52,7 +52,7 @@ function workspace(answers: Readonly<Record<string, Answer>> = {}, policy = true
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 const stdin = fs.readFileSync(0, "utf8");
-fs.appendFileSync(${JSON.stringify(join(root, "calls.jsonl"))}, JSON.stringify({ args, cwd: process.cwd(), stdin }) + "\\n");
+fs.appendFileSync(${JSON.stringify(join(root, "calls.jsonl"))}, JSON.stringify({ args, cwd: process.cwd(), stdin, ruffNoCache: process.env.RUFF_NO_CACHE }) + "\\n");
 const answer = JSON.parse(fs.readFileSync(${JSON.stringify(join(root, "answers.json"))}, "utf8"))[args[2]];
 if (answer) process.stderr.write(answer.stderr);
 process.exit(answer ? answer.code : 0);
@@ -63,7 +63,7 @@ process.exit(answer ? answer.code : 0);
 }
 
 /** The calls the stub `loki` saw, oldest first. */
-function lokiCalls(where: Where): { args: string[]; cwd: string; stdin: string }[] {
+function lokiCalls(where: Where): { args: string[]; cwd: string; stdin: string; ruffNoCache?: string }[] {
 	const log = join(where.root, "calls.jsonl");
 	if (!existsSync(log)) return [];
 	return readFileSync(log, "utf8")
@@ -159,6 +159,7 @@ describe("Loki checks", () => {
 		const path = join(where.repo, "app.py");
 		assert.deepEqual(call!.args, ["--root", where.repo, "protect", "--file", path, "--preview", "ultron"]);
 		assert.equal(call!.cwd, where.repo);
+		assert.equal(call!.ruffNoCache, undefined);
 		assert.deepEqual(JSON.parse(call!.stdin), {
 			cwd: where.repo,
 			tool_name: "write",
@@ -235,11 +236,11 @@ describe("Loki checks", () => {
 		assert.match(result!.text, /loki gate failed:\nloki exited with 3$/);
 	});
 
-	it("says once per session that a policy has no binary, and writes unchecked", async () => {
-		const where = workspace();
+	it("says once per session that there is no binary, and writes unchecked", async () => {
+		const where = workspace({}, false);
 		await makora("python", where, join(where.root, "no-such-loki"));
 		const results = await pythonResults(where);
-		const notice = "Loki policy found but no loki binary; writes are not checked";
+		const notice = "Loki not found; writes are not checked. Install: `cargo install loki-guardrails`.";
 		assert.deepEqual(
 			results.map((result) => result.text.includes(notice)),
 			[true, false],
@@ -256,7 +257,7 @@ describe("Loki checks", () => {
 		const previous = process.env.LOKI_BIN;
 		process.env.LOKI_BIN = where.stub;
 		try {
-			const loki = await new LokiSession().open(link);
+			const loki = await new LokiSession(() => true).open(link);
 			assert.deepEqual(await loki.check("bash", { command: "echo hi" }), { kind: "run" });
 		} finally {
 			if (previous === undefined) delete process.env.LOKI_BIN;
@@ -267,8 +268,32 @@ describe("Loki checks", () => {
 		assert.equal(JSON.parse(call!.stdin).cwd, where.repo);
 	});
 
-	it("never calls Loki in a repository without a policy", async () => {
-		const where = workspace({ protect: { code: 1, stderr: "refused" } }, false);
+	it("checks writes with Loki's built-in rules in a repository without a policy", async () => {
+		const where = workspace({ protect: { code: 2, stderr: "loki: built-in rule" } }, false);
+		await makora(
+			cell('try:\n    await write("app.py", "x = 2\\n")\nexcept HostError as error:\n    print("refused:", error)'),
+			where,
+		);
+		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 1\n");
+		const [call] = lokiCalls(where);
+		assert.deepEqual(call!.args, [
+			"--root",
+			where.repo,
+			"protect",
+			"--file",
+			join(where.repo, "app.py"),
+			"--preview",
+			"ultron",
+		]);
+		assert.equal(existsSync(join(where.repo, ".loki")), false);
+		// Loki's hook runs ruff, whose cache would be left in a repository that never asked for Loki.
+		assert.equal(call!.ruffNoCache, "true");
+	});
+
+	it("never calls Loki with the setting loki.enabled false, even in a repository with a policy", async () => {
+		const where = workspace({ protect: { code: 1, stderr: "refused" } });
+		mkdirSync(where.home, { recursive: true });
+		writeFileSync(join(where.home, "settings.json"), JSON.stringify({ loki: { enabled: false } }));
 		await makora(cell('await write("app.py", "x = 2\\n")\nawait bash("echo hi > out.txt")'), where);
 		assert.equal(readFileSync(join(where.repo, "app.py"), "utf8"), "x = 2\n");
 		assert.deepEqual(lokiCalls(where), []);

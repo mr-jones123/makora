@@ -36,6 +36,7 @@ Details and open items: [roadmap.md](roadmap.md).
    - [features/quiz.md](features/quiz.md): `/quiz`, the quiz page, where pages go, what makora checks.
    - [features/memory.md](features/memory.md): dreams, searching memory from cells, the Obsidian wiki, embeddings.
    - [features/plan.md](features/plan.md): `/plan`, the write guard, where a session's plans live.
+   - [features/todos.md](features/todos.md): the todo list, its `done_when` and evidence rules, the panel.
 4. Architecture, how it is built:
    - [architecture/overview.md](architecture/overview.md): the big picture, process model, module map, files on disk.
    - [architecture/runtime.md](architecture/runtime.md): the Durable harness wiring, prompt, models, settings, a
