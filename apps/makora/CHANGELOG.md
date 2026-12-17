@@ -2,6 +2,33 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.9](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.9) - 2026-12-17
+
+### Features
+
+- **makora:** plan ready tag in the top bar while a plan waits for review ([09dc5ce](https://github.com/mr-jones123/makora/commit/09dc5cea73258d1998c46cac4fda8b6cc7b08125))
+- **makora:** plan mode prompt and plan skill hand the plan over with plan_ready; slices carry a Done when line ([60b3443](https://github.com/mr-jones123/makora/commit/60b344315a48278c7c1c6c8b2570fc8f206e2b0b))
+- **makora:** approve or keep planning in the review screen, recorded in the commit that admits the message; approval seeds todos from the plan slices ([723a9d7](https://github.com/mr-jones123/makora/commit/723a9d7009a293a4efba2b1937cf65fd5182f375))
+- **makora:** plan review screen opens on a pending plan_ready, scrolls the plan, closes with esc ([9ed9f0a](https://github.com/mr-jones123/makora/commit/9ed9f0a66b799f7d8e1247fe151f27e661d40443))
+- **makora:** plan_ready(path) hands a plan file under the plans folder to the user for review ([19616cb](https://github.com/mr-jones123/makora/commit/19616cb3405578d2163570886f078e234a1c6672))
+- **makora:** spawn(todos=...) seeds a child's todo list; its record, result and dashboard row show done/total ([4d23726](https://github.com/mr-jones123/makora/commit/4d237263ba6472b031c6de67cd5c36495bd41367))
+- **makora:** name the todos helpers in the prompt and map pstack todolists to todos.set ([e591b1b](https://github.com/mr-jones123/makora/commit/e591b1bc9f1f52fae85c2cdc2318142a843ca018))
+- **makora:** todo panel on ctrl+t and a todos item in the dock ([cf99dd6](https://github.com/mr-jones123/makora/commit/cf99dd6538666fda73b9a93b9c1446c964c579ca))
+- **makora:** a per-conversation todo list with done_when and evidence, behind the todos helper ([a119e9b](https://github.com/mr-jones123/makora/commit/a119e9b13b354708f4620a240e4ab8913e5b9af7))
+- **makora:** in plan mode open every run with the plan skill ([8475c84](https://github.com/mr-jones123/makora/commit/8475c84bba50a2498b794e5253a5ce85e4fb9a15))
+- **makora:** run Loki in every git repository, with built-in rules when there is no policy ([8c8e1b1](https://github.com/mr-jones123/makora/commit/8c8e1b12e115b671b9ae98f6bcf25fdad7a77a0c))
+- **makora:** show plan mode in the top bar and the editor border ([52b83dd](https://github.com/mr-jones123/makora/commit/52b83dd42c729211f114ccf5d4301c5beca2e134))
+- **makora:** draw mermaid blocks in the transcript as box art ([a2c0cfb](https://github.com/mr-jones123/makora/commit/a2c0cfb717bac39f4e4e6d839f073fa746066808))
+- **makora:** port the mermaid markdown transformer into tui/mermaid.ts ([63c03d2](https://github.com/mr-jones123/makora/commit/63c03d2034f2432d2f4eed384d2f8d6e6c3e7f78))
+- **makora:** /keybindings opens a panel listing every key binding ([0a6445f](https://github.com/mr-jones123/makora/commit/0a6445f8acc3a7fe02c54b8d568edffc9840baa7))
+- **makora:** drop the main screen hint row; the exit warning shows on the status row ([62b785b](https://github.com/mr-jones123/makora/commit/62b785b869db75a0a500230304b7d4d54c79ab77))
+- **makora:** drop the elapsed clock from the top bar ([acca626](https://github.com/mr-jones123/makora/commit/acca626481a5f22effdd572dadbfbce5106df3a2))
+
+### Fixes
+
+- **makora:** integration of mermaid with the plan stack: import order, formatting, streaming on the assistant test row ([9be9933](https://github.com/mr-jones123/makora/commit/9be9933f7393f9fc0daae0f824d4a8dc134ba8d9))
+- **makora:** Loki leaves no ruff cache in a repository without a policy ([b72539d](https://github.com/mr-jones123/makora/commit/b72539d695266826dfa8527a1b949e6208e45e50))
+
 ## [0.9.8](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.8) - 2026-12-14
 
 ### Features
