@@ -37,7 +37,7 @@ kernel. Change `src/kernel/protocol.ts` and `python/makora_rlm/protocol.py` toge
 ```sh
 cd apps/makora
 npm run check                                                            # biome + tsc for makora
-node --import ./src/source.ts --test --test-concurrency=6 test/*.test.ts  # all makora tests (npm test does the same)
+node --import ./src/source.ts --test test/*.test.ts  # all makora tests (npm test does the same)
 node --import ./src/source.ts --test test/<file>.test.ts                  # one file
 node scripts/sync-skills.mjs --check                                     # generated skills are current
 ```

@@ -10,7 +10,7 @@
 		"start": "node --import ./src/source.ts src/main.ts",
 		"check": "node ../../scripts/biome-check.mjs && tsc --noEmit",
 		"format": "node ../../scripts/biome-check.mjs --write",
-		"test": "node --import ./src/source.ts --test --test-concurrency=6 test/**/*.test.ts",
+		"test": "node --import ./src/source.ts --test test/**/*.test.ts",
 		"skills": "node scripts/sync-skills.mjs",
 		"specs": "specs/check.sh",
 		"build:release": "node scripts/build-release.mjs"
