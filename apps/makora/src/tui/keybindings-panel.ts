@@ -88,7 +88,7 @@ export const KEYBINDING_SECTIONS: readonly KeybindingSection[] = [
 			"app.pstack.removeSeat",
 		],
 	},
-	{ title: "Aside", ids: ["app.aside.send"] },
+	{ title: "Aside", ids: ["app.aside.send", "app.aside.pageUp", "app.aside.pageDown"] },
 ];
 
 /** The share of the terminal's rows the panel's overlay may take. */

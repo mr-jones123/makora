@@ -1,82 +1,147 @@
-// The aside thread and `/send`: a temporary read-only thread beside the main conversation, whose last answer Ctrl+T
-// queues to main, and sending queued prompts into a running turn now.
+// The aside pane and `/send`: a floating, read-only thread over the main conversation whose last answer Ctrl+T queues
+// to main, and sending queued prompts into a running turn now.
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ConversationId } from "@earendil-works/pi-durable";
-import { lastAnswer, type SessionFeed } from "./session-feed.ts";
+import type { OverlayHandle, TUI } from "@earendil-works/pi-tui";
+import { ASIDE_PANE_LAYOUT, AsidePane } from "./aside-pane.ts";
+import { lastAnswer, SessionFeed } from "./session-feed.ts";
 
-/** What the aside needs of the TUI. */
-export interface AsideHost {
+/** What sending queued prompts needs of the TUI. */
+export interface FeedHost {
+	/** The main screen's feed. */
 	feed(): SessionFeed;
-	/** The feed of conversation `id` if the TUI keeps one; the aside's is forgotten when it is discarded. */
-	takeFeed(id: ConversationId): SessionFeed | undefined;
-	activate(id: ConversationId): Promise<void>;
 	info(message: string): void;
 	notice(message: string): void;
 }
 
-/** The session's temporary aside thread: at most one, discarded once left or sent. */
+/** What the aside needs of the TUI: the screen its pane floats over. */
+export interface AsideHost extends FeedHost {
+	readonly tui: TUI;
+}
+
+/** The aside's state; `open` holds its own feed, which never becomes the main screen's. */
+export type AsideState =
+	| { readonly kind: "closed" }
+	// The aside conversation is being made, so a second `/btw` in that moment does not make another.
+	| { readonly kind: "opening" }
+	| {
+			readonly kind: "open";
+			readonly feed: SessionFeed;
+			readonly pane: AsidePane;
+			readonly handle: OverlayHandle;
+			readonly unsubscribe: () => void;
+			// Its note is on its way to main, so a second Ctrl+T in that moment does not queue it twice.
+			readonly sending: boolean;
+	  };
+
+const CLOSED: AsideState = { kind: "closed" };
+
+/** The session's temporary aside: at most one, a pane over the main screen, discarded once closed or sent. */
 export class Aside {
 	readonly #host: AsideHost;
-	#id: ConversationId | undefined;
-	// Its note is on its way to main, so a second Ctrl+T in that moment does not queue it twice.
-	#sending = false;
+	#state: AsideState = CLOSED;
 
 	constructor(host: AsideHost) {
 		this.#host = host;
 	}
 
-	/** Whether `id` is the aside thread. */
-	is(id: ConversationId): boolean {
-		return id === this.#id;
+	/** The aside's state, for the tests. */
+	get state(): AsideState {
+		return this.#state;
 	}
 
-	/** Open the aside over the main conversation, or show the one already open. */
+	/** Open the aside pane over the main screen, or focus the one already open. */
 	async open(): Promise<void> {
-		const open = this.#id;
-		if (open !== undefined) return this.#host.activate(open);
-		const aside = await this.#host.feed().session.openAside(BACKGROUND_CONTEXT);
-		this.#id = aside.id;
-		await this.#host.activate(aside.id);
-	}
-
-	/** Ctrl+T in the aside: queue its last answer as a follow-up of the main conversation, then discard it. */
-	send(feed: SessionFeed | undefined, report: (error: unknown) => void): boolean {
-		if (feed === undefined || !this.is(feed.conversation.id) || this.#sending) return false;
-		this.#sending = true;
-		void this.#send(feed)
-			.catch(report)
-			.finally(() => {
-				this.#sending = false;
+		const current = this.#state;
+		if (current.kind === "open") return current.handle.focus();
+		if (current.kind === "opening") return;
+		const opening: AsideState = { kind: "opening" };
+		this.#state = opening;
+		try {
+			const main = this.#host.feed();
+			const conversation = await main.session.openAside(BACKGROUND_CONTEXT);
+			const feed = new SessionFeed(main.session, conversation);
+			await feed.start();
+			// The session closed while the aside was made: nothing shows it any more.
+			if (this.#state !== opening) return this.#drop(feed);
+			const { tui } = this.#host;
+			const pane = new AsidePane(feed, tui, {
+				submit: (text) => this.#submit(feed, text),
+				send: () => this.#send(),
+				close: () => void this.discard().catch((error: unknown) => this.#host.notice(describe(error))),
 			});
-		return true;
+			const unsubscribe = feed.onChange(() => tui.requestRender());
+			this.#state = {
+				kind: "open",
+				feed,
+				pane,
+				handle: tui.showOverlay(pane, ASIDE_PANE_LAYOUT),
+				unsubscribe,
+				sending: false,
+			};
+		} catch (error) {
+			if (this.#state === opening) this.#state = CLOSED;
+			throw error;
+		}
 	}
 
-	async #send(feed: SessionFeed): Promise<void> {
-		const note = lastAnswer(feed.state.rows);
-		if (note === undefined) return this.#host.notice("The aside has no answer to send yet.");
-		await feed.session.submit(feed.session.root, note, BACKGROUND_CONTEXT, "followUp");
-		await this.#host.activate(feed.session.root.id);
-		await this.discard();
-		this.#host.info(`Queued as a follow-up: ${noteLine(note)}`);
-	}
-
-	/** Forget the aside: its feed stops and the conversation is left behind, since nothing else refers to it. */
+	/** Close the pane and forget the aside: its feed stops and the conversation is left behind, since nothing else refers to it. */
 	async discard(): Promise<void> {
-		const id = this.#id;
-		if (id === undefined) return;
-		this.#id = undefined;
-		const feed = this.#host.takeFeed(id);
-		if (feed === undefined) return;
-		await feed.stop();
-		// A discarded thread still generating would spend tokens on an answer nothing shows.
-		feed.conversation.abort(BACKGROUND_CONTEXT).catch(() => {});
+		const current = this.#state;
+		if (current.kind !== "open") return;
+		this.#state = CLOSED;
+		current.unsubscribe();
+		current.handle.hide();
+		await this.#drop(current.feed);
 	}
 
 	/** The session closed: no aside is open any more. */
 	reset(): void {
-		this.#id = undefined;
-		this.#sending = false;
+		const current = this.#state;
+		this.#state = CLOSED;
+		if (current.kind !== "open") return;
+		current.unsubscribe();
+		current.handle.hide();
+		void this.#drop(current.feed).catch((error: unknown) => this.#host.notice(describe(error)));
 	}
+
+	#submit(feed: SessionFeed, text: string): void {
+		feed.session.submit(feed.conversation, text, BACKGROUND_CONTEXT, "steer").catch((error: unknown) => {
+			feed.addLocal("notice", describe(error));
+		});
+	}
+
+	/** Ctrl+T in the pane: queue its last answer as a follow-up of the main conversation, then discard the aside. */
+	#send(): void {
+		const current = this.#state;
+		if (current.kind !== "open" || current.sending) return;
+		const note = lastAnswer(current.feed.state.rows);
+		if (note === undefined) {
+			current.pane.note("The aside has no answer to send yet.");
+			return;
+		}
+		this.#state = { ...current, sending: true };
+		void (async () => {
+			try {
+				await current.feed.session.submit(current.feed.session.root, note, BACKGROUND_CONTEXT, "followUp");
+				await this.discard();
+				this.#host.info(`Queued as a follow-up: ${noteLine(note)}`);
+			} catch (error) {
+				current.pane.note(describe(error));
+				if (this.#state.kind === "open" && this.#state.feed === current.feed)
+					this.#state = { ...this.#state, sending: false };
+			}
+		})();
+	}
+
+	async #drop(feed: SessionFeed): Promise<void> {
+		await feed.stop();
+		// A discarded thread still generating would spend tokens on an answer nothing shows.
+		feed.conversation.abort(BACKGROUND_CONTEXT).catch(() => {});
+	}
+}
+
+function describe(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 const NOTE_LINE = 80;
@@ -88,7 +153,7 @@ export function noteLine(note: string): string {
 }
 
 /** Send the active conversation's queued prompts into its running turn now, the first one or all. */
-export async function sendQueued(host: AsideHost, all: boolean): Promise<void> {
+export async function sendQueued(host: FeedHost, all: boolean): Promise<void> {
 	const feed = host.feed();
 	const queued = feed.state.rows.flatMap((row) => (row.kind === "queued" ? [row] : []));
 	const sending = all ? queued : queued.slice(0, 1);

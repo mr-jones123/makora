@@ -39,8 +39,8 @@ you can check, not whatever the model says.
   set) heads it, then one row per item, `○`
   open, `◐` doing, `●` done, `⊘` blocked, with its "done when" (or why it is blocked) dimmed below; a
   started item ends with who is doing it, `· session` or `· <agent name>`. A list longer than
-  the panel's 12 rows shows the items around the one being worked on, with `↑ N more` and `↓ N more`. In an aside,
-  `ctrl+t` still sends the aside's answer to main.
+  the panel's 12 rows shows the items around the one being worked on, with `↑ N more` and `↓ N more`. In the aside
+  pane, `ctrl+t` still sends the aside's answer to main.
 - The panel follows the list within a second of a change, also while a cell is still running.
 - `apps/makora/scripts/tmux-todos.sh` drives it in tmux with the fake model.
 

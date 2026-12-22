@@ -234,22 +234,9 @@ export function fitStart(text: string, width: number): string {
 	return `…${chars.join("")}`;
 }
 
-/** The bar's "viewing" part: an aside, a fork's or a subagent's name and place, and the keys that leave it. */
-export function viewingLabel(
-	aside: boolean,
-	agent: AgentRecord | undefined,
-	fork: ForkRecord | undefined,
-): string | undefined {
+/** The bar's "viewing" part: a fork's or a subagent's name and place, and the key that leaves it. */
+export function viewingLabel(agent: AgentRecord | undefined, fork: ForkRecord | undefined): string | undefined {
 	const back = getKeybindings().getKeys("app.back")[0];
-	if (aside) {
-		const send = getKeybindings().getKeys("app.aside.send")[0];
-		return [
-			"aside",
-			"read only",
-			...(send === undefined ? [] : [`${keyName(send)} send to main`]),
-			...(back === undefined ? [] : [`${keyName(back)} discard`]),
-		].join(" · ");
-	}
 	const who: AgentKind | undefined =
 		agent !== undefined ? { kind: "agent", record: agent } : fork !== undefined ? { kind: "fork", fork } : undefined;
 	if (who === undefined) return undefined;

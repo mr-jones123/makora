@@ -89,7 +89,6 @@ const APP_KEYS: readonly (readonly [MakoraKeybinding, KeyAction])[] = [
 	["app.back", (tui) => tui.backToMain()],
 	["app.interrupt", (tui) => tui.interrupt()],
 	["app.message.followUp", (tui) => tui.followUp()],
-	["app.aside.send", (tui) => tui.sendAside()],
 	["app.todos", (tui) => tui.dispatch({ type: "toggleTodos" })],
 	["app.exit", (tui) => tui.exitIfEmpty()],
 	["app.cancel", (tui) => tui.cancel()],
@@ -122,7 +121,7 @@ class MakoraTui implements CommandHost {
 	#feed: SessionFeed | undefined;
 	/** Feeds of the open session's conversations shown so far, kept so switching back keeps their local lines. */
 	readonly #feeds = new Map<ConversationId, SessionFeed>();
-	readonly #aside = new Aside(this);
+	readonly #aside: Aside;
 	#unsubscribeFeed: (() => void) | undefined;
 	#unsubscribeNotices: (() => void) | undefined;
 	/** The branch, or short commit, of the active conversation's folder. */
@@ -158,6 +157,12 @@ class MakoraTui implements CommandHost {
 			scrollToEndIndicator: () => theme.band(theme.accent(" ↓ jump to latest ")),
 		});
 		this.dialogs = new Dialogs(this.#tui);
+		this.#aside = new Aside({
+			tui: this.#tui,
+			feed: () => this.feed(),
+			info: (message) => this.info(message),
+			notice: (message) => this.notice(message),
+		});
 		this.#editor = new RoundedEditor(this.#tui, editorTheme, { paddingX: 1 });
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), options.cwd));
 		this.#editor.onSubmit = (text) => this.#submitted(text, "steer");
@@ -399,25 +404,13 @@ class MakoraTui implements CommandHost {
 		return true;
 	}
 
-	/** Open a temporary aside thread over the main conversation, or show the one already open. */
+	/** Open the aside pane over the main screen, or focus the one already open. */
 	openAside(): Promise<void> {
 		return this.#aside.open();
 	}
 
-	/** Ctrl+T in the aside: queue its last answer to the main conversation. */
-	sendAside(): boolean {
-		return this.#aside.send(this.#feed, (error) => this.notice(describeError(error)));
-	}
-
 	sendQueued(all: boolean): Promise<void> {
 		return sendQueued(this, all);
-	}
-
-	/** The kept feed of conversation `id`, forgotten here: the aside discards its own. */
-	takeFeed(id: ConversationId): SessionFeed | undefined {
-		const feed = this.#feeds.get(id);
-		this.#feeds.delete(id);
-		return feed;
 	}
 
 	async activate(id: ConversationId): Promise<void> {
@@ -472,11 +465,7 @@ class MakoraTui implements CommandHost {
 		// An open autocomplete menu takes the key to close itself.
 		if (this.#editor.capturesViewportInput || feed === undefined || feed.conversation.id === feed.session.root.id)
 			return false;
-		void (async () => {
-			await this.activate(feed.session.root.id);
-			// Leaving the aside discards it: it is a place to work out a note, not a conversation to come back to.
-			if (this.#aside.is(feed.conversation.id)) await this.#aside.discard();
-		})().catch((error: unknown) => this.notice(describeError(error)));
+		void this.activate(feed.session.root.id).catch((error: unknown) => this.notice(describeError(error)));
 		return true;
 	}
 
@@ -907,10 +896,7 @@ class MakoraTui implements CommandHost {
 		const feed = this.#feed;
 		return topBar(
 			{
-				viewing:
-					feed === undefined
-						? undefined
-						: viewingLabel(this.#aside.is(feed.conversation.id), feed.agent, feed.fork),
+				viewing: feed === undefined ? undefined : viewingLabel(feed.agent, feed.fork),
 				title: feed?.session.meta.title,
 				cwd: tildify(feed?.state.cwd ?? this.#options.cwd),
 				costUsd: feed?.state.costUsd ?? 0,

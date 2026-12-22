@@ -67,7 +67,7 @@ export interface CommandHost {
 	/** Submit `input` to the active conversation as user input. */
 	/** Submit input to the shown conversation; while a turn runs it steers, unless `whenBusy` says to queue it. */
 	submit(input: UserInput, whenBusy?: WhenBusy): Promise<void>;
-	/** Open a temporary aside thread over the main conversation, or return to the one already open. */
+	/** Open the floating aside pane over the main screen, or focus the one already open. */
 	openAside(): Promise<void>;
 	/** Send the queued prompts of the active conversation into its running turn now, the first one or all. */
 	sendQueued(all: boolean): Promise<void>;
@@ -100,7 +100,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 	new: { description: "Start a new session in this directory", run: (host) => host.switchSession(undefined) },
 	// The note goes in as a follow-up; without one, the temporary thread where a longer note is worked out opens.
 	btw: {
-		description: "Queue a passing note as a follow-up, or open a temporary aside thread: [text]",
+		description: "Queue a passing note as a follow-up, or open a floating aside pane: [text]",
 		// A passing note waits for the running turn to end; Enter steers, which would interrupt it.
 		run: async (host, args) => (args === "" ? host.openAside() : host.submit(args, "followUp")),
 	},

@@ -124,13 +124,15 @@ opens its diff against the fork point. The main conversation cannot be removed, 
 Details of every column and key: [subagents.md](subagents.md#the-dashboard). Forks:
 [sessions.md](sessions.md#forks).
 
-## Aside thread
+## Aside pane
 
 ![/btw opens a read-only aside; Ctrl+T sends its answer to the main conversation](../demos/aside.gif)
 
-`/btw` opens a temporary thread beside the main conversation, forked from it, where the model may only `read`: a place
-to ask about something without touching the work. Ctrl+T queues its last answer to the main conversation as a
-follow-up and closes it; Esc discards it. `/btw <text>` queues a note to the running turn instead, and `/send [all]`
+`/btw` opens a floating pane over the main screen with a temporary thread forked from the main conversation, where the
+model may only `read`: a place to ask about something without touching the work. The main screen stays as it was behind
+the pane. The pane shows the newest lines and has its own editor; PgUp and PgDn (`app.aside.pageUp`,
+`app.aside.pageDown`) scroll back and forward. Ctrl+T (`app.aside.send`) queues its last answer to the main
+conversation as a follow-up and closes it; Esc discards it. `/btw <text>` queues a note to the running turn instead, and `/send [all]`
 sends queued prompts into the running turn now.
 
 ## Keys
@@ -145,7 +147,7 @@ sends queued prompts into the running turn now.
 | Ctrl+A | Agents dashboard | `app.agents` |
 | Ctrl+L | Model picker | `app.model.select` |
 | Ctrl+G | Diff view ([diff.md](diff.md)) | `app.diff` |
-| Ctrl+T | Open or close the todo panel above the dock ([todos.md](todos.md)); in an aside, `app.aside.send` takes it first | `app.todos` |
+| Ctrl+T | Open or close the todo panel above the dock ([todos.md](todos.md)); while the aside pane is open, `app.aside.send` takes it first | `app.todos` |
 | Ctrl+V (also Alt+V on Windows) | Paste an image or one copied image file as an attachment, other copied files as paths, or text ([Images](#images)) | `app.clipboard.pasteImage` |
 | d (dashboard) | Diff of the selected agent's work against its base commit | `app.agents.diff` |
 | m (dashboard) | Merge the selected write subagent | `app.agents.merge` |

@@ -18,9 +18,12 @@ export const MAKORA_KEYBINDINGS = {
 	"app.back": { defaultKeys: "escape", description: "back to main" },
 	// Enter sends input into a running turn at its next step; this key queues it until the turn ends.
 	"app.message.followUp": { defaultKeys: "alt+enter", description: "queue after turn" },
-	// In a temporary aside thread: queue its last answer as a follow-up of the main conversation, then discard it.
+	// In the aside pane: queue its last answer as a follow-up of the main conversation, then discard the aside.
 	"app.aside.send": { defaultKeys: "ctrl+t", description: "send to main" },
-	// Shares ctrl+t with `app.aside.send`, which takes it only in an aside.
+	// The aside pane's scroll keys; only the pane reads them, so they may share keys with the editor's.
+	"app.aside.pageUp": { defaultKeys: "pageUp", description: "scroll back" },
+	"app.aside.pageDown": { defaultKeys: "pageDown", description: "scroll forward" },
+	// Shares ctrl+t with `app.aside.send`, which takes it only while the aside pane is open.
 	"app.todos": { defaultKeys: "ctrl+t", description: "todos" },
 	"app.plan": { defaultKeys: "ctrl+p", description: "plan" },
 	// The plan pane's own keys; only the pane reads them, so they may share keys with the editor's.
