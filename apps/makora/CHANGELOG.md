@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.16](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.16) - 2026-12-22
+
+### Features
+
+- **makora:** open the todo panel by itself when a list appears and keep its dock item visible ([fd9d110](https://github.com/mr-jones123/makora/commit/fd9d1108f88af3095e1a6a5df3ff785ed1743d8e))
+
 ## [0.9.15](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.15) - 2026-12-22
 
 ### Features
