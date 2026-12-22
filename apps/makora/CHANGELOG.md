@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.15](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.15) - 2026-12-22
+
+### Features
+
+- **makora:** plan mode fans research out to review subagents and bash jobs ([d0b1977](https://github.com/mr-jones123/makora/commit/d0b19772fc320252277b5c8aa1ac8ce621a9b863))
+
 ## [0.9.14](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.14) - 2026-12-22
 
 ### Fixes
