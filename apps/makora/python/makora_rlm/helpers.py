@@ -9,7 +9,7 @@ import base64
 import io
 import os
 import sys
-from typing import Any, Literal, Protocol
+from typing import Any, Iterator, Literal, Protocol
 
 from makora_rlm.protocol import HostMethod
 
@@ -272,6 +272,14 @@ class Memory:
         )
 
 
+class _AwaitableList(list[dict[str, Any]]):
+    """`todos.list()`'s items: a list the cell may also `await`, like the other todos helpers."""
+
+    def __await__(self) -> Iterator[Any]:
+        yield from ()
+        return self
+
+
 class Todos:
     """`todos` in a cell: this conversation's todo list. Each item says what to do and what shows it is done
     (`done_when`); it is done only with evidence, and at most one item is being worked on."""
@@ -309,8 +317,8 @@ class Todos:
 
     def list(self) -> list[dict[str, Any]]:
         """The items, oldest first: `id`, `text`, `doneWhen` and `status` (`{"kind": "open" | "doing" | "done" |
-        "blocked", ...}`)."""
-        return self._host.call_sync("todos", {"action": "list"})
+        "blocked", ...}`). Synchronous; `await todos.list()` is accepted too."""
+        return _AwaitableList(self._host.call_sync("todos", {"action": "list"}))
 
     def __repr__(self) -> str:
         return (

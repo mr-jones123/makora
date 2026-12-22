@@ -104,15 +104,17 @@ describe("the todos helper in a cell", () => {
 	it("sets, starts and closes items in the conversation's document, and lists them", async () => {
 		const session = await open();
 		try {
-			await cell(
+			const output = await cell(
 				session.root,
 				[
 					'await todos.set([{"text": "parse the flag", "done_when": "flags test passes"}, {"text": "document it", "done_when": "docs name it"}])',
 					'await todos.start("t1")',
 					'await todos.done("t1", "flags test: 4 passed")',
 					'print([(item["id"], item["status"]["kind"]) for item in todos.list()])',
+					'print("awaited", len(await todos.list()))',
 				].join("\n"),
 			);
+			assert.match(output, /awaited 2/);
 			assert.deepEqual(
 				(await items(session)).map((item) => [item.id, item.status]),
 				[
