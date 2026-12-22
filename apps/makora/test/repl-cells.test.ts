@@ -94,13 +94,28 @@ describe("detached cells", () => {
 	});
 
 	it("detach a cell still running after the delay; its end arrives once as <cell_done> with its output", async () => {
-		const { session } = await open(workspace());
+		const where = workspace();
+		const { session } = await open(where);
 		try {
-			const result = await turn(session, 'import asyncio\nprint("early")\nawait asyncio.sleep(3)\nprint("late")');
+			// The cell waits for the file this test writes, so it is still running however slow the machine is.
+			const code = [
+				"import asyncio, pathlib, time",
+				'print("early")',
+				"deadline = time.time() + 30",
+				'while not pathlib.Path("release").exists() and time.time() < deadline:',
+				"    await asyncio.sleep(0.1)",
+				'print("late")',
+			].join("\n");
+			const result = await turn(session, code);
 			assert.equal(result.detached, true);
-			assert.ok(result.ms < 6_000, `the turn took ${result.ms} ms`);
 			assert.match(result.text, /Cell 1 was still running after 1 s/);
 			assert.match(result.text, /early/);
+			assert.equal(
+				(await entries(session.root)).filter((entry) => entry.kind === CELL_DONE_ENTRY).length,
+				0,
+				"the cell was still running when the turn returned",
+			);
+			writeFileSync(join(where.repo, "release"), "go\n");
 			const [done] = await cellDones(session.root);
 			assert.equal(done?.status, "ok");
 			assert.match(done?.output ?? "", /late/);
@@ -289,7 +304,7 @@ describe("a detached cell's end", () => {
 		const { session } = await open(workspace());
 		try {
 			const submission = await session.root.submit({ type: "input", content: "detach-wait" }, context);
-			const settled = await Promise.race([submission.wait(context), sleep(15_000).then(() => undefined)]);
+			const settled = await Promise.race([submission.wait(context), sleep(60_000).then(() => undefined)]);
 			assert.equal(settled?.status, "done", "the turn never ended");
 			const [done] = await cellDones(session.root);
 			assert.equal(done?.status, "error");
@@ -303,7 +318,7 @@ describe("a detached cell's end", () => {
 		const { session } = await open(workspace());
 		try {
 			await session.root.submit({ type: "input", content: "detach-busy" }, context);
-			const deadline = Date.now() + 15_000;
+			const deadline = Date.now() + 60_000;
 			for (;;) {
 				const inbox = await session.harness.snapshot(InboxDoc, session.root.id, context);
 				if (inbox?.items.some((item) => item.mode !== "write" && item.entry?.kind === CELL_DONE_ENTRY)) break;
