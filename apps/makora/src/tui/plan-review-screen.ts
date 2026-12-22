@@ -3,7 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type Component, VStack } from "@earendil-works/pi-tui";
-import { type PlanAnswer, planSlices } from "../repl/plan-review.ts";
+import { type PlanAnswer, planSlices, planTitle } from "../repl/plan-review.ts";
 import { Line, rule } from "./bars.ts";
 import type { Dialogs } from "./dialogs.ts";
 import { PlanReviewView } from "./plan-review-view.ts";
@@ -88,8 +88,16 @@ export class PlanReviewScreen {
 		if (feed === undefined || review?.kind !== "pending") return this.#host.close();
 		const { path, at } = review;
 		let answer: PlanAnswer;
-		if (kind === "approve") answer = { kind, path, at, slices: planSlices(this.view.markdown) };
-		else {
+		if (kind === "approve") {
+			const title = planTitle(this.view.markdown);
+			answer = {
+				kind,
+				path,
+				at,
+				slices: planSlices(this.view.markdown),
+				...(title === undefined ? {} : { title }),
+			};
+		} else {
 			const feedback = (await this.#host.dialogs.input("What should change in the plan?"))?.trim();
 			if (feedback === undefined || feedback === "") return;
 			answer = { kind, path, at, feedback };

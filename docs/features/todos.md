@@ -16,7 +16,7 @@ you can check, not whatever the model says.
   | `await todos.start(id, by=None)` | Work on `id`; the item worked on before goes back to open. `by` names who does it: `session` (the default) or a subagent's name |
   | `await todos.done(id, evidence)` | Close `id` with what shows its `done_when` holds |
   | `await todos.block(id, reason)` | Mark `id` blocked, with why |
-  | `todos.list()` | The items: `id`, `text`, `doneWhen`, `status` |
+  | `todos.list()` | The items: `id`, `text`, `doneWhen`, `status` (sync; `await todos.list()` is accepted too) |
 
 - Refused with `HostError`, the list unchanged: an item without `done_when` or text, `done` without evidence, `block`
   without a reason, an id the list does not have.

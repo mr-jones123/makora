@@ -45,7 +45,8 @@ after a turn still running.
 
 Approving seeds one todo item per numbered item of the plan's `## Slices` section; the item's `Done when:` text (on its
 line or a line indented under it) becomes the item's `done_when`, and a slice without one gets "the plan's Checks for
-this slice pass". A plan without a Slices section leaves the todo list as it is.
+this slice pass". The list's intent title (the todo panel's heading) becomes the plan's first `# ` heading when it has
+one. A plan without a Slices section leaves the todo list as it is.
 
 Where nobody can review (print mode, a subagent), `plan_ready` records nothing and answers "no reviewer here; plan mode
 stays on". A detached cell cannot call it. Each `plan_ready` opens the screen once; calling it again after changing the

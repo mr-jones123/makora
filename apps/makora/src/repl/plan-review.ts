@@ -6,7 +6,7 @@ import { resolve, sep } from "node:path";
 import { type ConversationId, defineDoc, defineTool, type ToolRegistration, type Tx } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import { identityOf } from "../agents/family.ts";
-import { setTodos, type TodoSeed } from "../todos.ts";
+import { setTodos, setTodosIntent, type TodoSeed } from "../todos.ts";
 import { PlanModeDoc } from "./plan-mode.ts";
 
 /** Where a conversation's plan review stands: none asked, waiting on the user, or the user's answer. */
@@ -21,7 +21,14 @@ export type PlanReview =
  * or keep planning with what should change.
  */
 export type PlanAnswer =
-	| { readonly kind: "approve"; readonly path: string; readonly at: number; readonly slices: readonly TodoSeed[] }
+	| {
+			readonly kind: "approve";
+			readonly path: string;
+			readonly at: number;
+			readonly slices: readonly TodoSeed[];
+			/** The plan's title, which names the seeded todo list; absent when the plan has no `# ` heading. */
+			readonly title?: string;
+	  }
 	| { readonly kind: "revise"; readonly path: string; readonly at: number; readonly feedback: string };
 
 /** `makora.plan-review` on a conversation: the review of the plan its model handed over last. */
@@ -113,6 +120,13 @@ export async function recordAnswer(tx: Tx, conversationId: ConversationId, answe
 	doc.review = { kind: "approved", path: answer.path, at: answer.at };
 	(await tx.doc(PlanModeDoc, conversationId)).on = false;
 	if (answer.slices.length > 0) await setTodos(tx, conversationId, answer.slices);
+	if (answer.title !== undefined) await setTodosIntent(tx, conversationId, answer.title);
+}
+
+/** The plan's title: its first `# ` heading, trimmed, or undefined when it has none. */
+export function planTitle(markdown: string): string | undefined {
+	const line = markdown.split("\n").find((each) => /^#\s+\S/.test(each));
+	return line === undefined ? undefined : line.replace(/^#\s+/, "").trim();
 }
 
 /** What a slice without a "Done when:" line is done by. */

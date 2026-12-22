@@ -77,6 +77,15 @@ export async function setTodos(
 }
 
 /**
+ * Set what the work is for (`intent`) on conversation `conversationId`'s todo list, inside `tx`. The entry point for
+ * naming a list from outside a cell, such as an approved plan's title.
+ */
+export async function setTodosIntent(tx: Tx, conversationId: ConversationId, intent: string): Promise<void> {
+	const doc = await tx.doc(TodosDoc, conversationId);
+	doc.intent = required(intent, "an intent needs text");
+}
+
+/**
  * `items` after `change`. Throws, naming the rule, for an item without text or "done when", a `done` without evidence, a
  * `block` without a reason, or an id the list does not have. At most one item is `doing`: starting one moves the item
  * being worked on back to `open`.

@@ -12,6 +12,7 @@ import {
 	type PlanAnswer,
 	PlanReviewDoc,
 	planSlices,
+	planTitle,
 	recordAnswer,
 	SLICE_DONE_DEFAULT,
 } from "../src/repl/plan-review.ts";
@@ -133,6 +134,12 @@ describe("a plan's slices as todo items", () => {
 		]);
 		assert.deepEqual(planSlices("# Plan\n1. no slices section"), []);
 	});
+
+	it("takes the plan's title from its first `# ` heading", () => {
+		assert.equal(planTitle("# Plan\n\n## Why\nbody"), "Plan");
+		assert.equal(planTitle("  ## Slices\n1. x\n"), undefined);
+		assert.equal(planTitle("no heading at all"), undefined);
+	});
 });
 
 /** A session on a pending review of a two-slice plan; `reopen` closes it and opens it again, as a restart does. */
@@ -142,7 +149,8 @@ async function pendingReview(): Promise<{
 	reopen: () => Promise<MakoraSession>;
 }> {
 	let session = await open({ reviewsPlans: true });
-	const path = writePlan(session, "# Plan\n## Slices\n1. One. Done when: one passes.\n2. Two.\n");
+	const plan = "# Plan\n## Slices\n1. One. Done when: one passes.\n2. Two.\n";
+	const path = writePlan(session, plan);
 	await session.harness.commit(async (tx) => {
 		(await tx.doc(PlanModeDoc, session.root.id)).on = true;
 		(await tx.doc(PlanReviewDoc, session.root.id)).review = { kind: "pending", path, at: 7 };
@@ -152,7 +160,7 @@ async function pendingReview(): Promise<{
 		session,
 		answer: async (kind) =>
 			kind === "approve"
-				? { kind, path, at: 7, slices: planSlices("## Slices\n1. One. Done when: one passes.\n2. Two.") }
+				? { kind, path, at: 7, slices: planSlices(plan), title: planTitle(plan) }
 				: { kind, path, at: 7, feedback: "split slice 2" },
 		reopen: async () => {
 			const meta = readSession(openApp(home, true).paths.sessions, session.meta.id)!;
@@ -194,9 +202,23 @@ describe("answering a plan review", () => {
 					["Two.", SLICE_DONE_DEFAULT],
 				],
 			);
+			assert.equal((await session.harness.snapshot(TodosDoc, session.root.id, context))?.intent, "Plan");
 			assert.ok((await userTexts(session)).includes(`Plan approved: implement ${answer.path}.`));
 		} finally {
 			await session.close();
+		}
+	});
+
+	it("leaves the todo list's intent alone when the approving answer carries no title", async () => {
+		const review = await pendingReview();
+		const withTitle = await review.answer("approve");
+		assert.ok(withTitle.kind === "approve");
+		const answer: PlanAnswer = { kind: "approve", path: withTitle.path, at: withTitle.at, slices: withTitle.slices };
+		await (await review.session.answerPlan(review.session.root, answer, context))?.wait(context);
+		try {
+			assert.equal((await review.session.harness.snapshot(TodosDoc, review.session.root.id, context))?.intent, "");
+		} finally {
+			await review.session.close();
 		}
 	});
 
