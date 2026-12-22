@@ -19,7 +19,7 @@ Top to bottom:
 ### Mermaid diagrams
 
 A ```` ```mermaid ```` block in the model's answer draws as box art in the theme's colors (borders, labels, edges),
-the same renderer as the plan pane. The block shows as source while it streams and is drawn once its closing fence
+the same renderer as the plan review screen. The block shows as source while it streams and is drawn once its closing fence
 arrives, so it never reflows token by token. A diagram that cannot be drawn, or is wider than the screen, stays as
 source; one drawn with warnings stays as source with the first warning below it.
 

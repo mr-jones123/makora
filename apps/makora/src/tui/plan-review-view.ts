@@ -1,13 +1,12 @@
 // The plan review screen: the plan the model handed over with `plan_ready`, drawn in full and scrollable, with the
 // user's answers in its hint row: approve and implement, keep planning, or close and answer later.
 import { basename, dirname } from "node:path";
-import { type Component, getKeybindings, isKeyRelease } from "@earendil-works/pi-tui";
+import { type Component, getKeybindings, isKeyRelease, Markdown } from "@earendil-works/pi-tui";
 import { tildify } from "../paths.ts";
 import { hintLine, spread } from "./bars.ts";
 import { MAKORA_KEYBINDINGS, type MakoraKeybinding, pressedBindings } from "./keybindings.ts";
-import { type PlanRow, planRows } from "./plan-doc.ts";
-import { renderPlanRows } from "./plan-pane.ts";
-import { theme } from "./theme.ts";
+import { mermaidTransform } from "./mermaid.ts";
+import { markdownTheme, theme } from "./theme.ts";
 
 /** What the screen's answer keys do. */
 export interface PlanReviewActions {
@@ -30,7 +29,8 @@ export class PlanReviewView implements Component {
 	readonly #actions: PlanReviewActions;
 	#path = "";
 	#markdown = "";
-	#rows: PlanRow[] = [];
+	/** The plan rendered as markdown, the same renderer as the transcript's answers. */
+	readonly #doc = new Markdown("", 0, 0, markdownTheme, undefined, { transform: mermaidTransform });
 	/** The body line the window starts at, clamped to the content at the next render. */
 	#top = 0;
 
@@ -43,7 +43,7 @@ export class PlanReviewView implements Component {
 	open(path: string, markdown: string): void {
 		this.#path = path;
 		this.#markdown = markdown;
-		this.#rows = planRows(markdown);
+		this.#doc.setText(markdown);
 		this.#top = 0;
 	}
 
@@ -52,7 +52,9 @@ export class PlanReviewView implements Component {
 		return this.#markdown;
 	}
 
-	invalidate(): void {}
+	invalidate(): void {
+		this.#doc.invalidate();
+	}
 
 	handleInput(data: string): void {
 		if (isKeyRelease(data)) return;
@@ -85,7 +87,7 @@ export class PlanReviewView implements Component {
 	}
 
 	render(width: number): string[] {
-		const lines = renderPlanRows(this.#rows, width);
+		const lines = this.#doc.render(width);
 		const height = this.#height();
 		this.#top = Math.max(0, Math.min(this.#top, lines.length - height));
 		return lines.slice(this.#top, this.#top + height);

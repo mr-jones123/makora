@@ -1,28 +1,9 @@
-// Drawing mermaid in the terminal through lovely-mermaid: the plan pane's diagrams, and the transcript's mermaid fences
-// as themed box art. A port of pi's mermaid transformer (MIT).
+// Drawing mermaid in the terminal through lovely-mermaid: the transcript's and the plan review's mermaid fences as
+// themed box art. A port of pi's mermaid transformer (MIT).
 
-import { getCapabilities, Marked, type Token, truncateToWidth } from "@earendil-works/pi-tui";
+import { getCapabilities, Marked, type Token } from "@earendil-works/pi-tui";
 import { type AnsiTheme, type MermaidArt, render, toAnsi } from "lovely-mermaid";
 import { type Paint, theme } from "./theme.ts";
-
-/** The diagram `source` as terminal lines at most `width` columns, or the framed source when it cannot be drawn. */
-export function renderMermaid(source: string, width: number): string[] {
-	const rows = source.split("\n");
-	if (width < 4) return rows;
-	const art = draw(source);
-	if (art === null || art.width > width) return boxed(rows, width);
-	return art.plain.map((line) => truncateToWidth(line, width, "…"));
-}
-
-/** `rows` in a single-line box of `width` columns. */
-function boxed(rows: readonly string[], width: number): string[] {
-	const inner = width - 2;
-	return [
-		`┌${"─".repeat(inner)}┐`,
-		...rows.map((row) => `│${truncateToWidth(row, inner)}│`),
-		`└${"─".repeat(inner)}┘`,
-	];
-}
 
 /** The art of `source`, or null when lovely-mermaid cannot draw it. */
 function draw(source: string): MermaidArt | null {

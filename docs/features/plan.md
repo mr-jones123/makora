@@ -26,8 +26,9 @@ file under the session's plans folder (a `HostError` otherwise), records the con
 document as pending and returns at once: the model does not wait on you, so no cell is parked and a restart loses
 nothing.
 
-The TUI then opens the review screen: the whole plan, drawn as in the plan pane (headings, steps, mermaid as box art),
-titled `Plan ready: <file>`, scrolled with the select keys. Its hint row has the three answers:
+The TUI then opens the review screen: the whole plan, drawn with the transcript's markdown renderer (headings, bold,
+lists, code blocks, tables, and mermaid as box art when it fits the width), titled `Plan ready: <file>`, scrolled with
+the select keys. Its hint row has the three answers:
 
 | Key | Answer | Effect |
 |---|---|---|
