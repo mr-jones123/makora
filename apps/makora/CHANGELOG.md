@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.12](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.12) - 2026-12-22
+
+### Features
+
+- **makora:** show the /btw aside as a floating pane over the main screen ([8231a7d](https://github.com/mr-jones123/makora/commit/8231a7da803e47201f72b1ddb3b89e9210aa4c6b))
+
 ## [0.9.11](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.11) - 2026-12-22
 
 ### Features
