@@ -2,7 +2,7 @@
 // reason each closed with. The list is a document per conversation, which the `todos` tool behind a cell's helper of
 // that name reads and changes, one commit per change.
 import { type ConversationId, defineDoc, defineTool, type ToolRegistration, type Tx } from "@earendil-works/pi-durable";
-import { arr, lit, obj, type Static, str, union, unknown } from "@earendil-works/pi-schema";
+import { arr, lit, obj, opt, type Static, str, union, unknown } from "@earendil-works/pi-schema";
 import { AgentsDoc } from "./agents/docs.ts";
 import { identityOf } from "./agents/family.ts";
 
@@ -19,6 +19,8 @@ export type Todo = {
 	readonly text: string;
 	readonly doneWhen: string;
 	readonly status: TodoStatus;
+	/** Who is working on it: the session model (`session`) or a subagent's name; set when it is started. */
+	readonly by?: string;
 };
 
 /** An item to add: what to do and what shows it is done. */
@@ -28,7 +30,7 @@ export type TodoSeed = { readonly text: string; readonly doneWhen: string };
 export type TodoChange =
 	| { readonly kind: "set"; readonly items: readonly TodoSeed[] }
 	| { readonly kind: "add"; readonly item: TodoSeed }
-	| { readonly kind: "start"; readonly id: string }
+	| { readonly kind: "start"; readonly id: string; readonly by?: string }
 	| { readonly kind: "done"; readonly id: string; readonly evidence: string }
 	| { readonly kind: "block"; readonly id: string; readonly reason: string };
 
@@ -46,15 +48,17 @@ export const TODO_MARKS: Readonly<Record<TodoStatus["kind"], string>> = {
 	blocked: "⊘",
 };
 
-/** `makora.todos` on a conversation: its todo list, oldest item first. */
-export const TodosDoc = defineDoc<{ items: Todo[] }>({
+/** `makora.todos` on a conversation: what the work is for (`intent`) and its item list, oldest item first. */
+export const TodosDoc = defineDoc<{ intent: string; items: Todo[] }>({
 	kind: "makora.todos",
-	version: 1,
+	version: 2,
 	scope: "conversation",
 	history: "latest",
 	// A fork goes on with the list as it stands.
 	fork: "current",
-	initial: () => ({ items: [] }),
+	initial: () => ({ intent: "", items: [] }),
+	// v1 kept only the items, validated by the v1 schema; its list carries no intent.
+	migrate: (value) => ({ ...(value as { items: Todo[] }), intent: "" }),
 	checkpointWhen: () => true,
 });
 
@@ -86,7 +90,8 @@ export function changeTodos(items: readonly Todo[], change: TodoChange): Todo[] 
 		case "start":
 			find(items, change.id);
 			return items.map((item) => {
-				if (item.id === change.id) return { ...item, status: { kind: "doing" } };
+				if (item.id === change.id)
+					return { ...item, status: { kind: "doing" }, ...(change.by === undefined ? {} : { by: change.by }) };
 				return item.status.kind === "doing" ? { ...item, status: { kind: "open" } } : item;
 			});
 		case "done":
@@ -168,9 +173,10 @@ export function seedsOf(items: Static<typeof TodoSeedsSchema>): TodoSeed[] {
 
 const TodosParameters = union([
 	obj({ action: lit("list") }),
+	obj({ action: lit("intent"), text: str() }),
 	obj({ action: lit("set"), items: TodoSeedsSchema }),
 	obj({ action: lit("add"), text: str(), done_when: str() }),
-	obj({ action: lit("start"), id: str() }),
+	obj({ action: lit("start"), id: str(), by: opt(str()) }),
 	obj({ action: lit("done"), id: str(), evidence: str() }),
 	obj({ action: lit("block"), id: str(), reason: str() }),
 ]);
@@ -185,10 +191,16 @@ export const todosTool: ToolRegistration<typeof TodosParameters> = defineTool({
 	structuredOutputSchema: unknown(),
 	callers: ["tools"],
 	async execute(args, api, context) {
-		if (args.action === "list")
-			return result((await api.snapshot(TodosDoc, api.conversationId, context))?.items ?? []);
-		const change = changeOf(args);
+		if (args.action === "list") return result(await api.snapshot(TodosDoc, api.conversationId, context));
+		if (args.action === "intent") {
+			const intent = required(args.text, "an intent needs text");
+			await api.commit(async (tx) => {
+				(await tx.doc(TodosDoc, api.conversationId)).intent = intent;
+			}, context);
+			return result(await api.snapshot(TodosDoc, api.conversationId, context));
+		}
 		const self = await identityOf(api, api.conversationId, context);
+		const change = changeOf(args, self?.name ?? "session");
 		await api.commit(async (tx) => {
 			const doc = await tx.doc(TodosDoc, api.conversationId);
 			doc.items = changeTodos(doc.items, change);
@@ -198,18 +210,21 @@ export const todosTool: ToolRegistration<typeof TodosParameters> = defineTool({
 			parent.agents[self.name] = { ...parent.agents[self.name]!, todos: todoProgress(doc.items) };
 		}, context);
 		// The document's values belong to the commit; the list is read again once it is in.
-		return result((await api.snapshot(TodosDoc, api.conversationId, context))!.items);
+		return result(await api.snapshot(TodosDoc, api.conversationId, context));
 	},
 });
 
-function changeOf(args: Exclude<Static<typeof TodosParameters>, { action: "list" }>): TodoChange {
+function changeOf(
+	args: Exclude<Static<typeof TodosParameters>, { action: "list" | "intent" }>,
+	worker: string,
+): TodoChange {
 	switch (args.action) {
 		case "set":
 			return { kind: "set", items: seedsOf(args.items) };
 		case "add":
 			return { kind: "add", item: { text: args.text, doneWhen: args.done_when } };
 		case "start":
-			return { kind: "start", id: args.id };
+			return { kind: "start", id: args.id, by: args.by ?? worker };
 		case "done":
 			return { kind: "done", id: args.id, evidence: args.evidence };
 		case "block":
@@ -217,9 +232,15 @@ function changeOf(args: Exclude<Static<typeof TodosParameters>, { action: "list"
 	}
 }
 
-function result(items: Todo[]) {
+function result(doc: { intent: string; items: Todo[] } | undefined) {
+	const items = doc?.items ?? [];
 	const { done, total } = todoCounts(items);
-	const lines = items.map((item) => `${TODO_MARKS[item.status.kind]} ${item.id} ${item.text}`);
-	const text = total === 0 ? "no todos" : [`${done}/${total} done`, ...lines].join("\n");
+	const lines = items.map(
+		(item) =>
+			`${TODO_MARKS[item.status.kind]} ${item.id} ${item.text}${item.by === undefined ? "" : ` · ${item.by}`}`,
+	);
+	const intent = doc?.intent === undefined || doc.intent === "" ? [] : [doc.intent];
+	const text =
+		total === 0 && intent.length === 0 ? "no todos" : [...intent, `${done}/${total} done`, ...lines].join("\n");
 	return { output: [{ type: "text" as const, text }], structuredOutput: items };
 }

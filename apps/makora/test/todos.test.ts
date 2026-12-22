@@ -150,6 +150,55 @@ describe("the todos helper in a cell", () => {
 		}
 	});
 
+	it("sets the intent through the cell helper, and refuses empty text", async () => {
+		const session = await open();
+		try {
+			const output = await cell(
+				session.root,
+				[
+					'await todos.intent("  Ship the importer  ")',
+					"try:",
+					'    await todos.intent("   ")',
+					"except HostError as error:",
+					'    print("refused:", error)',
+				].join("\n"),
+			);
+			assert.match(output, /refused: an intent needs text/);
+			const doc = await session.harness.snapshot(TodosDoc, session.root.id, context);
+			assert.equal(doc?.intent, "Ship the importer");
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("records who is working on a started item: session, or a subagent name it is given", async () => {
+		const session = await open();
+		try {
+			await cell(
+				session.root,
+				[
+					'await todos.set([{"text": "a", "done_when": "x"}, {"text": "b", "done_when": "y"}])',
+					'await todos.start("t1")',
+					'await todos.start("t2", by="writer")',
+				].join("\n"),
+			);
+			assert.deepEqual(
+				(await items(session)).map((item) => [item.id, item.by]),
+				[
+					["t1", "session"],
+					["t2", "writer"],
+				],
+			);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("migrates a v1 document to an empty intent", () => {
+		const migrated = TodosDoc.definition.migrate?.({ items: TWO }, 1);
+		assert.deepEqual(migrated, { items: TWO, intent: "" });
+	});
+
 	it("is seeded from outside a cell by setTodos inside a commit", async () => {
 		const session = await open();
 		try {

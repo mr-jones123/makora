@@ -15,8 +15,8 @@ function list(n: number): Todo[] {
 	return changeTodos([], { kind: "set", items });
 }
 
-const render = (todos: readonly Todo[], open = true, width = 80) =>
-	new TodosPanel(() => ({ open, todos })).render(width).map((line) => stripTerminalSequences(line));
+const render = (todos: readonly Todo[], open = true, width = 80, intent = "") =>
+	new TodosPanel(() => ({ open, intent, todos })).render(width).map((line) => stripTerminalSequences(line));
 
 describe("the todo panel", () => {
 	it("draws each item's mark, id and text, then its done-when or why it is blocked", () => {
@@ -35,6 +35,24 @@ describe("the todo panel", () => {
 		]);
 	});
 
+	it("draws the intent title first, with the items below it", () => {
+		const lines = render(list(2), true, 80, "Ship the importer");
+		assert.deepEqual(lines.slice(0, 2), ["Ship the importer", "○ t1 step 1"]);
+		assert.equal(lines[1], "○ t1 step 1");
+	});
+
+	it("draws the intent alone when the list is empty, and nothing while closed", () => {
+		assert.deepEqual(render([], true, 80, "Ship the importer"), ["Ship the importer"]);
+		assert.deepEqual(render(list(2), false, 80, "Ship the importer"), []);
+	});
+
+	it("keeps the intent title and a long list within the rows and the width", () => {
+		const todos = changeTodos(list(20), { kind: "start", id: "t10" });
+		const lines = render(todos, true, 40, "A very long intent title that is cut to the panel's width");
+		assert.ok(lines.length <= MAX_TODO_ROWS);
+		assert.ok(lines.every((line) => visibleWidth(line) <= 40));
+	});
+
 	it("draws nothing while closed or while the list is empty", () => {
 		assert.deepEqual(render(list(2), false), []);
 		assert.deepEqual(render([]), []);
@@ -48,6 +66,11 @@ describe("the todo panel", () => {
 		assert.equal(lines[1], "○ t9 step 9");
 		assert.equal(lines[3], "◐ t10 step 10");
 		assert.equal(lines.at(-1), "↓ 7 more");
+	});
+
+	it("shows who is working on a started item after its text", () => {
+		const todos = changeTodos(list(2), { kind: "start", id: "t1", by: "writer" });
+		assert.equal(render(todos)[0], "◐ t1 step 1 · writer");
 	});
 
 	it("keeps every line within the width", () => {

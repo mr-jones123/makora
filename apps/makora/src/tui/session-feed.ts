@@ -94,6 +94,8 @@ export interface FeedState {
 	readonly planMode: boolean;
 	/** The conversation's todo list, oldest item first. */
 	readonly todos: readonly Todo[];
+	/** What the work is for: the todo panel's title, empty when unset. */
+	readonly todosIntent: string;
 	/** The review of the plan the conversation's model handed over last; `pending` while the user has not answered. */
 	readonly planReview: PlanReview;
 }
@@ -101,6 +103,7 @@ export interface FeedState {
 /** The documents a cell commits from inside its tool call, which the feed polls: the todo list and the plan review. */
 interface PolledDocs {
 	readonly todos: readonly Todo[];
+	readonly todosIntent: string;
 	readonly planReview: PlanReview;
 }
 
@@ -123,7 +126,7 @@ export class SessionFeed {
 	#usage: UsageState | undefined;
 	#agent: { model?: ModelRef; thinkingLevel?: ModelThinkingLevel; cwd?: string } = {};
 	#planMode = false;
-	#polled: PolledDocs = { todos: [], planReview: NO_REVIEW };
+	#polled: PolledDocs = { todos: [], todosIntent: "", planReview: NO_REVIEW };
 	#watch: ConversationWatch | undefined;
 	#graphWatch: TaskGraphWatch | undefined;
 	#derivedPending = false;
@@ -198,7 +201,7 @@ export class SessionFeed {
 			harness.snapshot(TodosDoc, this.conversation.id, BACKGROUND_CONTEXT),
 			harness.snapshot(PlanReviewDoc, this.conversation.id, BACKGROUND_CONTEXT),
 		]);
-		return { todos: todos?.items ?? [], planReview: review?.review ?? NO_REVIEW };
+		return { todos: todos?.items ?? [], todosIntent: todos?.intent ?? "", planReview: review?.review ?? NO_REVIEW };
 	}
 
 	/** Start watching; resolves once the first values are in. */
@@ -383,6 +386,7 @@ export class SessionFeed {
 			animating: busy || jobs.length > 0 || cells.length > 0 || runningTool,
 			planMode: this.#planMode,
 			todos: this.#polled.todos,
+			todosIntent: this.#polled.todosIntent,
 			planReview: this.#polled.planReview,
 		};
 	}

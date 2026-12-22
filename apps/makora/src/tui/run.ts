@@ -53,7 +53,7 @@ import { RoundedEditor } from "./rounded-editor.ts";
 import { SessionFeed } from "./session-feed.ts";
 import { COMPACT_SPLASH_HEIGHT, SPLASH_HEIGHT, Splash, type SplashVariant } from "./splash.ts";
 import { editorTheme, theme } from "./theme.ts";
-import { TodosPanel } from "./todos-panel.ts";
+import { TodosPanel, todosPanelSource } from "./todos-panel.ts";
 import { TranscriptView } from "./transcript-view.ts";
 import { INITIAL_UI, reduceUi, type UiAction, type UiState } from "./ui-state.ts";
 
@@ -199,7 +199,7 @@ class MakoraTui implements CommandHost {
 					() => this.#frame,
 				),
 			),
-			new TodosPanel(() => ({ open: this.#ui.todos, todos: this.#feed?.state.todos ?? [] })),
+			new TodosPanel(() => todosPanelSource(this.#ui.todos, this.#feed?.state)),
 			rule(),
 			new Line(() => this.#dock()),
 			new Line((width) => this.#status(width)),

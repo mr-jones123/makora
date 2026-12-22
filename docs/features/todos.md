@@ -10,9 +10,10 @@ you can check, not whatever the model says.
 
   | Call | Effect |
   |---|---|
+  | `await todos.intent(text)` | Set what the work is for; the title shown above the list |
   | `await todos.set([{"text": ..., "done_when": ...}, ...])` | Replace the list; ids `t1`, `t2`, ... in order |
   | `await todos.add(text, done_when)` | Add one item with the next free id |
-  | `await todos.start(id)` | Work on `id`; the item worked on before goes back to open |
+  | `await todos.start(id, by=None)` | Work on `id`; the item worked on before goes back to open. `by` names who does it: `session` (the default) or a subagent's name |
   | `await todos.done(id, evidence)` | Close `id` with what shows its `done_when` holds |
   | `await todos.block(id, reason)` | Mark `id` blocked, with why |
   | `todos.list()` | The items: `id`, `text`, `doneWhen`, `status` |
@@ -34,8 +35,10 @@ you can check, not whatever the model says.
 
 - The dock ends with `todos 2/5 · t3 <text>`: items done of all, then the item being worked on. It is left out while
   the list is empty; a narrow row cuts the item's text first.
-- `ctrl+t` (`app.todos`, listed in `/keybindings`) opens and closes the panel above the dock: one row per item, `○`
-  open, `◐` doing, `●` done, `⊘` blocked, with its "done when" (or why it is blocked) dimmed below. A list longer than
+- `ctrl+t` (`app.todos`, listed in `/keybindings`) opens and closes the panel above the dock: the intent title (when
+  set) heads it, then one row per item, `○`
+  open, `◐` doing, `●` done, `⊘` blocked, with its "done when" (or why it is blocked) dimmed below; a
+  started item ends with who is doing it, `· session` or `· <agent name>`. A list longer than
   the panel's 12 rows shows the items around the one being worked on, with `↑ N more` and `↓ N more`. In an aside,
   `ctrl+t` still sends the aside's answer to main.
 - The panel follows the list within a second of a change, also while a cell is still running.
@@ -44,4 +47,5 @@ you can check, not whatever the model says.
 ## What it does not do
 
 - No list shared across conversations or sessions.
+- No intent across conversations: each conversation's own document holds its intent, like its items.
 - No automatic `done` when checks pass: the model says done and gives the evidence.

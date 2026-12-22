@@ -279,6 +279,10 @@ class Todos:
     def __init__(self, host: Host):
         self._host = host
 
+    async def intent(self, text: str) -> list[dict[str, Any]]:
+        """Set what the work is for: the title shown above the list, and never empty."""
+        return await self._host.call("todos", {"action": "intent", "text": text})
+
     async def set(self, items: list[dict[str, str]]) -> list[dict[str, Any]]:
         """Replace the list with `items`, each `{"text": ..., "done_when": ...}`; ids `t1`, `t2`, ... in order."""
         return await self._host.call("todos", {"action": "set", "items": items})
@@ -287,9 +291,13 @@ class Todos:
         """Add one item at the end; `done_when` says what shows it is done."""
         return await self._host.call("todos", {"action": "add", "text": text, "done_when": done_when})
 
-    async def start(self, id: str) -> list[dict[str, Any]]:
-        """Mark item `id` as the one being worked on; the item worked on before goes back to open."""
-        return await self._host.call("todos", {"action": "start", "id": id})
+    async def start(self, id: str, by: str | None = None) -> list[dict[str, Any]]:
+        """Mark item `id` as the one being worked on; the item worked on before goes back to open. `by` names the
+        subagent working on it (default: this conversation's own model)."""
+        params: dict[str, Any] = {"action": "start", "id": id}
+        if by is not None:
+            params["by"] = by
+        return await self._host.call("todos", params)
 
     async def done(self, id: str, evidence: str) -> list[dict[str, Any]]:
         """Mark item `id` done, with `evidence` that its `done_when` holds: a test name, a command and its result."""
@@ -306,8 +314,8 @@ class Todos:
 
     def __repr__(self) -> str:
         return (
-            "<makora todos: await todos.set([{text, done_when}, ...]), todos.add(text, done_when), todos.start(id), "
-            "todos.done(id, evidence), todos.block(id, reason), todos.list()>"
+            "<makora todos: todos.intent(text), await todos.set([{text, done_when}, ...]), todos.add(text, done_when), "
+            "todos.start(id, by=None), todos.done(id, evidence), todos.block(id, reason), todos.list()>"
         )
 
 
