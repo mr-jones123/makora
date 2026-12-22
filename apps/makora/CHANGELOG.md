@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.14](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.14) - 2026-12-22
+
+### Fixes
+
+- **makora:** render the plan review with the transcript's markdown renderer ([edbb471](https://github.com/mr-jones123/makora/commit/edbb4714fe725ddf6db10bf3d78775fce042f7d4))
+
 ## [0.9.13](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.13) - 2026-12-22
 
 ### Fixes
