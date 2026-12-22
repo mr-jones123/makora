@@ -27,6 +27,18 @@ Answer with a decision and the reason, then offer the alternative you dropped in
 
 Keep the plan in one file and rewrite it as the conversation moves instead of appending to it. Delete what the discussion rejected: a plan is the current decision, not its history.
 
+## Fan out the research
+
+A plan over more than one file is research, not memory. In plan mode nothing may be written, so every seat is a
+review child: `await spawn(name, brief, mode="review")` runs in its own checkout at HEAD and throws its changes
+away. Fan them out in one cell, one self-contained question each (how a subsystem works, where a constraint
+lives, what a change touches), and read them with `await collect(names)` or the `wait_agents` tool; cite their
+findings as `path:line`.
+
+Long commands go out as jobs: `r = await bash("...", yield_after=10)` returns at once and `await r.job.result()`
+waits; a `<job_result>` arrives when you end your turn. When two shapes could work, settle the shape with the
+`architect` skill, or an `arena` of review children.
+
 ## The file
 
 Write it under the folder this session's prompt names, as `<date>-<slug>.md`, with `<date>` as `YYYY-MM-DD` and a slug of three or four words. One plan per change; a second plan gets its own file.

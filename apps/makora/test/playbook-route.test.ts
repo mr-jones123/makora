@@ -135,6 +135,13 @@ describe("the plan mode entry", () => {
 		assert.match(text, /^\[playbook\] Plan mode is on\. Follow the plan skill below as its playbook/);
 		assert.equal(planModeEntry(INSTALL.skills, new Set(["plan"]), 1), undefined);
 	});
+
+	it("embeds the plan skill whole, with its review-subagent and job guidance", () => {
+		const text = (planModeEntry(INSTALL.skills, new Set(), 1)!.model![0] as { content: string }).content;
+		assert.match(text, /## Fan out the research/);
+		assert.match(text, /mode="review"/);
+		assert.match(text, /yield_after/);
+	});
 });
 
 describe("the index of makora's own skills", () => {

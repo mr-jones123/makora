@@ -18,6 +18,9 @@ plan is a file you can read, edit and later hand to a pull request.
   refuses, and the plan skill already covers reading the code.
 - With plan mode off, the plan skill opens for a request that asks to plan, design or think through a change, so the
   model writes the plan before the first edit even when you forget `/plan`.
+- Review subagents and bash jobs are allowed in plan mode: the plan skill says to fan research out with
+  `spawn(name, brief, mode="review")` and `collect`/`wait_agents`, settle contested shapes with `architect` or `arena`,
+  and start long commands as jobs (`bash(..., yield_after=...)`), as the playbooks ask outside plan mode.
 
 ## Review
 
