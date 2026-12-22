@@ -118,9 +118,9 @@ export function dockLine(dock: Dock): string {
 		theme.muted(`◌ ${dock.waiting} waiting`),
 		theme.muted(`${dock.worktrees} worktrees`),
 		...(dock.jobs > 0 ? [theme.shell(`${dock.jobs} ${dock.jobs === 1 ? "job" : "jobs"}`)] : []),
+		...todosItem(dock.todos ?? []),
 		...(kernel === undefined ? [] : [dock.kernel?.state === "dead" ? theme.warning(kernel) : theme.muted(kernel)]),
 		theme.muted(dock.context),
-		...todosItem(dock.todos ?? []),
 	].join(theme.dim(" · "));
 }
 

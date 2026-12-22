@@ -83,16 +83,28 @@ describe("the todo panel", () => {
 		assert.equal(open.todos, true);
 		assert.equal(reduceUi(open, { type: "toggleTodos" }).todos, false);
 	});
+
+	it("opens by itself when a todo list appears, then the toggle owns it until the list goes and comes back", () => {
+		const appeared = reduceUi(INITIAL_UI, { type: "todosPresent", present: true });
+		assert.equal(appeared.todos, true);
+		const closed = reduceUi(appeared, { type: "toggleTodos" });
+		assert.equal(closed.todos, false);
+		// The same list stays: nothing reopens it.
+		assert.equal(reduceUi(closed, { type: "todosPresent", present: true }).todos, false);
+		const gone = reduceUi(closed, { type: "todosPresent", present: false });
+		assert.equal(reduceUi(gone, { type: "todosPresent", present: true }).todos, true);
+	});
 });
 
 describe("the dock's todo item", () => {
 	const dock = { running: 0, waiting: 0, worktrees: 0, jobs: 0, context: "auto-compact on" };
 
-	it("shows done of total and the item worked on, last", () => {
+	it("shows done of total and the item worked on, before the kernel and compaction state", () => {
 		let todos = changeTodos(list(5), { kind: "done", id: "t1", evidence: "ok" });
 		todos = changeTodos(todos, { kind: "done", id: "t2", evidence: "ok" });
 		todos = changeTodos(todos, { kind: "start", id: "t3" });
-		assert.match(stripTerminalSequences(dockLine({ ...dock, todos })), / · todos 2\/5 · t3 step 3$/);
+		const line = stripTerminalSequences(dockLine({ ...dock, todos, kernel: { state: "running", variables: 3 } }));
+		assert.match(line, / · todos 2\/5 · t3 step 3 · py running 3 vars · auto-compact on$/);
 	});
 
 	it("is left out while the list is empty", () => {

@@ -33,9 +33,10 @@ you can check, not whatever the model says.
 
 ## In the TUI
 
-- The dock ends with `todos 2/5 · t3 <text>`: items done of all, then the item being worked on. It is left out while
-  the list is empty; a narrow row cuts the item's text first.
-- `ctrl+t` (`app.todos`, listed in `/keybindings`) opens and closes the panel above the dock: the intent title (when
+- The dock shows `todos 2/5 · t3 <text>` (items done of all, then the item being worked on) before the kernel label
+  and the compaction state, so a narrow row cuts those two first. It is left out while the list is empty.
+- The panel opens by itself when the shown conversation gets a list (plan approval seeds it, or `todos.set` fills
+  it); from then on `ctrl+t` (`app.todos`, listed in `/keybindings`) opens and closes it above the dock: the intent title (when
   set) heads it, then one row per item, `○`
   open, `◐` doing, `●` done, `⊘` blocked, with its "done when" (or why it is blocked) dimmed below; a
   started item ends with who is doing it, `· session` or `· <agent name>`. A list longer than

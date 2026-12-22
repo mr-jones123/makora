@@ -560,6 +560,11 @@ class MakoraTui implements CommandHost {
 		return this.#planReview.open();
 	}
 
+	/** Open the todo panel by itself when the shown conversation's list goes from empty to one. */
+	#observeTodos(feed: SessionFeed): void {
+		this.dispatch({ type: "todosPresent", present: feed.state.todos.length > 0 });
+	}
+
 	/** Open the review screen on its own for a plan just handed over, unless the user is elsewhere. */
 	#offerReview(): void {
 		this.#planReview.offer(this.#ui.view.kind === "main" && !this.#tui.hasOverlay());
@@ -645,10 +650,12 @@ class MakoraTui implements CommandHost {
 		this.#unsubscribeFeed = feed.onChange(() => {
 			this.#styleEditor(feed);
 			this.#offerReview();
+			this.#observeTodos(feed);
 			this.#tui.requestRender();
 		});
 		this.#styleEditor(feed);
 		this.#offerReview();
+		this.#observeTodos(feed);
 		const { cwd } = feed.state;
 		this.#branch = gitBranch(cwd);
 		this.#editor.setAutocompleteProvider(new CombinedAutocompleteProvider(slashCommands(), cwd));
