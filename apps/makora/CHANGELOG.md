@@ -2,6 +2,16 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.17](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.17) - 2026-12-22
+
+### Features
+
+- **makora:** an approved plan names the todo list with the plan's title ([81b1865](https://github.com/mr-jones123/makora/commit/81b1865bcade07066f0d4cb175558b131ac8d344))
+
+### Fixes
+
+- **makora:** todos.list() accepts await like the other todo helpers ([0c50593](https://github.com/mr-jones123/makora/commit/0c505933eb6bf2f3eb1c4b864bbe892cf1c41c55))
+
 ## [0.9.16](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.16) - 2026-12-22
 
 ### Features
