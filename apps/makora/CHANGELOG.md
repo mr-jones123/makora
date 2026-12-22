@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.10](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.10) - 2026-12-22
+
+### Features
+
+- **makora:** refresh model catalogs with makora update --models ([57a28d4](https://github.com/mr-jones123/makora/commit/57a28d4fd5835953cb2ea029a29b972ed6829926))
+
 ## [0.9.9](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.9) - 2026-12-17
 
 ### Features
