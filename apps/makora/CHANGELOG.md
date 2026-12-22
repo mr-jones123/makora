@@ -2,6 +2,13 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.13](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.13) - 2026-12-22
+
+### Fixes
+
+- **makora:** make the detached-cell tests independent of machine speed ([7ed1676](https://github.com/mr-jones123/makora/commit/7ed1676b1224d358109b0a99e768ccc177f8053b))
+- **makora:** let node pick test workers from the machine's cores ([f677341](https://github.com/mr-jones123/makora/commit/f6773417cf6ceda370c9c90d59c7c28efb5a926c))
+
 ## [0.9.12](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.12) - 2026-12-22
 
 ### Features
