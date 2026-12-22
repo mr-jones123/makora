@@ -2,6 +2,12 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.11](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.11) - 2026-12-22
+
+### Features
+
+- **makora:** todo list intent title and who is working on each item ([87959c9](https://github.com/mr-jones123/makora/commit/87959c99f4419077d67ed55a4649fd4a729e1fa8))
+
 ## [0.9.10](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.10) - 2026-12-22
 
 ### Features
