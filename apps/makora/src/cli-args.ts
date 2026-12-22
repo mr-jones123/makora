@@ -30,6 +30,8 @@ export type CliCommand =
 	| { readonly kind: "setup" }
 	/** Install the latest release over this one. */
 	| { readonly kind: "update" }
+	/** Refresh provider model catalogs and persist them. */
+	| { readonly kind: "updateModels" }
 	/** Start a consolidation or a sweep for this directory's project, show a dream, or cancel one. */
 	| {
 			readonly kind: "dream";
@@ -75,6 +77,7 @@ export const USAGE = `Usage:
   makora rm <id>               delete a session, its worktrees, and its branches without work
   makora -p "<prompt>"         print mode: answer one prompt and exit
   makora update                update to the latest release
+  makora update --models       refresh model catalogs from providers
   makora setup                 build the Python environment REPL cells run in
   makora dream                 consolidate the claims sessions saved, in the background
   makora dream --sweep         read this project's recent sessions into memory, in the background
@@ -115,10 +118,11 @@ export function parseCli(argv: readonly string[], fakeEnv: string | undefined): 
 			case "ls":
 				return parseList(argv);
 			case "setup":
-			case "update":
 				return index === 0 && argv.length === 1
 					? { kind: arg }
 					: { kind: "error", message: `\`${arg}\` takes no options` };
+			case "update":
+				return parseUpdate(argv, index);
 			case "rm":
 				return index === 0 && argv.length === 2 && !argv[1]!.startsWith("-")
 					? { kind: "remove", id: argv[1]! }
@@ -173,6 +177,14 @@ export function parseCli(argv: readonly string[], fakeEnv: string | undefined): 
 		...(prompt === undefined ? {} : { prompt }),
 		...(model === undefined ? {} : { model }),
 	};
+}
+
+/** `makora update` (self) or `makora update --models` (refresh catalogs); `index` is where `update` sits. */
+function parseUpdate(argv: readonly string[], index: number): CliCommand {
+	if (index !== 0 || (argv.length !== 1 && !(argv.length === 2 && argv[1] === "--models"))) {
+		return { kind: "error", message: "`update` takes no options" };
+	}
+	return argv.length === 2 ? { kind: "updateModels" } : { kind: "update" };
 }
 
 /** `makora usage [id] [--json] [--last N [--here]]`, or undefined when `argv` is not a `usage` command. */

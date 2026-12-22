@@ -7,6 +7,8 @@ export interface HomePaths {
 	readonly home: string;
 	readonly sessions: string;
 	readonly auth: string;
+	/** Refreshed provider model catalogs, one JSON object keyed by provider id. */
+	readonly models: string;
 	readonly settings: string;
 	readonly keybindings: string;
 	readonly agents: string;
@@ -29,6 +31,7 @@ export function homePaths(home: string): HomePaths {
 		home,
 		sessions: join(home, "sessions"),
 		auth: join(home, "auth.json"),
+		models: join(home, "models.json"),
 		settings: join(home, "settings.json"),
 		keybindings: join(home, "keybindings.json"),
 		agents: join(home, "AGENTS.md"),

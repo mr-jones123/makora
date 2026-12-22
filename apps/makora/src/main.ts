@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { registerLazyBedrockProvider } from "@earendil-works/pi-ai/lazy-bedrock-provider";
 import { registerLazyOAuthFlows } from "@earendil-works/pi-ai/lazy-oauth";
 import { openApp } from "./app.ts";
-import { parseCli, type SessionChoice, USAGE, type UsageTarget } from "./cli-args.ts";
+import { type CliCommand, parseCli, type SessionChoice, USAGE, type UsageTarget } from "./cli-args.ts";
 import { describeBuild, INSTALL } from "./install.ts";
 import { ensurePythonEnv } from "./kernel/python-env.ts";
 import {
@@ -19,6 +19,7 @@ import {
 	wikiCommand,
 	wikiSetupCommand,
 } from "./memory/commands.ts";
+import { updateModelsCommand } from "./models-update.ts";
 import { homePaths, makoraHome, tildify } from "./paths.ts";
 import { runPrint } from "./print.ts";
 import { type MakoraSession, openEphemeralSession, openSession } from "./session.ts";
@@ -45,7 +46,37 @@ registerLazyBedrockProvider();
 const command = parseCli(process.argv.slice(2), process.env.MAKORA_FAKE);
 process.exit(await main());
 
+/** The commands that report and exit without touching a session. */
+type InfoCliCommand = Extract<CliCommand, { kind: "help" | "version" | "error" | "list" | "usage" }>;
+/** The commands that change app state without opening a session. */
+type ActionCliCommand = Extract<CliCommand, { kind: "remove" | "setup" | "update" | "updateModels" }>;
+/** Memory's background commands. */
+type MemoryCliCommand = Extract<CliCommand, { kind: "dream" | "dreamBench" | "dreamWorker" | "wiki" | "wikiSetup" }>;
+/** The TUI or print mode on one session. */
+type SessionCliCommand = Extract<CliCommand, { kind: "run" }>;
+
 async function main(): Promise<number> {
+	switch (command.kind) {
+		case "dream":
+		case "dreamBench":
+		case "dreamWorker":
+		case "wiki":
+		case "wikiSetup":
+			return memoryDispatch(command);
+		case "run":
+			return runSession(command);
+		case "remove":
+		case "setup":
+		case "update":
+		case "updateModels":
+			return actionDispatch(command);
+		default:
+			return infoDispatch(command);
+	}
+}
+
+/** Help, version, errors and reports over stored sessions. */
+async function infoDispatch(command: InfoCliCommand): Promise<number> {
 	switch (command.kind) {
 		case "help":
 			process.stdout.write(`${USAGE}\n`);
@@ -60,12 +91,26 @@ async function main(): Promise<number> {
 			return listCommand(command.all);
 		case "usage":
 			return usageCommand(command.target, command.json);
+	}
+}
+
+/** Session deletion, environment setup, and the two updates. */
+async function actionDispatch(command: ActionCliCommand): Promise<number> {
+	switch (command.kind) {
 		case "remove":
 			return removeCommand(command.id);
 		case "setup":
 			return setupCommand();
 		case "update":
 			return updateCommand();
+		case "updateModels":
+			return updateModelsCommand(openApp(makoraHome(), false).models);
+	}
+}
+
+/** Dream and wiki commands, all run through `memoryCommand`. */
+async function memoryDispatch(command: MemoryCliCommand): Promise<number> {
+	switch (command.kind) {
 		case "dream":
 			return memoryCommand(async (app) => {
 				if (command.action === "start") return dreamCommand(app, process.cwd(), "consolidate");
@@ -86,9 +131,11 @@ async function main(): Promise<number> {
 			return memoryCommand(async (app) => wikiCommand(app), false);
 		case "wikiSetup":
 			return memoryCommand(async (app) => wikiSetupCommand(app, command.vault, command.folder), false);
-		case "run":
-			break;
 	}
+}
+
+/** The `run` command: the TUI, or print mode on the session it opens. */
+async function runSession(command: SessionCliCommand): Promise<number> {
 	const app = openApp(makoraHome(), command.fake);
 	const cwd = process.cwd();
 	if (command.prompt === undefined) {

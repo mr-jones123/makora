@@ -56,6 +56,13 @@ Binding for Chord v2 (`packages/chord/src/`) and its tests, when writing and whe
 - When regressions tests for fixing a github issue, add a comment with the github issue number next to the test.
 - For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
 - Never commit unless the user asks.
+- `makora update --models` refreshes the runtime provider model catalogs into `<home>/models.json`. It does not rebuild the built-in catalog: that is `npm run generate-models -- --refresh-sources` in `packages/ai/catalog` (see its README), committed and released.
+
+## Working on makora
+
+- Do makora work in git worktrees branched from `origin/main` (for example `makora-guards`, `makora-ci`), never in the main checkout: it can hold other sessions' uncommitted work, and its local main can be behind origin.
+- Before pushing a makora branch, run `cd apps/makora && npm run check && npm test` with the full suite, not a filtered subset. `test/structure.test.ts` fails if `src/tui/run.ts` exceeds 993 lines or any other source file exceeds 700; split code rather than raising those caps.
+- Before any push or PR on github.com/mr-jones123/makora, switch to the mr-jones123 account: `gh auth switch -u mr-jones123 && gh auth setup-git`. The XLacap-TL account gets HTTP 403.
 
 ## Verifying makora
 

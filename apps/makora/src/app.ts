@@ -10,6 +10,7 @@ import type { WorktreeRoots } from "./agents/worktree.ts";
 import { openAuthStore } from "./auth/store.ts";
 import type { AuthStore } from "./auth/types.ts";
 import { createMakoraModels, FAKE_MODEL } from "./models.ts";
+import { FileModelsStore } from "./models-store.ts";
 import { type HomePaths, homePaths } from "./paths.ts";
 import { openSettings, type SettingsFile } from "./settings.ts";
 
@@ -33,7 +34,7 @@ export function openApp(home: string, fake: boolean): MakoraApp {
 	return {
 		paths,
 		auth,
-		models: createMakoraModels(auth, fake),
+		models: createMakoraModels(auth, fake, new FileModelsStore(paths.models)),
 		settings: openSettings(paths.settings),
 		images: { prepare: async (bytes, mimeType, limits) => (await photon).prepare(bytes, mimeType, limits) },
 		fake,

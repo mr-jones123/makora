@@ -1,6 +1,8 @@
 // Makora's model collection: every built-in provider, plus in fake mode (`--fake`, `MAKORA_FAKE=1`) a scripted faux
 // provider for demos and tests that drives the Python REPL by keywords in the prompt and answers in markdown. Its first
 // model sees images and its second does not, so both sides of image input can be tried.
+
+import type { ModelsStore } from "@earendil-works/pi-ai";
 import {
 	type CredentialStore,
 	calculateCost,
@@ -24,9 +26,13 @@ export const FAKE_MODEL: ModelRef = { provider: "faux", modelId: "faux-1" };
 /** The fake provider's second model, so tests and demos can run a tier or a subagent on a model the session is not on. */
 export const SECOND_FAKE_MODEL: ModelRef = { provider: "faux", modelId: "faux-2" };
 
-/** The built-in providers reading credentials from `credentials`, plus the fake provider when `fake`. */
-export function createMakoraModels(credentials: CredentialStore, fake: boolean): MutableModels {
-	const models = builtinModels({ credentials });
+/** The built-in providers reading credentials from `credentials` and their refreshed catalogs from `modelsStore`, plus the fake provider when `fake`. */
+export function createMakoraModels(
+	credentials: CredentialStore,
+	fake: boolean,
+	modelsStore: ModelsStore,
+): MutableModels {
+	const models = builtinModels({ credentials, modelsStore });
 	if (fake) addFakeProvider(models);
 	return models;
 }
