@@ -1,6 +1,6 @@
 // A file-backed store for refreshed provider catalogs: one JSON object under the makora home, written atomically so
 // a reader never sees a partial file.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ModelsStore, ModelsStoreEntry, ModelsStoreOperationOptions } from "@earendil-works/pi-ai";
 
@@ -25,11 +25,11 @@ export class FileModelsStore implements ModelsStore {
 	}
 
 	#writeAll(data: StoredModels): void {
-		const tmp = join(
-			dirname(this.#path),
-			`.${basename(this.#path)}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`,
-		);
-		writeFileSync(tmp, JSON.stringify(data));
+		const dir = dirname(this.#path);
+		// A fresh home has no folder yet, and the store is private to the user.
+		mkdirSync(dir, { recursive: true });
+		const tmp = join(dir, `.${basename(this.#path)}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
+		writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
 		renameSync(tmp, this.#path);
 	}
 

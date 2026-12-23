@@ -1,6 +1,6 @@
 // The file-backed models store: round-trips refreshed provider catalogs and never exposes a partial file.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -48,6 +48,15 @@ describe("the file-backed models store", () => {
 			const path = join(dir, "models.json");
 			await new FileModelsStore(path).write("a", entry(1));
 			assert.deepEqual(await new FileModelsStore(path).read("a"), entry(1));
+		});
+	});
+
+	it("creates a missing home folder and writes the file private to the user", async () => {
+		await withDir(async (dir) => {
+			const path = join(dir, "fresh-home", "models.json");
+			await new FileModelsStore(path).write("a", entry(1));
+			assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { a: entry(1) });
+			assert.equal(statSync(path).mode & 0o777, 0o600);
 		});
 	});
 
