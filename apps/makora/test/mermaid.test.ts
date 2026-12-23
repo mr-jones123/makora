@@ -21,11 +21,15 @@ describe("mermaidTransform", () => {
 		assert.equal(mermaidTransform(markdown, 80), markdown);
 	});
 
-	it("leaves a diagram wider than the width as source", () => {
+	it("draws a diagram wider than the width clipped to it, naming its columns", () => {
 		const markdown = fence(
 			"flowchart LR\nA[a long first label] --> B[a long second label] --> C[a long third label]",
 		);
-		assert.equal(mermaidTransform(markdown, 30), markdown);
+		const out = mermaidTransform(markdown, 30);
+		assert.notEqual(out, markdown);
+		assert.match(stripTerminalSequences(out), /[┌│─]/);
+		assert.match(stripTerminalSequences(out), /columns wide; clipped to 30/);
+		assert.ok(!stripTerminalSequences(out).includes("flowchart LR"));
 	});
 
 	it("leaves an open fence untouched while it streams", () => {

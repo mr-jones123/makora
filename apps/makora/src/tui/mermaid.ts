@@ -1,7 +1,7 @@
 // Drawing mermaid in the terminal through lovely-mermaid: the transcript's and the plan review's mermaid fences as
 // themed box art. A port of pi's mermaid transformer (MIT).
 
-import { getCapabilities, Marked, type Token } from "@earendil-works/pi-tui";
+import { getCapabilities, Marked, type Token, truncateToWidth } from "@earendil-works/pi-tui";
 import { type AnsiTheme, type MermaidArt, render, toAnsi } from "lovely-mermaid";
 import { type Paint, theme } from "./theme.ts";
 
@@ -18,8 +18,9 @@ function draw(source: string): MermaidArt | null {
 const markdownParser = new Marked();
 
 /**
- * `markdown` with each closed mermaid fence that fits `width` replaced by rows of themed box art; a fence that cannot
- * be drawn, is wider than `width` or is still open (streaming) stays as written.
+ * `markdown` with each closed mermaid fence replaced by rows of themed box art; an open fence (streaming) or one that
+ * cannot be drawn stays as written. A diagram wider than `width` is drawn clipped to it, with a warning naming its
+ * columns.
  */
 export function mermaidTransform(markdown: string, width: number): string {
 	if (!markdown.includes("mermaid")) return markdown;
@@ -28,13 +29,19 @@ export function mermaidTransform(markdown: string, width: number): string {
 		.map((token) => {
 			if (!isClosedMermaid(token)) return token.raw;
 			const art = draw(token.text);
-			if (art === null || art.width > width) return token.raw;
+			if (art === null) return token.raw;
 			if (art.warnings.length > 0) {
 				const suffix = art.warnings.length > 1 ? ` (+${art.warnings.length - 1} more)` : "";
 				return `${token.raw}\n${codeSpan(theme.warning(`Mermaid diagram not rendered: ${art.warnings[0]}${suffix}`))}  \n`;
 			}
-			// Markdown hard breaks keep every diagram row on its own line.
-			return `${themedLines(art).map(codeSpan).join("  \n")}\n`;
+			const rows = themedLines(art);
+			if (art.width > width) {
+				const clipped = rows.map((line) => truncateToWidth(line, width, "…"));
+				const note = theme.warning(`Mermaid diagram is ${art.width} columns wide; clipped to ${width}.`);
+				// Markdown hard breaks keep every diagram row on its own line.
+				return `${clipped.map(codeSpan).join("  \n")}\n${codeSpan(note)}  \n`;
+			}
+			return `${rows.map(codeSpan).join("  \n")}\n`;
 		})
 		.join("");
 }

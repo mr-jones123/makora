@@ -30,7 +30,8 @@ document as pending and returns at once: the model does not wait on you, so no c
 nothing.
 
 The TUI then opens the review screen: the whole plan, drawn with the transcript's markdown renderer (headings, bold,
-lists, code blocks, tables, and mermaid as box art when it fits the width), titled `Plan ready: <file>`, scrolled with
+lists, code blocks, tables, and mermaid as box art; a diagram wider than the screen is clipped with a note naming its
+columns), titled `Plan ready: <file>`, scrolled with
 the select keys. Its hint row has the three answers:
 
 | Key | Answer | Effect |
