@@ -2,6 +2,13 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.19](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.19) - 2026-12-23
+
+### Fixes
+
+- **makora:** leave a recorded kernel alone while the makora that owns it still runs ([3d374d4](https://github.com/mr-jones123/makora/commit/3d374d40c9460bcc897592291fc17388bfc0c51a))
+- **makora:** wrap and cache only the thinking rows a collapsed transcript shows ([8be5a46](https://github.com/mr-jones123/makora/commit/8be5a46442987c77b2b7b9b2233f457124a03472))
+
 ## [0.9.18](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.18) - 2026-12-23
 
 ### Fixes
