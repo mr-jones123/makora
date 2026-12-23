@@ -56,29 +56,33 @@ export class Aside {
 		if (current.kind === "opening") return;
 		const opening: AsideState = { kind: "opening" };
 		this.#state = opening;
+		let feed: SessionFeed | undefined;
 		try {
 			const main = this.#host.feed();
 			const conversation = await main.session.openAside(BACKGROUND_CONTEXT);
-			const feed = new SessionFeed(main.session, conversation);
-			await feed.start();
+			const created = new SessionFeed(main.session, conversation);
+			feed = created;
+			await created.start();
 			// The session closed while the aside was made: nothing shows it any more.
-			if (this.#state !== opening) return this.#drop(feed);
+			if (this.#state !== opening) return this.#drop(created);
 			const { tui } = this.#host;
-			const pane = new AsidePane(feed, tui, {
-				submit: (text) => this.#submit(feed, text),
+			const pane = new AsidePane(created, tui, {
+				submit: (text) => this.#submit(created, text),
 				send: () => this.#send(),
 				close: () => void this.discard().catch((error: unknown) => this.#host.notice(describe(error))),
 			});
-			const unsubscribe = feed.onChange(() => tui.requestRender());
+			const unsubscribe = created.onChange(() => tui.requestRender());
 			this.#state = {
 				kind: "open",
-				feed,
+				feed: created,
 				pane,
 				handle: tui.showOverlay(pane, ASIDE_PANE_LAYOUT),
 				unsubscribe,
 				sending: false,
 			};
 		} catch (error) {
+			// A feed that started or failed still holds a watcher and the aside conversation: let both go.
+			if (feed !== undefined) await this.#drop(feed).catch(() => undefined);
 			if (this.#state === opening) this.#state = CLOSED;
 			throw error;
 		}

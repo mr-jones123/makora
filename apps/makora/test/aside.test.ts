@@ -149,6 +149,32 @@ describe("opening the aside pane", () => {
 		await aside.discard();
 	});
 
+	it("aborts the aside conversation and stops the feed when the feed fails to start", async () => {
+		const { aside, session } = await fixture();
+		let aborted = 0;
+		const openAside = session.openAside.bind(session);
+		session.openAside = async (context) => {
+			const conversation = await openAside(context);
+			const abort = conversation.abort.bind(conversation);
+			conversation.abort = (abortContext) => {
+				aborted++;
+				return abort(abortContext);
+			};
+			return conversation;
+		};
+		const start = SessionFeed.prototype.start;
+		SessionFeed.prototype.start = async () => {
+			throw new Error("start failed");
+		};
+		try {
+			await assert.rejects(() => aside.open(), /start failed/);
+		} finally {
+			SessionFeed.prototype.start = start;
+		}
+		assert.equal(aside.state.kind, "closed");
+		assert.equal(aborted, 1);
+	});
+
 	it("makes one aside however often it is asked, and only focuses the one open", async () => {
 		const { aside, opened: count } = await fixture();
 		await Promise.all([aside.open(), aside.open()]);
