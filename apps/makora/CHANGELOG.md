@@ -2,6 +2,13 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.20](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.20) - 2026-12-23
+
+### Fixes
+
+- **makora:** create the models store's folder and write the file private ([102ab68](https://github.com/mr-jones123/makora/commit/102ab68db03796a17409dbdf7d0452c82a2b9801))
+- **makora:** drop the aside feed and conversation when opening the pane fails ([af391f5](https://github.com/mr-jones123/makora/commit/af391f55f329e034da6f3dc9712ae766548bdd31))
+
 ## [0.9.19](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.19) - 2026-12-23
 
 ### Fixes
