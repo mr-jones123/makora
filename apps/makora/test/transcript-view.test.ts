@@ -37,6 +37,20 @@ describe("a collapsed thinking row", () => {
 	it("takes fewer lines when the thought is short", () => {
 		assert.deepEqual(plain([{ kind: "thinking", key: "t", text: "short" }]), ["∴ thinking · short"]);
 	});
+
+	it("wraps only the prefix it shows, so a wall of long thoughts renders at once", () => {
+		const words = "alpha bravo charlie delta echo foxtrot".split(" ");
+		const rows: FeedRow[] = Array.from({ length: 1200 }, (_, index) => ({
+			kind: "thinking",
+			key: `t${index}`,
+			text: Array.from({ length: 1200 }, (_, k) => words[(index + k) % words.length]).join(" "),
+		}));
+		const started = Date.now();
+		const lines = render(rows, 100);
+		const ms = Date.now() - started;
+		assert.equal(lines.length, 1200 * 3 + 1199);
+		assert.ok(ms < 500, `rendering 1200 long thinking rows took ${ms} ms`);
+	});
 });
 
 describe("tool rows", () => {

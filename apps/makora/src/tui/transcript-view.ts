@@ -37,6 +37,8 @@ function summaryText(name: string, summary: ToolSummary, rest: Paint): string {
 export class TranscriptView implements Component {
 	readonly #source: () => TranscriptSource;
 	#markdown = new Map<string, Markdown>();
+	/** Collapsed thinking rows by row key: a re-render at the same width and text reuses the wrapped lines. */
+	#thinking = new Map<string, ThinkingCache>();
 	/** Lines of the last render, so a load of earlier entries can keep the viewport where it was. */
 	lastHeight = 0;
 
@@ -55,6 +57,7 @@ export class TranscriptView implements Component {
 		if (hasEarlier)
 			lines.push(theme.dim(truncateToWidth("  ↑ earlier messages load when you scroll to the top", width)));
 		const used = new Map<string, Markdown>();
+		const usedThinking = new Map<string, ThinkingCache>();
 		let previous: FeedRow["kind"] | undefined;
 		for (const row of rows) {
 			if (previous !== undefined && !(row.kind === "tool" && (previous === "tool" || previous === "thinking"))) {
@@ -76,7 +79,7 @@ export class TranscriptView implements Component {
 				}
 				case "thinking":
 					if (expanded) lines.push(...prefixed(theme.dim("∴ "), "  ", row.text, width, theme.muted));
-					else lines.push(...collapsedThinking(row.text, width));
+					else lines.push(...this.#collapsedThinking(row, width, usedThinking));
 					break;
 				case "tool": {
 					const summary = toolSummary(row.cell, width, now, frame);
@@ -118,28 +121,66 @@ export class TranscriptView implements Component {
 			}
 		}
 		this.#markdown = used;
+		this.#thinking = usedThinking;
 		this.lastHeight = lines.length;
 		return lines;
 	}
+
+	/** `row`'s collapsed lines at `width`, reused while its key, width and text are unchanged. */
+	#collapsedThinking(row: ThinkingRow, width: number, used: Map<string, ThinkingCache>): readonly string[] {
+		const cached = this.#thinking.get(row.key);
+		const entry =
+			cached !== undefined && cached.width === width && cached.text === row.text
+				? cached
+				: { width, text: row.text, lines: collapsedThinking(row.text, width) };
+		used.set(row.key, entry);
+		return entry.lines;
+	}
 }
+
+/** The wrapped lines of a collapsed thinking row, kept while its key, width and text stay the same. */
+type ThinkingCache = { readonly width: number; readonly text: string; readonly lines: readonly string[] };
+
+type ThinkingRow = Extract<FeedRow, { kind: "thinking" }>;
 
 /** Lines of an agent's result or message shown before the transcript is expanded. */
 const AGENT_LINES = 6;
 
 const THINKING_LINES = 3;
 
-/** `∴ thinking · <text>` with whitespace runs as one space, wrapped to at most three lines, the last cut with `…`. */
+/** `∴ thinking · <text>` in at most three wrapped lines (whitespace runs as one space), the last cut with `…`; reads
+ * no more of a long text than fills them. */
 function collapsedThinking(text: string, width: number): string[] {
-	const wrapped = wrapTextWithAnsi(`∴ thinking · ${text.trim().replace(/\s+/g, " ")}`, Math.max(1, width));
+	const room = Math.max(1, width) * (THINKING_LINES + 2);
+	const wrapped = wrapTextWithAnsi(`∴ thinking · ${flattenedPrefix(text, room)}`, Math.max(1, width));
 	const shown = wrapped.slice(0, THINKING_LINES);
 	if (wrapped.length > THINKING_LINES) {
 		shown[THINKING_LINES - 1] = truncateToWidth(
-			`${shown[THINKING_LINES - 1]} ${wrapped[THINKING_LINES]}`,
+			`${shown[THINKING_LINES - 1]} ${wrapped[THINKING_LINES] ?? ""}`,
 			width,
 			"…",
 		);
 	}
 	return shown.map((line) => theme.muted(line));
+}
+
+/** At most `max` characters of `text` with whitespace runs collapsed to one space and the start trimmed. */
+function flattenedPrefix(text: string, max: number): string {
+	let out = "";
+	let space = false;
+	for (const char of text) {
+		if (/\s/.test(char)) {
+			space = out !== "";
+			continue;
+		}
+		if (space) {
+			out += " ";
+			space = false;
+		}
+		out += char;
+		if (out.length >= max) break;
+	}
+	return out;
 }
 
 const JOB_STATUS: Readonly<Record<JobRow["status"], Paint>> = {
