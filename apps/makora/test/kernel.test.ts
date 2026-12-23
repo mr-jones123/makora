@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -295,6 +295,17 @@ describe("kernel manager", () => {
 		const fresh = await reopened.acquire(1 as ConversationId, home, BACKGROUND_CONTEXT);
 		assert.equal(fresh.fresh, true);
 		await reopened.close();
+	});
+
+	it("leaves a recorded kernel alone while the makora that recorded it still runs (a copied session dir)", () => {
+		const pidDir = join(home, "copied-kernels");
+		mkdirSync(pidDir, { recursive: true });
+		const record = join(pidDir, "1.pid");
+		// The test runner (another live process) as the owner, and a pid that is no kernel.
+		writeFileSync(record, `${process.ppid} ${process.pid}`);
+		const manager = new KernelManager(home, pidDir);
+		assert.ok(existsSync(record), "the record of another live makora's kernel stays");
+		assert.equal(manager.status(1 as ConversationId).state, "none");
 	});
 });
 

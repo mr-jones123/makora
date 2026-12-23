@@ -159,7 +159,8 @@ export class KernelManager {
 		const record = this.#pidDir === undefined ? undefined : pidFile(this.#pidDir, conversationId, role);
 		if (record !== undefined) {
 			mkdirSync(this.#pidDir!, { recursive: true });
-			writeFileSync(record, String(kernel.pid));
+			// The owner first: a kernel recorded by another live makora (a copied session dir) is not ours to reap.
+			writeFileSync(record, `${process.pid} ${kernel.pid}`);
 			void kernel.exited.then(() => rmSync(record, { force: true }));
 		}
 		return kernel;
@@ -170,7 +171,11 @@ function pidFile(pidDir: string, conversationId: ConversationId, role: "main" | 
 	return join(pidDir, role === "main" ? `${conversationId}.pid` : `${conversationId}.side.pid`);
 }
 
-/** Kill every kernel recorded in `pidDir` that still runs, and forget the records. */
+/**
+ * Kill every kernel recorded in `pidDir` that still runs, and forget the records. A record whose owning makora is
+ * another process that still runs is left alone: a copied session directory carries its records, and its kernels are
+ * still that process's.
+ */
 export function reapKernels(pidDir: string): void {
 	let names: string[];
 	try {
@@ -180,10 +185,32 @@ export function reapKernels(pidDir: string): void {
 	}
 	for (const name of names) {
 		const file = join(pidDir, name);
-		const pid = Number.parseInt(readFileSync(file, "utf8"), 10);
+		const { owner, kernel } = readRecord(file);
+		if (owner !== undefined && owner !== process.pid && alive(owner)) continue;
 		// A recorded pid may since belong to another program; only a process running our kernel module is killed.
-		if (Number.isSafeInteger(pid) && isKernelProcess(pid)) killGroup(pid);
+		if (kernel !== undefined && isKernelProcess(kernel)) killGroup(kernel);
 		rmSync(file, { force: true });
+	}
+}
+
+/** A record's owning makora pid and kernel pid; a record written before owners were recorded has only the kernel. */
+function readRecord(file: string): { owner?: number; kernel?: number } {
+	const parts = readFileSync(file, "utf8")
+		.trim()
+		.split(/\s+/)
+		.map((part) => Number.parseInt(part, 10));
+	const ok = (value: number | undefined) => (value !== undefined && Number.isSafeInteger(value) ? value : undefined);
+	return parts.length === 2 ? { owner: ok(parts[0]), kernel: ok(parts[1]) } : { kernel: ok(parts[0]) };
+}
+
+/** Whether process `pid` exists. */
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		// EPERM: the process exists, owned by someone else.
+		return (error as NodeJS.ErrnoException).code === "EPERM";
 	}
 }
 
