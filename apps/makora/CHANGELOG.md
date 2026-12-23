@@ -2,6 +2,13 @@
 
 Generated from conventional commits by `scripts/release-plan.mjs --write` in each release commit; do not edit by hand.
 
+## [0.9.18](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.18) - 2026-12-23
+
+### Fixes
+
+- **makora:** draw a mermaid diagram wider than the screen clipped, with its columns noted ([64d4d19](https://github.com/mr-jones123/makora/commit/64d4d19ba7df70841f8738b531c57d5949d6a19b))
+- **makora:** wrap a long input in the dialogs onto new lines instead of clipping it ([500677d](https://github.com/mr-jones123/makora/commit/500677dda4e5112c760fb499e7df5c75388ac69a))
+
 ## [0.9.17](https://github.com/mr-jones123/makora/releases/tag/makora-v0.9.17) - 2026-12-22
 
 ### Features
