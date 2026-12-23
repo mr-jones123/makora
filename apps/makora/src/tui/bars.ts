@@ -107,8 +107,8 @@ function contextOf(live: FeedState["live"]): string {
 }
 
 /**
- * `◆ N running · ◌ N waiting · N worktrees · [N jobs · ]<kernel> · <context>[ · todos D/T · <id> <text>]`; the item worked
- * on comes last, so a narrow row cuts its text first.
+ * `◆ N running · ◌ N waiting · N worktrees · [N jobs · ][todos D/T · <id> <text> · ]<kernel> · <context>`; the todos
+ * item comes before the kernel and compaction state, so a narrow row cuts those first.
  */
 export function dockLine(dock: Dock): string {
 	const running = `◆ ${dock.running} running`;
