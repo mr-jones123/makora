@@ -183,7 +183,10 @@ class SelectDialog implements Component {
 	}
 }
 
-class InputDialog implements Component {
+/** The most rows a long input wraps to; the rest scrolls off the top until it is edited back. */
+const MAX_INPUT_LINES = 8;
+
+export class InputDialog implements Component {
 	readonly capturesViewportInput = true;
 	readonly #title: string;
 	readonly #options: InputOptions;
@@ -226,20 +229,23 @@ class InputDialog implements Component {
 			? wrapTextWithAnsi(this.#options.message, inner).map((line) => theme.muted(line))
 			: [];
 		const shown = this.#options.secret ? "•".repeat([...this.#value].length) : this.#value;
-		const field =
-			shown.length === 0 && this.#options.placeholder
-				? theme.dim(this.#options.placeholder)
-				: theme.text(truncateToWidth(shown, inner - 3, "…", false));
+		const text =
+			shown.length > 0 ? wrapTextWithAnsi(shown, Math.max(1, inner - 3)) : [this.#options.placeholder ?? ""];
+		const hidden = Math.max(0, text.length - MAX_INPUT_LINES);
+		const visible = text.slice(hidden).map((line) => (shown.length > 0 ? theme.text(line) : theme.dim(line)));
+		const field = [
+			...(hidden > 0 ? [theme.dim(`  … ${hidden} more line${hidden === 1 ? "" : "s"}`)] : []),
+			...visible.map((line, index) => {
+				const prompt = index === 0 ? `${theme.accent("›")} ` : "  ";
+				const cursor = index === visible.length - 1 ? theme.accent("▏") : "";
+				return `${prompt}${line}${cursor}`;
+			}),
+		];
 		const keys = getKeybindings();
 		const hint = hintLine([
 			[keys.getKeys("tui.input.submit").slice(0, 1), "submit"],
 			[keys.getKeys("tui.select.cancel").slice(0, 1), "cancel"],
 		]);
-		return framed(
-			this.#title,
-			[...message, ...(message.length > 0 ? [""] : []), `${theme.accent("›")} ${field}${theme.accent("▏")}`],
-			hint,
-			width,
-		);
+		return framed(this.#title, [...message, ...(message.length > 0 ? [""] : []), ...field], hint, width);
 	}
 }
